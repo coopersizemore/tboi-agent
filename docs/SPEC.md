@@ -85,7 +85,7 @@ An autonomous agent that plays **The Binding of Isaac: Repentance+** through a L
   - When `--luadebug` is on, enable **only** this project's mod (and REPENTOGON, if used). Disable all Workshop mods.
   - Remove the launch option when you're not working on the project.
 - **Back up the save folder** before installing REPENTOGON or running automated sessions. (REPENTOGON pins an older game build whose saves differ from the latest; see §4.)
-- **Window focus.** [VERIFY] whether the game pauses or ignores injected input when the window loses focus, and whether an options setting controls this. The training and eval harness must account for it.
+- **Window focus.** The game **pauses when its window loses focus** (spike 4). This is the `PauseOnFocusLost=1` setting in `Documents/My Games/Binding of Isaac Repentance+/options.ini`. Set it to `0` (with the game closed) for automated sessions. [VERIFY] that turning it off keeps updates and injected input running unfocused.
 
 ---
 
@@ -109,13 +109,13 @@ REPENTOGON is a community **script extender** ("EXE mod") for Repentance+. It in
 |---|---|
 | **Pinned game version.** REPENTOGON targets Repentance+ **v1.9.7.12.J273**, which may lag the latest Steam patch. | Newer official changes may be missing. Pin and record versions for eval. |
 | **Saves differ between versions.** Loading a REPENTOGON save on the latest release can wipe achievements. | Back up saves first (§3). |
-| **Lua 5.4.** REPENTOGON ships `Lua5.4.dll`; vanilla uses an older Lua ([VERIFY] which version, likely 5.3). | Mod code must stay in the **common subset** of both versions. Avoid 5.4-only syntax such as `<const>` and `<close>`. |
+| **Lua 5.4.** REPENTOGON ships `Lua5.4.dll`; vanilla uses **Lua 5.3** (the install ships `Lua5.3.3r.dll`, and IsaacDocs links the 5.3 manual; the mod reports `_VERSION` in `hello` to confirm at runtime). | Mod code must stay in the **common subset** of both versions. Avoid 5.4-only syntax such as `<const>` and `<close>`. |
 | **Detection.** REPENTOGON defines a global `REPENTOGON`, like vanilla's `REPENTANCE`. | `if REPENTOGON then ... end` selects code paths at runtime. |
 | **Faster entity queries.** `Isaac.GetRoomEntities`, `Isaac.FindByType` and `Isaac.FindInRadius` were rewritten (roughly 2× faster, same behavior), and Lua 5.4's generational GC reduces stutter. | Useful for per-frame state extraction, but not required. |
-| **Extra API.** For example, weapon and charge introspection. [VERIFY] Does REPENTOGON expose a weapon object with charge level (something like `EntityPlayer:GetWeapon` / `Weapon:GetCharge`)? | Charge level for Brimstone, Mom's Knife and similar items (§8) may be much easier to get under REPENTOGON. |
+| **Extra API.** For example, weapon and charge introspection: REPENTOGON documents `EntityPlayer:GetWeapon(slot)` (slot 0–4, may return nil) and `Weapon:GetCharge()`, `GetMaxCharge()`, `GetWeaponType()`. The charge methods have no description, so [VERIFY] in-game which slot holds the main weapon and what range the charge uses. | Charge level for Brimstone, Mom's Knife and similar items (§8) may be much easier to get under REPENTOGON. |
 | **Can break on game updates**, and fixes may take time. | Never make REPENTOGON a hard dependency. |
-| **Disable switch.** The launch options `-repentogonoff`, `-repentogoff` or `-repentogone` disable it. [VERIFY] still valid with the current launcher. | Easy A/B testing of vanilla vs. REPENTOGON paths. |
-| **`--luadebug` compatibility is UNVERIFIED.** Older user reports said REPENTOGON crashed when `--luadebug` was set. Neither the install page nor the FAQ mentions it. | **This is the first spike (M0).** The socket bridge requires `--luadebug`. |
+| **Disable switch.** The launch options `-repentogonoff`, `-repentogoff` or `-repentogone` disable it. [VERIFY] still valid with the current launcher (not mentioned in the REPENTOGON Lua docs). | Easy A/B testing of vanilla vs. REPENTOGON paths. |
+| **`--luadebug` compatibility is UNVERIFIED** (vanilla + `--luadebug` works: M0 spike 1). Older user reports said REPENTOGON crashed when `--luadebug` was set. Neither the install page nor the FAQ mentions it. | M0 spike 5. The socket bridge requires `--luadebug`. Vanilla is the baseline, so this does not block anything else. |
 | **Socket library under Lua 5.4.** [VERIFY] whether the game's bundled `socket.lua` loads and works under REPENTOGON's Lua 5.4. | Part of the M0 spike. |
 | Linux/Proton works (not needed here). | Only relevant if the game ever runs on Linux. |
 
@@ -139,15 +139,16 @@ Vanilla API reference: https://wofsauge.github.io/IsaacDocs/rep/ (REPENTOGON: ht
 
 The bridge sets the mode; a debug hotkey toggles `control` ↔ `takeover` ([DEFAULT] a keyboard key unused by the game).
 
-### 5.2 Callbacks [VERIFY exact names and signatures]
-- `MC_POST_UPDATE` (game logic, 30 updates/s): runs the decision loop every `DECISION_INTERVAL` updates ([DEFAULT] 2).
-- `MC_INPUT_ACTION`: input override. In `control` mode, return the agent's action for movement and shooting `ButtonAction`s (`ACTION_LEFT/RIGHT/UP/DOWN`, `ACTION_SHOOTLEFT/...`) for `IS_ACTION_PRESSED` and `GET_ACTION_VALUE` hooks. Return `nil` for everything else so menus and pause still work.
-- `MC_ENTITY_TAKE_DMG` on the player: damage events with amount, `DamageFlag`s and source (§13).
-- `MC_POST_NEW_ROOM`, `MC_POST_NEW_LEVEL`, `MC_POST_GAME_STARTED`, `MC_POST_GAME_END`: lifecycle events.
-- Human input capture for `record` mode: `Input.IsActionPressed(action, controllerIndex)` for keyboard ([VERIFY] controller index for keyboard).
+### 5.2 Callbacks
+Names and signatures confirmed against the game's `resources/scripts/enums.lua` and IsaacDocs (details in `docs/spikes.md`).
+- `MC_POST_UPDATE` (game logic, 30 updates/s; not called while paused): runs the decision loop every `DECISION_INTERVAL` updates ([DEFAULT] 2).
+- `MC_INPUT_ACTION (entity, InputHook, ButtonAction)`: input override. In `control` mode, return the agent's action for movement and shooting `ButtonAction`s 0–7 (`ACTION_LEFT/RIGHT/UP/DOWN`, `ACTION_SHOOTLEFT/RIGHT/UP/DOWN`): a boolean for `IS_ACTION_PRESSED` / `IS_ACTION_TRIGGERED`, a float in [0,1] for `GET_ACTION_VALUE`. In `control` mode also return "not pressed" for the player's `ACTION_BOMB`, `ACTION_ITEM`, `ACTION_PILLCARD` and `ACTION_DROP`, so the human can't fire them by accident (spike 2 found the spacebar still used the active item); the mid level takes these over when it uses bombs. Return `nil` for everything else so menus and pause still work. It fires on every input poll (~1,470 calls/s), so it must only return a cached action. `entity` can be nil. Overrides do **not** affect mod code that reads `Input.*`, so `takeover` mode can read the human's keys while the agent's action is injected.
+- `MC_ENTITY_TAKE_DMG (entity, amount, flags, source: EntityRef, countdownFrames)` filtered to `ENTITY_PLAYER`: called **before** damage is applied; for players `amount` is in half-hearts. Always return `nil`: any other value cancels the damage or skips later callbacks. [VERIFY] whether it fires for hits that Holy Mantle or invincibility frames then block (§13).
+- `MC_POST_NEW_ROOM`, `MC_POST_NEW_LEVEL` (fires after the new room's callback), `MC_POST_GAME_STARTED (continued)`, `MC_POST_GAME_END (gameover)`: lifecycle events.
+- Human input capture for `record` mode: `Input.IsActionPressed(action, controllerIndex)`. The keyboard's index changed across Repentance+ patches (0 before 1.9.7.19, −2 in 1.9.7.19, both −2 and 0 since 1.9.7.20; `player.ControllerIndex` may read 4294967294 for keyboard; −1 checks all controllers). Spike 2: on this install `ControllerIndex` reads 4294967294 for the keyboard, and indexes `ControllerIndex`, 0 and −1 all returned the same keyboard state. **Use `player.ControllerIndex`.**
 
 ### 5.3 State extraction
-Each decision step, build the raw observation (§7.1) from the vanilla API: player properties and stats, `Isaac.GetRoomEntities()` (filtering enemies with `IsActiveEnemy`/`IsVulnerableEnemy`, enemy projectiles, lasers, creep), room grid entities, room shape, clear and ambush state ([VERIFY] `Room:IsClear`, `Room:IsAmbushActive`), doors, active item and charge.
+Each decision step, build the raw observation (§7.1) from the vanilla API: player properties and stats, `Isaac.GetRoomEntities()` (filtering enemies with `IsActiveEnemy`/`IsVulnerableEnemy`, enemy projectiles, lasers, creep), room grid entities, room shape, clear and ambush state (`Room:IsClear`, `Room:IsAmbushActive`, `Room:GetAliveEnemiesCount`), doors, active item and charge. Fireplaces are **entities** (`EntityType.ENTITY_FIREPLACE = 33`), not grid entities (`GRID_FIREPLACE` is marked unused in `enums.lua`), so extraction must add them to the tile grid itself.
 
 **Keep the Lua side thin:** extract raw values, put them in a table and JSON-encode them. All normalization, slot assignment and windowing happens in Python (`bridge/encode.py`) so that one encoder is shared with the sim and the logs.
 
@@ -157,12 +158,13 @@ Each decision step, build the raw observation (§7.1) from the vanilla API: play
 - The game's `json` module is always available. `socket` requires `--luadebug`. Load it with `pcall(require, "socket")` and show an on-screen error if that fails.
 
 ### 5.5 Commands (Python → mod)
-These run between decision steps via `Isaac.ExecuteCommand` and API calls. [VERIFY] the exact console command syntax for each.
-- `restart` with a given seed, character Isaac.
-- `goto <room>` for curated eval rooms (for example a specific boss room).
-- `spawn` enemies for scenario tests.
-- Set stats and items for scenario setup (for example give Brimstone to test charge handling).
-- Change mode (`record`, `control`, `takeover`).
+These run via `Isaac.ExecuteCommand(cmd) -> string` (the output text). The mod queues them and runs them in `MC_POST_RENDER`, outside the update callback. Syntax from the IsaacDocs debug-console page:
+- Restart: `restart <PlayerType>` (0 = Isaac; values outside 0–40 crash the game) and `seed XXXX XXXX` (uppercase, separate command). `seed` restarts the run immediately with the current character, so "Isaac on seed X" is `restart 0` then `seed X` (spike 6). Many commands return `""` even on success; check game state, not the output text.
+- `goto s.<type>.<variant>` for special rooms (e.g. `goto s.boss.1010`), `goto d.<variant>` for normal rooms, `goto x.<type>.<n>` for rooms packed in the floor file.
+- `spawn <Type>.<Variant>.<SubType>.<Champion>` (or by name, e.g. `spawn mega maw`). `stage <n>[a|b|c|d]` changes floor (nonexistent floors can crash).
+- Items for scenario setup: `giveitem c<id>` (collectible), `t<id>` (trinket), `p<id>` (pill), `k<id>` (card).
+- Change mode (`record`, `control`, `takeover`): handled by the mod itself, not the console.
+- `MC_EXECUTE_CMD` does **not** fire for built-in commands, and returning a non-nil value from it crashes the game. Don't use it.
 
 ### 5.6 Damage tagging
 In `MC_ENTITY_TAKE_DMG`, emit an event with the frame, amount, flags, source type/variant, and the **controlling tier at that moment** (`low`, `mid`, `high`, `human`). Python classifies it (§13).
@@ -192,13 +194,13 @@ In `MC_ENTITY_TAKE_DMG`, emit an event with the frame, amount, flags, source typ
 **Single source of truth:** `bridge/schema.py` defines constants, field layout and `SCHEMA_VERSION`. The sim (`sim/`) imports the same constants and produces arrays in exactly the same layout. Golden-file tests (§15) enforce parity.
 
 ### 7.1 Observation
-Coordinates are in **tile units** (1 tile = 40 px [VERIFY]), **relative to the player**, with velocities in tiles per update.
+Coordinates are in **tile units** (1 tile = 40 world units, measured in spike 6; a 1×1 room's grid is 15×9 including walls), **relative to the player**, with velocities in tiles per update.
 
 | Group | Contents | Shape |
 |---|---|---|
 | `player` | velocity; hearts (red, soul, black, in halves); invincibility frames; stats (move speed, tears or fire delay, shot speed, range, damage); `can_fly`; `weapon_type` (one-hot: normal or charge); `charge_level` ∈ [0,1]; active item ID (hashed or embedded), active charge ∈ [0,1]; previous action | vector |
 | `enemies` | K = 16 slots [DEFAULT], sorted by distance: relative position, velocity, radius, HP fraction, `is_boss`, `is_flying`, `is_invulnerable`, archetype hint (optional), mask | (16, F_e) |
-| `projectiles` | M = 32 slots [DEFAULT], sorted by time to closest approach: relative position, velocity, radius, height or fall time [VERIFY availability], mask | (32, F_p) |
+| `projectiles` | M = 32 slots [DEFAULT], sorted by time to closest approach: relative position, velocity, radius, height and fall speed/acceleration (`EntityProjectile.Height`, `FallingSpeed`, `FallingAccel`), mask | (32, F_p) |
 | `hazards` | H = 8 slots: creep puddles, active lasers (start point, angle, length, width), mask | (8, F_h) |
 | `tiles` | egocentric 15×9 window centered on the player, one-hot channels: out-of-bounds or wall, rock (bomb-only), shootable obstacle (poop, fireplace), pit, spikes, door (open), door (closed), pressure plate (unpressed) | (9, 15, C) |
 | `room` | room shape one-hot, `is_clear`, `ambush_active`, time in room (normalized) | vector |
@@ -226,12 +228,12 @@ Active item ID and charge are already in the observation, so enabling `use_activ
 | Class | Examples | Handling |
 |---|---|---|
 | Normal | default tears, plus homing, spectral, Tech, piercing | `shoot` works unchanged. `weapon_type = normal`. |
-| Charge | Brimstone, Mom's Knife, Chocolate Milk, Monstro's Lung, likely Tech X and Spirit Sword [VERIFY each] | `weapon_type = charge` plus `charge_level`. Hold a direction to charge, `none` to release. Vanilla `charge_level` may need approximating ([VERIFY] what's readable); REPENTOGON may expose it directly (§4.3). |
-| **Blocklisted** | Marked, Ludovico Technique, Epic Fetus | The high level never picks these up. If one is forced on the bot (dice room, D4 and similar), switch to a scripted fallback combat mode and flag the episode in eval. |
+| Charge | `WeaponType` values `WEAPON_BRIMSTONE`, `WEAPON_KNIFE`, `WEAPON_MONSTROS_LUNGS`, `WEAPON_TECH_X`, `WEAPON_SPIRIT_SWORD` (from `enums.lua`). Chocolate Milk has **no** weapon type: it charges normal tears, so detect it with `HasCollectible`. [VERIFY] whether `WEAPON_BONE`, `WEAPON_NOTCHED_AXE`, `WEAPON_URN_OF_SOULS` and `WEAPON_UMBILICAL_WHIP` need charge handling. | `weapon_type = charge` plus `charge_level`. Hold a direction to charge, `none` to release. Vanilla `charge_level` may need approximating ([VERIFY] what's readable); REPENTOGON exposes `Weapon:GetCharge()` (§4.3). |
+| **Blocklisted** | Marked (an item, no weapon type: `HasCollectible`), Ludovico Technique (`WEAPON_LUDOVICO_TECHNIQUE`), Epic Fetus (`WEAPON_ROCKETS`) | The high level never picks these up. If one is forced on the bot (dice room, D4 and similar), switch to a scripted fallback combat mode and flag the episode in eval. |
 
 If Isaac starts with **the D6** (unlocked on the save), the high level may reroll blocklisted pedestals.
 
-The weapon-type classification lives in the YAML config, checked through the adapter (`player:HasWeaponType(...)` [VERIFY] or the REPENTOGON equivalent).
+The weapon-type classification lives in the YAML config, checked through the adapter (`player:HasWeaponType(WeaponType.X)`, which exists in vanilla, or REPENTOGON's `Weapon:GetWeaponType()`).
 
 ---
 
@@ -243,7 +245,7 @@ Each decision step, classify the room into one mode. **Prefer direct API signals
 |---|---|---|
 | `COMBAT` | Room not clear **and** at least one active enemy exists | Hand control to the low-level policy |
 | `WAIT` | Room not clear, **no** active enemies visible (burrowed, submerged or delayed spawns; between ambush waves) | Scripted: stay safe (move away from hazards, center-ish), with a timeout escalating to `STUCK` |
-| `PUZZLE` | Unpressed pressure-plate grid entity exists [VERIFY grid type and "pressed" state] | Scripted: A* to the plate. Note that some plates spawn enemies or rewards; after pressing, re-classify. |
+| `PUZZLE` | Unpressed pressure-plate grid entity exists (`GridEntityType.GRID_PRESSURE_PLATE = 20`; `Room:HasTriggerPressurePlates()` says whether any exist; "pressed" lives in `GridEntity.State`, whose values are undocumented: [VERIFY] by logging them in M1) | Scripted: A* to the plate. Note that some plates spawn enemies or rewards; after pressing, re-classify. |
 | `NAVIGATE` | Room clear (or no doors locked by combat), target door chosen by the high level | Scripted: A* to the target door |
 | `BLOCKED` | A* to the target needs a shootable obstacle (poop, fire) | Scripted: line up and shoot it, then `NAVIGATE` |
 | `NEEDS_BOMB` | A* needs a bomb-only obstacle (rock, tinted rock, and similar) | Scripted bomb placement if bombs are available and the high level allows it; else ask the high level for another target |
@@ -361,7 +363,9 @@ Projectile speed and size, enemy speeds, fire rates, emitter parameters, enemy c
 ### 13.1 Damage classification (`agent/damage.py`)
 A player damage event is **intentional** if any of:
 - The high level explicitly authorized the action that caused it (curse-room door, sacrifice room, blood donation, IV Bag and similar), recorded as an "intent window" around that action, **or**
-- The `DamageFlag`s match an allowlisted intentional source ([VERIFY] which flags, for example curse door, IV Bag, spikes in a sacrifice room).
+- The `DamageFlag`s match an allowlisted intentional source. Candidates from `enums.lua`: `DAMAGE_CURSED_DOOR` (1<<16), `DAMAGE_IV_BAG` (1<<18), `DAMAGE_DEVIL` (1<<10), and `DAMAGE_SPIKES` (1<<7) **only** when the room type is `ROOM_SACRIFICE` (13). [VERIFY] the flags for the blood donation machine and similar.
+
+Events carrying `DAMAGE_FAKE` (1<<21) are not real damage and are dropped.
 
 Everything else is **unintentional** and is attributed to the tier that was in control (§5.6).
 
@@ -399,9 +403,11 @@ Every policy is compared against (a) the scripted baseline combat bot (M2) and (
 ## 15. Repository layout and conventions
 
 ```
-isaac-agent/
+tboi-agent/
 ├── CLAUDE.md
 ├── docs/SPEC.md                  # this file
+├── docs/spikes.md                # M0 findings
+├── scripts/install_mod.ps1       # junction mod/ into the game's mods folder
 ├── mod/                          # Lua mod (copied or symlinked into the game's mods folder)
 │   ├── main.lua
 │   ├── metadata.xml

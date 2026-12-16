@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<metadata>
+    <name>Isaac Agent Bridge</name>
+    <directory>isaac_agent</directory>
+    <description>Connects the game to the Isaac Agent Python bridge. Needs --luadebug. Local development mod; do not upload.</description>
+    <version>0.0.1</version>
+    <visibility>Private</visibility>
+</metadata>

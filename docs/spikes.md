@@ -1,0 +1,137 @@
+# M0 spike results
+
+**Summary (2026-12-16):** spikes 1, 2, 3, 4 and 6 pass on vanilla Repentance+. Spike 5 (REPENTOGON) is deferred. Two follow-ups for the next session: set `PauseOnFocusLost=0` and recheck alt-tab, and recheck that the spacebar no longer fires the active item in control mode. **M0 is complete for the vanilla path; M1 can start.**
+
+One section per M0 item (SPEC §16), plus the `[VERIFY]` items settled from documentation. When an item is resolved, update SPEC.md in the same change.
+
+**Status key:** ✅ resolved · 📄 resolved from docs, confirm in game · ⏳ needs an in-game run · ❌ failed or blocked
+
+## Sources
+
+| Source | Where | Notes |
+|---|---|---|
+| Game's own enums and scripts | `<game>/resources/scripts/enums.lua`, `json.lua`, `socket.lua`, `main.lua` | Most authoritative for names and values, since they come from the installed build |
+| Offline Lua docs bundled with the game | `<game>/tools/LuaDocs/` (Doxygen HTML) | Older than IsaacDocs, but lists class members |
+| IsaacDocs | https://wofsauge.github.io/IsaacDocs/rep/ | Community notes, bugs, version history |
+| REPENTOGON docs | https://repentogon.com/docs.html | |
+
+`<game>` = `C:\Program Files (x86)\Steam\steamapps\common\The Binding of Isaac Rebirth`. Saves are in `Documents\My Games\Binding of Isaac Repentance+\`.
+
+## Running the spikes
+
+```powershell
+# once: link mod/ into the game's mods folder
+powershell -ExecutionPolicy Bypass -File scripts/install_mod.ps1
+
+# each session
+python -m bridge.spike_server --mode record                    # spike 1, 2 (human capture)
+python -m bridge.spike_server --mode control --pattern square  # spike 2 (injection), 3
+```
+
+Launch the game from Steam with launch option `--luadebug`, with every mod except **Isaac Agent Bridge** disabled. Start a run. The mod connects on its own within about 2 s and shows a status line on screen. Type `mode control`, `pattern spin`, or any console command (`giveitem c118`) into the server terminal. Logs go to `data/spikes/*.jsonl`. After editing `mod/main.lua`, reload it in-game with the console command `luamod isaac_agent`.
+
+---
+
+## 1. Vanilla + `--luadebug`: socket and JSON round trip ✅
+
+**Test.** Start the server, launch with `--luadebug`, start a run.
+**Pass if:** the server prints `hello: {...}` and then once-a-second stats lines. The on-screen text reads `Isaac Agent: connected | mode record`.
+**Also record:** `lua_version` from `hello` (expect `Lua 5.3`) and `controller_index`.
+**Fail case:** without `--luadebug` the on-screen text says `socket unavailable`. That confirms the flag is needed.
+
+**Result (2026-12-16): pass.** Connects within about 2 s of starting a run, `hello` arrives, stats lines flow. `lua_version = "Lua 5.3"`, `repentogon = false`. The mod reconnects after the server restarts (it sent `hello` again at frame 2243 and after each run restart).
+
+## 2. Input injection and human capture ✅
+
+**Capture (record mode).** Walk and shoot with the keyboard. The stats line shows `human N/none:…` counts.
+- Compare `human_ci`, `human_0` and `human_any` in the log. Which index sees the keyboard? IsaacDocs says the keyboard index was 0 before 1.9.7.19, −2 in 1.9.7.19, and both −2 and 0 since 1.9.7.20. `ControllerIndex` may read `4294967294`.
+- When you hold two shoot directions, which one does the game fire? `bridge/schema.py:input_bits_to_action` assumes up > down > left > right.
+
+**Injection (control mode, `--pattern square`).** Isaac should walk a square (N, E, S, W, about 1 s each) while turning his shots.
+- If Isaac doesn't move: check the `input_polls_nil` counts in the log. If most polls come with no entity, set `OVERRIDE_NIL_ENTITY = true` in `mod/main.lua` and `luamod isaac_agent`.
+- Check that diagonal movement works (`pattern random`) and that the pause menu still works in control mode.
+- Check whether the real keyboard still moves Isaac in control mode. It shouldn't, since the override returns a value for every movement and shoot poll.
+
+**Result (2026-12-16): pass.**
+- **Capture.** Keyboard walking and shooting show up as `N/none`, `none/N` and so on. `player.ControllerIndex` reads **4294967294** (the documented 1.9.7.20+ keyboard quirk, so this install is on 1.9.7.20 or later). In all 531 samples with keys down, `human_ci`, `human_0` and `human_any` were identical, so any of them works for keyboard play. **Decision:** read with `player.ControllerIndex` (it names the player's own device and keeps working if a controller is used).
+- **Injection.** Isaac walks the square and turns his shots. The real keyboard does not move him. Movement and shoot polls always came with a player entity (`input_polls_nil` was 0; about 48–104 polls per decision step), so `OVERRIDE_NIL_ENTITY` stays off.
+- **Found:** the spacebar still used the active item in control mode. Fixed: in control mode the mod now also returns "not pressed" for `ACTION_BOMB`, `ACTION_ITEM`, `ACTION_PILLCARD` and `ACTION_DROP` for the player (pause and menus untouched). **Recheck this next session.**
+- Still open: no samples with two shoot keys held at once, so the shoot-priority assumption in `input_bits_to_action` is untested. Check while recording demos in M1.
+
+## 3. Lockstep blocking and latency ✅
+
+**Test.** In control mode the mod blocks in `MC_POST_UPDATE` until the action arrives. The stats line prints `mod wait ms mean/p95/max`, which is the time the game is frozen per decision step.
+- Pass if updates/s stays near 30, there are no `TIMEOUTS`, and wait p95 is a few ms.
+- Kill the server mid-run (Ctrl+C). The game should keep running, show `disconnected`, and reconnect when the server restarts.
+- Run with `--delay-ms 50`: wait should rise to about 50 ms and updates/s drop accordingly. With `--delay-ms 1500`, expect `TIMEOUT` on screen, the game advancing one step per second, and the late actions ignored.
+
+**Result (2026-12-16): pass.** From the logs: **30.0 updates/s** while running continuously (the on-screen "28" comes from 1-second stats windows that include pauses). Lockstep wait **mean 0.34 ms, p95 about 1.1 ms, max 1.6 ms**, so lockstep costs almost nothing at 15 decisions/s. Zero stale actions. Killing the server keeps the game running and it reconnects.
+- The two `timeout` flags in the logs were left over from the Ctrl+C test (the flag survived the reconnect), not new timeouts. Fixed: reconnecting now clears it.
+- Not yet run: `--delay-ms 50` / `--delay-ms 1500` to exercise the slow-policy and timeout paths. Low priority.
+
+## 4. Window focus ✅
+
+Not covered by any docs page. **Test.** While the server runs, alt-tab away for 10 s and come back. The server prints `STALLED` if updates stop, and `resumed after N s` when they restart. Also check the game's options menu for a pause-on-focus-loss setting. Check both record and control mode.
+
+**Result (2026-12-16): the game pauses on focus loss.** Every alt-tab (and every time you click into the terminal to type a command) stops game updates: frame counts freeze while rendering keeps going (`rframe` advanced about 60/s through the gaps). The cause is a setting: `Documents/My Games/Binding of Isaac Repentance+/options.ini` contains **`PauseOnFocusLost=1`**. Set it to `0` (edit with the game closed, since the game rewrites the file on exit) so unattended runs and typed commands don't pause the game. **Recheck with it off next session.** If the setting doesn't stop the pause, the fallback is a watchdog that refocuses the game window.
+
+## 5. REPENTOGON ⏳ (deferred: vanilla works, revisit for charge weapons in M6)
+
+From the docs:
+- 📄 `EntityPlayer:GetWeapon(slot)` (slot 0–4, nil if empty) and `Weapon:GetCharge()`, `GetMaxCharge()`, `SetCharge()`, `GetWeaponType()`, `GetFireDelay()` exist. The charge methods have no description.
+- 📄 REPENTOGON's docs link the Lua 5.4 manual; vanilla's link 5.3.
+- Not documented: `--luadebug` compatibility, and the `-repentogonoff` flag.
+
+**Test (later).** Install REPENTOGON after backing up saves (SPEC §3, §4.2), run spikes 1–3 again, and check `hello.repentogon == true` and `lua_version == "Lua 5.4"`.
+
+Result: _pending_
+
+## 6. Console commands ✅
+
+📄 Syntax from IsaacDocs (debug console tutorial), recorded in SPEC §5.5. `Isaac.ExecuteCommand` returns the console output as a string. The spike mod sends it back as a `cmd_result` event.
+
+**Test.** Type these into the server terminal:
+- `restart 0`, then `seed GGGG GGGG`. Does `seed` restart immediately? Is the character still Isaac? Is the seed the same on repeat?
+- `goto s.boss.1010`, `goto d.5`. The `new_room` event prints the room type and shape.
+- `spawn 10.0.0` (Gaper), `giveitem c118` (Brimstone).
+- Check `tile_px` in `new_room` events (expect 40).
+
+**Result (2026-12-16): all pass.**
+
+| Command | Output string | What happened |
+|---|---|---|
+| `restart 0` | `""` | New run as Isaac (`game_started`, frame reset to 0) |
+| `seed GGGG GGGG` | `""` | Restarts the run **immediately** on that seed, same character. So to start "Isaac on seed X", run `restart 0` then `seed X` |
+| `goto s.boss.1010` | `"Changed room."` | Boss room (`room_type` 5 = `ROOM_BOSS`), not clear |
+| `spawn 10.0.0` | `"Spawned entity."` | Gaper spawned |
+| `giveitem c118` | `""` | Got Brimstone |
+
+Several commands return an empty string even when they work, so success has to be checked through game state, not the output text.
+
+- **Tile size confirmed: `tile_px = 40.0`.** A 1×1 room's grid is **15×9** (`grid_w`, `grid_h`) including walls, exactly the egocentric window size in SPEC §7.1.
+
+---
+
+## Resolved from docs (no game run needed)
+
+| Item | Finding | Source |
+|---|---|---|
+| Vanilla Lua version | 5.3: confirmed, `_VERSION = "Lua 5.3"` (spike 1) | install dir, IsaacDocs |
+| Callback names | `MC_POST_UPDATE`=1, `MC_POST_RENDER`=2, `MC_ENTITY_TAKE_DMG`=11, `MC_INPUT_ACTION`=13, `MC_POST_GAME_STARTED`=15, `MC_POST_GAME_END`=16, `MC_POST_NEW_LEVEL`=18, `MC_POST_NEW_ROOM`=19, `MC_PRE_MOD_UNLOAD`=73 | enums.lua |
+| `MC_INPUT_ACTION` | `(entity\|nil, InputHook, ButtonAction)`; bool for `IS_ACTION_PRESSED`(0)/`IS_ACTION_TRIGGERED`(1), float for `GET_ACTION_VALUE`(2); about 1,470 calls/s; does not affect `Input.*` reads by mods | enums.lua, IsaacDocs |
+| `MC_ENTITY_TAKE_DMG` | `(entity, amount, flags, EntityRef source, countdown)`; before damage is applied; half-hearts for players; non-nil return skips later callbacks | enums.lua, IsaacDocs |
+| ButtonAction | LEFT 0, RIGHT 1, UP 2, DOWN 3, SHOOTLEFT 4, SHOOTRIGHT 5, SHOOTUP 6, SHOOTDOWN 7 | enums.lua |
+| Room API | `IsClear`, `IsAmbushActive`, `GetAliveEnemiesCount`, `HasTriggerPressurePlates`, `GetGridWidth/Height`, `GetGridPosition` exist | LuaDocs |
+| Entity API | `IsActiveEnemy`, `IsVulnerableEnemy`, `IsBoss`, `IsFlying`, `IsInvincible`, `HitPoints`, `MaxHitPoints` exist | LuaDocs |
+| Projectile height | `EntityProjectile.Height`, `FallingSpeed`, `FallingAccel` exist | LuaDocs |
+| Fireplaces | Entities (`ENTITY_FIREPLACE`=33); `GRID_FIREPLACE` is marked unused | enums.lua |
+| Pressure plates | `GRID_PRESSURE_PLATE`=20; pressed state is in `GridEntity.State`, values undocumented (log in M1) | enums.lua, IsaacDocs |
+| Weapon types | `HasWeaponType` exists; `WeaponType` lists Brimstone, Laser, Knife, Bombs, Rockets (Epic Fetus), Monstro's Lung, Ludovico, Tech X, Bone, Notched Axe, Urn of Souls, Spirit Sword, Umbilical Whip | enums.lua |
+| DamageFlags | `DAMAGE_SPIKES` 1<<7, `DAMAGE_DEVIL` 1<<10, `DAMAGE_CURSED_DOOR` 1<<16, `DAMAGE_IV_BAG` 1<<18, `DAMAGE_FAKE` 1<<21 (and more) | enums.lua |
+| Tile size | 40 units: confirmed in spike 6 | IsaacDocs, game |
+
+## Notes for M1
+
+- The game's `json.lua` (JSON4Lua) writes numbers with `tostring`, so NaN or inf produce invalid JSON. The bridge reports such lines as `bad_json`. The extractor should guard against NaN. The encoder is also slow (recursive `table.insert`); profile it once full observations exist.
+- LuaSocket's `receive("*l", prefix)` keeps partial lines across timeouts. The mod relies on this.
+- `Isaac.RenderText` draws the status line in `MC_POST_RENDER`; console commands also run there, outside `MC_POST_UPDATE`.

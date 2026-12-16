@@ -19,4 +19,11 @@ An AI agent that plays The Binding of Isaac: Repentance+ through a Lua mod. **Re
 - Game launched with `--luadebug`. Only this project's mod (and optionally REPENTOGON) is enabled while it's on.
 
 ## Commands
-(Fill in as they're created: run bridge, run eval, train BC, train PPO, export policy, run tests.)
+- Install the mod (junction into the game's mods folder): `powershell -ExecutionPolicy Bypass -File scripts/install_mod.ps1`
+- Reload the mod in-game after edits: console command `luamod isaac_agent`
+- M0 spike bridge: `python -m bridge.spike_server --mode record` / `--mode control --pattern square`
+- Tests: `uv run pytest` · Lint: `uv run ruff check .`
+- (Still to come: run eval, train BC, train PPO, export policy.)
+
+## Reference
+- The installed game's `resources/scripts/enums.lua` is the most authoritative source for callback, enum and flag names and values. `tools/LuaDocs/` lists class members offline. Game dir: `C:\Program Files (x86)\Steam\steamapps\common\The Binding of Isaac Rebirth`.
