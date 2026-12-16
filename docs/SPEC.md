@@ -1,0 +1,521 @@
+# Isaac Agent — Technical Specification
+
+An autonomous agent that plays **The Binding of Isaac: Repentance+** through a Lua mod. Combat is handled by a learned policy trained in a massively parallel JAX simulator, bootstrapped from human demonstrations, and evaluated in the real game.
+
+> **Conventions in this doc**
+> - **[VERIFY]** marks a claim about the game, Lua API or REPENTOGON that has not been confirmed in code yet. Check it against the docs (links in §4 and §5) before you build on it, then remove the tag or correct the claim.
+> - **[DEFAULT]** marks a design choice made with no strong evidence behind it. Change it freely and update this doc.
+> - This doc is the source of truth for architecture and interfaces. If the implementation has to diverge, update this doc in the same change.
+
+---
+
+## 1. Goals and non-goals
+
+### Goals
+- **Primary success metric:** clear floors while minimizing **unintentional** damage taken (definition in §13).
+- Use a **three-tier control architecture** (high-level strategy, a mid-level scripted room controller, a low-level learned combat policy).
+- Use **one shared observation/action schema** across the real game, the recorded demos and the simulator, so a policy never knows which one it is running in.
+- Make the simulator **massively parallel** (thousands of environments on one GPU) so RL is practical.
+- Make evaluation in the real game **reproducible** (fixed seeds, fixed room suites).
+
+### Non-goals (for now)
+- Pixel or vision input. All state comes from the Lua API.
+- A faithful re-implementation of Isaac in the sim. The sim teaches **generic dodging and fighting**, not specific enemies.
+- Greed mode, co-op, online, challenges, and characters other than **Isaac**.
+- Bombs, cards, pills and active items in the **learned** policy (bombs are used by the scripted mid level; active items are a planned extension, §7.3).
+- Run-breaking weapon items (blocklist in §8).
+
+---
+
+## 2. Architecture
+
+```
+┌─────────────────────────── Windows (native) ───────────────────────────┐
+│                                                                        │
+│  Isaac (Repentance+)                     Python: bridge/ + agent/      │
+│  ┌───────────────────────┐   TCP/JSONL   ┌──────────────────────────┐  │
+│  │ Lua mod  (mod/)       │◄─────────────►│ Bridge server            │  │
+│  │  - state extraction   │  localhost    │  - schema encode/decode  │  │
+│  │  - input injection    │               │  - lockstep loop         │  │
+│  │  - commands / resets  │               │  - demo logger           │  │
+│  │  - damage tagging     │               └────────────┬─────────────┘  │
+│  └───────────────────────┘                            │                │
+│                                         ┌─────────────▼─────────────┐  │
+│                                         │ Controller stack          │  │
+│                                         │  High:  strategy (LLM,    │  │
+│                                         │         scripted at first)│  │
+│                                         │  Mid:   room controller   │  │
+│                                         │         (scripted, A*)    │  │
+│                                         │  Low:   combat policy     │  │
+│                                         │         (NumPy inference) │  │
+│                                         └───────────────────────────┘  │
+└────────────────────────────────────────────────────────────────────────┘
+               ▲ exported weights (.npz)        │ demo logs, eval results
+               │                                ▼
+┌──────────────────── WSL2 (laptop) / L40S VMs (Linux) ──────────────────┐
+│  sim/   JAX vectorized simulator (thousands of parallel environments)  │
+│  train/ behavior cloning, PPO (PureJaxRL-style), calibration           │
+└────────────────────────────────────────────────────────────────────────┘
+```
+
+### 2.1 Tier responsibilities
+
+| Tier | Implementation | Owns | Does not own |
+|---|---|---|---|
+| **High** | Scripted rules first, LLM later (§10) | Which room to go to next, item pickup decisions, deals, shops, intentional damage (curse doors and similar), blocklist enforcement, D6 rerolls | Anything frame-by-frame |
+| **Mid** | Scripted room controller (§9) | Room classification into modes, navigation (A*), puzzles (pressure plates), clearing blockages (shooting poop and fire, scripted bombs), post-clear pickup cleanup, handoff to and from the low level | Fighting |
+| **Low** | Learned policy (§12) | Movement and shooting while enemies are active | Leaving the room, items, bombs |
+
+### 2.2 Hardware and placement
+
+| Machine | Role |
+|---|---|
+| Windows laptop (i9-11950H, 32 GB RAM, RTX 3080 Laptop 16 GB) | Runs the game, mod, bridge and controller stack natively. Inference is NumPy on the CPU. |
+| WSL2 on the same laptop | JAX GPU training and sim development. JAX's CUDA support targets Linux, so it runs in WSL2, not on native Windows. |
+| University L40S VMs (Linux) | Hyperparameter sweeps and long training runs. |
+
+**Rule:** nothing on the Windows side imports JAX. The trained policy is exported to `.npz`, and `agent/policy_numpy.py` runs the forward pass in plain NumPy. That avoids JAX-on-Windows issues and cross-boundary networking during play. Training code is config-driven and writes checkpoints to disk, so a run moves between the laptop and the VMs by copying a command.
+
+---
+
+## 3. Game setup
+
+- **Version pinning.** Record the exact game version (and REPENTOGON version, if used) in `eval/` results. A game update can change behavior and invalidate comparisons.
+- **`--luadebug` launch option.** Required for the socket library. It disables the Lua sandbox, so a malicious mod could run arbitrary code. Rules:
+  - When `--luadebug` is on, enable **only** this project's mod (and REPENTOGON, if used). Disable all Workshop mods.
+  - Remove the launch option when you're not working on the project.
+- **Back up the save folder** before installing REPENTOGON or running automated sessions. (REPENTOGON pins an older game build whose saves differ from the latest; see §4.)
+- **Window focus.** [VERIFY] whether the game pauses or ignores injected input when the window loses focus, and whether an options setting controls this. The training and eval harness must account for it.
+
+---
+
+## 4. REPENTOGON — what Claude Code needs to know
+
+### 4.1 What it is
+REPENTOGON is a community **script extender** ("EXE mod") for Repentance+. It injects DLLs into the game (built on LibZHL, the framework Antibirth uses) and adds a lot of Lua API, bug fixes and performance improvements. It is **not** a normal Workshop mod and does not install like one.
+
+- Source: https://github.com/TeamREPENTOGON/REPENTOGON (GPL-2.0)
+- Lua API docs: https://repentogon.com/docs.html
+- Install guide: https://repentogon.com/install.html
+
+### 4.2 Installation (Windows)
+1. Download `REPENTOGONLauncher.zip` from the launcher's GitHub releases. Extract it somewhere that is **not** Desktop, Documents or a OneDrive-synced folder (for example `C:/REPENTOGONLauncher/`).
+2. Run `REPENTOGONLauncher.exe`. Point it at `isaac-ng.exe` if it isn't found automatically.
+3. Optional: set the Steam launch options to `"<PATH>\REPENTOGONLauncher.exe" --isaac=%command%` so Steam launches through it.
+- The launcher checks for updates on startup, can repair or reinstall, opens the game logs, and **includes its own mod manager that replaces the game's mod handling**.
+
+### 4.3 Facts that affect this project
+| Fact | Impact |
+|---|---|
+| **Pinned game version.** REPENTOGON targets Repentance+ **v1.9.7.12.J273**, which may lag the latest Steam patch. | Newer official changes may be missing. Pin and record versions for eval. |
+| **Saves differ between versions.** Loading a REPENTOGON save on the latest release can wipe achievements. | Back up saves first (§3). |
+| **Lua 5.4.** REPENTOGON ships `Lua5.4.dll`; vanilla uses an older Lua ([VERIFY] which version, likely 5.3). | Mod code must stay in the **common subset** of both versions. Avoid 5.4-only syntax such as `<const>` and `<close>`. |
+| **Detection.** REPENTOGON defines a global `REPENTOGON`, like vanilla's `REPENTANCE`. | `if REPENTOGON then ... end` selects code paths at runtime. |
+| **Faster entity queries.** `Isaac.GetRoomEntities`, `Isaac.FindByType` and `Isaac.FindInRadius` were rewritten (roughly 2× faster, same behavior), and Lua 5.4's generational GC reduces stutter. | Useful for per-frame state extraction, but not required. |
+| **Extra API.** For example, weapon and charge introspection. [VERIFY] Does REPENTOGON expose a weapon object with charge level (something like `EntityPlayer:GetWeapon` / `Weapon:GetCharge`)? | Charge level for Brimstone, Mom's Knife and similar items (§8) may be much easier to get under REPENTOGON. |
+| **Can break on game updates**, and fixes may take time. | Never make REPENTOGON a hard dependency. |
+| **Disable switch.** The launch options `-repentogonoff`, `-repentogoff` or `-repentogone` disable it. [VERIFY] still valid with the current launcher. | Easy A/B testing of vanilla vs. REPENTOGON paths. |
+| **`--luadebug` compatibility is UNVERIFIED.** Older user reports said REPENTOGON crashed when `--luadebug` was set. Neither the install page nor the FAQ mentions it. | **This is the first spike (M0).** The socket bridge requires `--luadebug`. |
+| **Socket library under Lua 5.4.** [VERIFY] whether the game's bundled `socket.lua` loads and works under REPENTOGON's Lua 5.4. | Part of the M0 spike. |
+| Linux/Proton works (not needed here). | Only relevant if the game ever runs on Linux. |
+
+### 4.4 Policy
+- **The vanilla API is the baseline.** Everything the agent needs must work on vanilla Repentance+ with `--luadebug`.
+- All REPENTOGON-specific code lives in `mod/adapters/repentogon.lua` behind `if REPENTOGON then`, with a vanilla fallback in `mod/adapters/vanilla.lua`. Both expose the **same adapter interface** (for example `adapter.get_charge(player)`, `adapter.get_entities()`).
+- The bridge `hello` message reports `repentogon = true/false` plus versions, and eval results record it.
+
+---
+
+## 5. Lua mod (`mod/`)
+
+Vanilla API reference: https://wofsauge.github.io/IsaacDocs/rep/ (REPENTOGON: https://repentogon.com/docs.html).
+
+### 5.1 Modes
+| Mode | Behavior |
+|---|---|
+| `record` | The human plays. Each decision step, the mod sends the observation **and the human's current inputs**, and does not block. Used for demos. |
+| `control` | The agent plays. Lockstep: send the observation, block until an action arrives, apply it. |
+| `takeover` | DAgger. The agent plays, but while the takeover key is held, the human's inputs override it and the step is logged as a correction. |
+
+The bridge sets the mode; a debug hotkey toggles `control` ↔ `takeover` ([DEFAULT] a keyboard key unused by the game).
+
+### 5.2 Callbacks [VERIFY exact names and signatures]
+- `MC_POST_UPDATE` (game logic, 30 updates/s): runs the decision loop every `DECISION_INTERVAL` updates ([DEFAULT] 2).
+- `MC_INPUT_ACTION`: input override. In `control` mode, return the agent's action for movement and shooting `ButtonAction`s (`ACTION_LEFT/RIGHT/UP/DOWN`, `ACTION_SHOOTLEFT/...`) for `IS_ACTION_PRESSED` and `GET_ACTION_VALUE` hooks. Return `nil` for everything else so menus and pause still work.
+- `MC_ENTITY_TAKE_DMG` on the player: damage events with amount, `DamageFlag`s and source (§13).
+- `MC_POST_NEW_ROOM`, `MC_POST_NEW_LEVEL`, `MC_POST_GAME_STARTED`, `MC_POST_GAME_END`: lifecycle events.
+- Human input capture for `record` mode: `Input.IsActionPressed(action, controllerIndex)` for keyboard ([VERIFY] controller index for keyboard).
+
+### 5.3 State extraction
+Each decision step, build the raw observation (§7.1) from the vanilla API: player properties and stats, `Isaac.GetRoomEntities()` (filtering enemies with `IsActiveEnemy`/`IsVulnerableEnemy`, enemy projectiles, lasers, creep), room grid entities, room shape, clear and ambush state ([VERIFY] `Room:IsClear`, `Room:IsAmbushActive`), doors, active item and charge.
+
+**Keep the Lua side thin:** extract raw values, put them in a table and JSON-encode them. All normalization, slot assignment and windowing happens in Python (`bridge/encode.py`) so that one encoder is shared with the sim and the logs.
+
+### 5.4 Lockstep and timing
+- In `control` mode, the mod blocks on `socket:receive` with a timeout ([DEFAULT] 1 s). The game freezes while Python computes, which is intended: it keeps transitions clean.
+- On timeout: apply no-op, set `timeout=true` on the next observation, and keep going (don't crash).
+- The game's `json` module is always available. `socket` requires `--luadebug`. Load it with `pcall(require, "socket")` and show an on-screen error if that fails.
+
+### 5.5 Commands (Python → mod)
+These run between decision steps via `Isaac.ExecuteCommand` and API calls. [VERIFY] the exact console command syntax for each.
+- `restart` with a given seed, character Isaac.
+- `goto <room>` for curated eval rooms (for example a specific boss room).
+- `spawn` enemies for scenario tests.
+- Set stats and items for scenario setup (for example give Brimstone to test charge handling).
+- Change mode (`record`, `control`, `takeover`).
+
+### 5.6 Damage tagging
+In `MC_ENTITY_TAKE_DMG`, emit an event with the frame, amount, flags, source type/variant, and the **controlling tier at that moment** (`low`, `mid`, `high`, `human`). Python classifies it (§13).
+
+---
+
+## 6. Bridge protocol (`bridge/`)
+
+- **Transport:** TCP on `127.0.0.1:<port>` ([DEFAULT] 8123), one client (the mod). Messages are **newline-delimited JSON**. Switch to a binary format only if profiling shows JSON is a bottleneck.
+- Every message has `{"v": SCHEMA_VERSION, "t": <type>, "frame": <int>, ...}`.
+
+| Type | Direction | Payload |
+|---|---|---|
+| `hello` | mod → py | game version, `repentogon` flag and version, mod version, schema version |
+| `obs` | mod → py | raw observation (§7.1), `mode`, `timeout` flag, and in `record`/`takeover` mode the human action |
+| `act` | py → mod | `{move: 0-8, shoot: 0-4, use_active: 0-1}` (`use_active` is masked off until M6) |
+| `cmd` | py → mod | command name and arguments (§5.5) |
+| `event` | mod → py | damage, room entered, room cleared, level entered, death, run end |
+
+- A schema version mismatch on `hello` is a hard error.
+- `bridge/logger.py` writes episodes as compressed `.npz` chunks (encoded arrays) plus a JSONL sidecar (raw messages, events) under `data/demos/<date>/`.
+
+---
+
+## 7. Shared observation and action schema (`bridge/schema.py`)
+
+**Single source of truth:** `bridge/schema.py` defines constants, field layout and `SCHEMA_VERSION`. The sim (`sim/`) imports the same constants and produces arrays in exactly the same layout. Golden-file tests (§15) enforce parity.
+
+### 7.1 Observation
+Coordinates are in **tile units** (1 tile = 40 px [VERIFY]), **relative to the player**, with velocities in tiles per update.
+
+| Group | Contents | Shape |
+|---|---|---|
+| `player` | velocity; hearts (red, soul, black, in halves); invincibility frames; stats (move speed, tears or fire delay, shot speed, range, damage); `can_fly`; `weapon_type` (one-hot: normal or charge); `charge_level` ∈ [0,1]; active item ID (hashed or embedded), active charge ∈ [0,1]; previous action | vector |
+| `enemies` | K = 16 slots [DEFAULT], sorted by distance: relative position, velocity, radius, HP fraction, `is_boss`, `is_flying`, `is_invulnerable`, archetype hint (optional), mask | (16, F_e) |
+| `projectiles` | M = 32 slots [DEFAULT], sorted by time to closest approach: relative position, velocity, radius, height or fall time [VERIFY availability], mask | (32, F_p) |
+| `hazards` | H = 8 slots: creep puddles, active lasers (start point, angle, length, width), mask | (8, F_h) |
+| `tiles` | egocentric 15×9 window centered on the player, one-hot channels: out-of-bounds or wall, rock (bomb-only), shootable obstacle (poop, fireplace), pit, spikes, door (open), door (closed), pressure plate (unpressed) | (9, 15, C) |
+| `room` | room shape one-hot, `is_clear`, `ambush_active`, time in room (normalized) | vector |
+
+Notes:
+- The egocentric window makes every room shape (1×1, L, 2×2, long) produce the same shape.
+- Slot overflow: keep the nearest or most threatening entries and log overflow counts. If overflow is common, revisit K and M.
+
+### 7.2 Action (factored heads)
+| Head | Values |
+|---|---|
+| `move` | 9: none, N, NE, E, SE, S, SW, W, NW |
+| `shoot` | 5: none, N, E, S, W. For charge weapons, a direction means "hold and charge in that direction," and `none` means "release" (§8). |
+| `use_active` | 2: no, yes. **Reserved and masked to "no"** until M6. |
+
+The action is held for `DECISION_INTERVAL` updates. The policy outputs independent categorical distributions per head (factored); the joint log-prob is the sum.
+
+### 7.3 Extension: active items (M6)
+Active item ID and charge are already in the observation, so enabling `use_active` means unmasking a head, not changing the schema. Start with a small allowlist of room-clearing or defensive actives, and let the high level decide which items the low level may fire.
+
+---
+
+## 8. Weapon handling and blocklist (`agent/config/items.yaml`)
+
+| Class | Examples | Handling |
+|---|---|---|
+| Normal | default tears, plus homing, spectral, Tech, piercing | `shoot` works unchanged. `weapon_type = normal`. |
+| Charge | Brimstone, Mom's Knife, Chocolate Milk, Monstro's Lung, likely Tech X and Spirit Sword [VERIFY each] | `weapon_type = charge` plus `charge_level`. Hold a direction to charge, `none` to release. Vanilla `charge_level` may need approximating ([VERIFY] what's readable); REPENTOGON may expose it directly (§4.3). |
+| **Blocklisted** | Marked, Ludovico Technique, Epic Fetus | The high level never picks these up. If one is forced on the bot (dice room, D4 and similar), switch to a scripted fallback combat mode and flag the episode in eval. |
+
+If Isaac starts with **the D6** (unlocked on the save), the high level may reroll blocklisted pedestals.
+
+The weapon-type classification lives in the YAML config, checked through the adapter (`player:HasWeaponType(...)` [VERIFY] or the REPENTOGON equivalent).
+
+---
+
+## 9. Mid level: room controller (`agent/room_controller.py`)
+
+Each decision step, classify the room into one mode. **Prefer direct API signals over heuristics.**
+
+| Mode | Detection | Behavior |
+|---|---|---|
+| `COMBAT` | Room not clear **and** at least one active enemy exists | Hand control to the low-level policy |
+| `WAIT` | Room not clear, **no** active enemies visible (burrowed, submerged or delayed spawns; between ambush waves) | Scripted: stay safe (move away from hazards, center-ish), with a timeout escalating to `STUCK` |
+| `PUZZLE` | Unpressed pressure-plate grid entity exists [VERIFY grid type and "pressed" state] | Scripted: A* to the plate. Note that some plates spawn enemies or rewards; after pressing, re-classify. |
+| `NAVIGATE` | Room clear (or no doors locked by combat), target door chosen by the high level | Scripted: A* to the target door |
+| `BLOCKED` | A* to the target needs a shootable obstacle (poop, fire) | Scripted: line up and shoot it, then `NAVIGATE` |
+| `NEEDS_BOMB` | A* needs a bomb-only obstacle (rock, tinted rock, and similar) | Scripted bomb placement if bombs are available and the high level allows it; else ask the high level for another target |
+| `CLEANUP` | Room clear, collectible pickups present | Scripted: path to worthwhile pickups (the high level sets the policy, for example skip hearts at full HP), then `NAVIGATE` |
+| `STUCK` | Timeout in any mode, or no progress | Log it, try a fallback (random walk plus shooting), and count it as a failure in eval |
+
+### A* details
+- The grid is the full room tile grid, not the egocentric window.
+- Costs: free = 1; shootable obstacle = passable at a cost (it triggers `BLOCKED`); bomb-only = impassable unless the `NEEDS_BOMB` path is allowed; pits impassable unless `can_fly`; spikes high cost (or impassable). Avoid hazards and active projectiles with dynamic cost if needed.
+
+### Handoff rules
+- Mid → low when the mode becomes `COMBAT`. Low → mid when there are no active enemies.
+- The controlling tier is always recorded (it's used for damage tagging, §13).
+
+[VERIFY] with real data how often required paths actually need bombs; this sets the priority of `NEEDS_BOMB`.
+
+---
+
+## 10. High level (`agent/strategy/`)
+
+Starts as a **scripted placeholder** behind a stable interface, so an LLM can replace it later without touching other tiers.
+
+```python
+class Strategy(Protocol):
+    def next_target_room(self, level_summary) -> RoomRef: ...
+    def pickup_decision(self, item_info, run_summary) -> bool: ...
+    def allow_bomb(self, context) -> bool: ...
+    def pickup_policy(self, run_summary) -> PickupPolicy: ...
+    def intentional_damage_ok(self, context) -> bool: ...   # curse doors and similar
+```
+
+The scripted v0: explore all reachable normal rooms, then treasure room, then boss. Take every non-blocklisted item, skip devil and angel deals, avoid curse rooms and intentional damage, use bombs only when required for progress.
+
+The LLM version is deferred: model choice, local serving and prompting vs. fine-tuning are open (§18). The level summary comes from the level/room-descriptor API [VERIFY].
+
+---
+
+## 11. Simulator (`sim/`) — JAX, generic dodging and fighting
+
+### 11.1 Purpose and scope
+Teach the low-level policy **generic** skills: dodging projectiles and contact enemies, using terrain, and positioning to shoot. It is **not** a replica of Isaac. Specific enemies and bosses are approximated with parameterized building blocks plus heavy **domain randomization**.
+
+### 11.2 JAX design constraints
+- The entire env state is a pytree of **fixed-size arrays**, padded and masked. No Python objects per entity, no data-dependent shapes.
+- `step(state, action, key) -> (state, obs, reward, done, info)` is pure, uses branch-free math (`jnp.where`, `lax.select`), and is `jit` + `vmap`-compatible.
+- Rollouts use `lax.scan`. PPO runs entirely on the GPU (PureJaxRL-style).
+- `obs` comes out already in the §7 schema layout, using constants from `bridge/schema.py`.
+- Benchmark env-steps/second early (M4) and set a throughput target from the first measurement.
+
+### 11.3 State
+- **Player:** position, velocity, hearts, invincibility timer, stats, `can_fly`, weapon type, charge.
+- **Enemies** `[E_MAX]` ([DEFAULT] 16): archetype ID, parameters, position, velocity, HP, radius, timers, alive mask.
+- **Enemy projectiles** `[P_MAX]` ([DEFAULT] 64): position, velocity, radius, lifetime, behavior ID (straight, accelerating, homing-weak, bouncing), alive mask.
+- **Player tears** `[T_MAX]` ([DEFAULT] 32): position, velocity, range/lifetime, damage, alive mask.
+- **Hazards** `[H_MAX]`: creep circles, lasers (with telegraph timer).
+- **Tiles:** fixed `[H, W]` grid with the same channel types as the observation. Start with single 1×1 rooms (13×7 interior) and randomized obstacles; add larger shapes later.
+
+### 11.4 Behavior building blocks
+- **Movement archetypes:** stationary, chase (direct), chase (pathing-lite), random wander, fly erratic (ignores terrain), charger (telegraphed dash), orbiter, hopper (periodic jump with landing zone).
+- **Attack emitters:** aimed single shot, aimed spread (N shots, angle), ring burst, delayed lingering shots, spiral, laser (telegraph then beam), creep trail, contact damage only.
+- An enemy = movement archetype + emitter + parameter sample. Bosses ≈ high-HP enemies cycling through 2–3 emitters.
+
+### 11.5 Physics (approximate, calibrated, §11.7)
+- Player movement: acceleration toward the input direction, friction, max speed scaled by the speed stat.
+- Tears: initial velocity from shot speed (plus a fraction of player velocity [VERIFY]), lifetime from range, falling at end of life.
+- Collisions: circle–circle (entities and projectiles); circle vs. tile AABB (walls, rocks). Pits block walkers; flyers ignore pits and rocks per their flags.
+- Damage: player hit → lose half a heart (or one heart, randomized), invincibility frames. Enemy hit → HP minus tear damage.
+
+### 11.6 Domain randomization (per episode)
+Projectile speed and size, enemy speeds, fire rates, emitter parameters, enemy counts and compositions, obstacle layouts, player stats (all five), weapon type (normal or charge), invincibility duration, and hit radius. Ranges start wide and are narrowed or validated with calibration data.
+
+### 11.7 Calibration and validation (`train/calibrate.py`)
+- Fit player acceleration, friction and max speed, plus tear speed and lifetime as functions of stats, from logged real-game trajectories (`data/demos/`).
+- Fit real enemy projectile speed and size distributions, and use them to set randomization ranges (with margin).
+- **Validation:** the same policies, evaluated in the sim and in the real game, should **rank the same** on hit rate and clear rate. Track this correlation as policies change.
+
+### 11.8 Tooling
+- A non-JAX debug renderer (`sim/render.py`, pygame or matplotlib) that replays saved sim episodes and real-game logs in the same view, for side-by-side comparison.
+- A scenario library (`sim/scenarios/`) of hand-specified test rooms (for example "ring burst in open room," "charger in corridor") for regression tests.
+
+---
+
+## 12. Training (`train/`)
+
+### 12.1 Policy network
+- Entity sets (enemies, projectiles, hazards): shared per-slot MLP, then masked pooling (max and mean) **or** a small attention block. Must be permutation-invariant and mask-aware.
+- Tiles: a small conv net over the 15×9×C window.
+- Player and room vectors: MLP.
+- Concatenate, then trunk MLP, then factored heads (move 9, shoot 5, use_active 2) plus a value head.
+- Keep it small enough for sub-millisecond NumPy CPU inference.
+
+### 12.2 Behavior cloning
+- Data: `record`-mode demos (keyboard, character Isaac), plus `takeover` corrections later.
+- Loss: per-head cross-entropy. Use class weighting or focal loss, since "none" dominates.
+- Splits are by **run**, not by frame, to avoid leakage.
+- Metrics: per-head accuracy on held-out runs, plus **real-game performance in the eval suite** (the one that actually matters).
+
+### 12.3 PPO in the sim
+- PureJaxRL-style, fully jitted, with thousands of parallel environments.
+- Initialized from BC weights, with a KL penalty toward the BC policy that is annealed toward zero.
+- Curriculum: few or slow enemies → dense rooms → boss-like encounters. Driven by success-rate thresholds.
+
+### 12.4 DAgger / takeover
+- In `takeover` mode the human corrects the agent in the real game. Corrections are added to the BC dataset (upweighted) and also used to fine-tune the policy after sim PPO.
+
+### 12.5 Experiment management
+- Every run is a YAML config. Outputs go to `runs/<name>/` (config, checkpoints, metrics, exported `.npz`).
+- The same command runs on the laptop (WSL2) or the L40S VMs.
+- Exporting a policy: `train/export.py` writes weights plus an architecture descriptor that `agent/policy_numpy.py` loads.
+
+---
+
+## 13. Rewards and damage classification
+
+### 13.1 Damage classification (`agent/damage.py`)
+A player damage event is **intentional** if any of:
+- The high level explicitly authorized the action that caused it (curse-room door, sacrifice room, blood donation, IV Bag and similar), recorded as an "intent window" around that action, **or**
+- The `DamageFlag`s match an allowlisted intentional source ([VERIFY] which flags, for example curse door, IV Bag, spikes in a sacrifice room).
+
+Everything else is **unintentional** and is attributed to the tier that was in control (§5.6).
+
+### 13.2 Low-level reward [DEFAULT]
+| Term | Value |
+|---|---|
+| Unintentional hit taken | −1.0 per hit |
+| Damage dealt to enemies | +0.01 per point (normalized by room HP total) |
+| Room cleared | +1.0 |
+| Time | −0.001 per step |
+| Death | −5.0, and the episode ends |
+
+Red vs. soul hearts aren't distinguished yet; a hit is a hit.
+
+---
+
+## 14. Evaluation (`eval/`)
+
+### 14.1 Suites
+- **Room suite:** curated rooms (via `goto`) covering common enemy types, plus 1–2 bosses per early floor, each started from a fixed state and stats. Fast and controlled.
+- **Floor suite:** full runs with fixed seeds, character Isaac, through as many floors as the bot can reach. Includes the mid and high levels.
+- Number of seeds and the floor range are open (§18).
+
+### 14.2 Metrics
+- Floors cleared per run, and the death rate per floor.
+- **Unintentional hits per room** (mean, p90) and per floor, split by controlling tier.
+- Room clear time; `STUCK` and timeout counts; number of blocklist fallback episodes.
+- Every result records the game version, REPENTOGON on/off and version, mod version, schema version and policy checkpoint.
+
+### 14.3 Baselines
+Every policy is compared against (a) the scripted baseline combat bot (M2) and (b) the BC policy.
+
+---
+
+## 15. Repository layout and conventions
+
+```
+isaac-agent/
+├── CLAUDE.md
+├── docs/SPEC.md                  # this file
+├── mod/                          # Lua mod (copied or symlinked into the game's mods folder)
+│   ├── main.lua
+│   ├── metadata.xml
+│   ├── bridge_client.lua         # socket, JSONL, lockstep
+│   ├── extract.lua               # raw state extraction
+│   ├── input.lua                 # MC_INPUT_ACTION override, human input capture
+│   ├── commands.lua
+│   └── adapters/{vanilla.lua, repentogon.lua}
+├── bridge/                       # Python, Windows-side
+│   ├── schema.py                 # SINGLE SOURCE OF TRUTH for obs/action layout
+│   ├── encode.py                 # raw JSON obs -> schema arrays
+│   ├── server.py
+│   └── logger.py
+├── agent/                        # Python, Windows-side
+│   ├── policy_numpy.py
+│   ├── room_controller.py
+│   ├── astar.py
+│   ├── damage.py
+│   ├── strategy/{base.py, scripted.py}
+│   ├── baseline_combat.py        # scripted combat bot (M2)
+│   └── config/items.yaml
+├── sim/                          # JAX, Linux/WSL2
+│   ├── state.py, step.py, archetypes.py, emitters.py, physics.py, rooms.py
+│   ├── render.py
+│   └── scenarios/
+├── train/                        # JAX, Linux/WSL2
+│   ├── bc.py, ppo.py, calibrate.py, export.py
+│   └── configs/
+├── eval/
+│   ├── suites/                   # room and floor suite definitions
+│   └── run_eval.py
+├── data/                         # gitignored: demos, logs
+├── runs/                         # gitignored: training outputs
+└── tests/
+    ├── test_schema_parity.py     # sim obs vs. encoded real obs: same shapes, dtypes, ranges
+    ├── golden/                   # recorded raw obs JSON + expected encoded arrays
+    └── ...
+```
+
+- Python ≥ 3.11, `uv` for environments; `ruff` and `pytest`.
+- Two dependency groups: `windows` (NumPy, no JAX) and `train` (JAX with CUDA, Flax/Optax). `bridge/schema.py` and `bridge/encode.py` must import cleanly in both.
+- Lua: common subset of vanilla Lua and Lua 5.4 (§4.3). No globals except the mod table.
+- Any change to the schema bumps `SCHEMA_VERSION` and updates the golden tests.
+
+---
+
+## 16. Build order (milestones and exit criteria)
+
+No time estimates: each milestone is done when its exit criteria pass.
+
+### M0 — Spikes (answer the [VERIFY]s that block architecture)
+1. Vanilla + `--luadebug`: the mod loads `socket`, connects to a Python server and round-trips JSON.
+2. `MC_INPUT_ACTION` override moves and shoots Isaac reliably; human key capture works in `record` mode.
+3. Lockstep blocking in `MC_POST_UPDATE` freezes and resumes the game cleanly; measure round-trip latency.
+4. Window-focus behavior (§3).
+5. REPENTOGON: launches with `--luadebug`? `socket` works under Lua 5.4? Charge-level API exists?
+6. Console commands: restart with seed, `goto` room, spawn.
+
+**Exit:** a short written result per item in `docs/spikes.md`, with this spec updated.
+
+### M1 — Bridge, schema, logger
+- Full extraction → encode → schema arrays; `record` mode logging to `data/demos/`; golden tests; debug renderer replays real logs.
+
+**Exit:** record a real run, replay it in the renderer, schema tests pass.
+
+### M2 — Scripted baseline + room controller + eval harness
+- Scripted combat bot (dodge with a repulsion field from projectiles and enemies, shoot the nearest enemy when aligned).
+- Room controller modes (§9), A*, scripted strategy v0, damage classification, room and floor suites.
+
+**Exit:** the bot completes full floors on its own in the floor suite (any quality); eval reports generate.
+
+### M3 — Demos and behavior cloning
+- Collect keyboard demos with Isaac. Train BC (in WSL2), export to `.npz`, run in the real game.
+
+**Exit:** BC policy evaluated on both suites vs. the scripted baseline.
+
+### M4 — JAX simulator v1 and PPO
+- §11 state, building blocks, physics, randomization; schema parity tests; throughput benchmark.
+- PPO from scratch in the sim (sanity check), then BC-initialized PPO.
+- Calibration from demo logs.
+
+**Exit:** the sim-trained policy improves on BC in the real-game room suite, and sim/real rankings agree.
+
+### M5 — Real-game loop
+- `takeover` / DAgger collection, fine-tuning, a failure triage routine (missing sim mechanic vs. missing demo coverage).
+
+**Exit:** a repeatable improve → evaluate loop, with metrics tracked across checkpoints.
+
+### M6 — Charge weapons and active items
+- Charge weapons in the sim and in real-game eval scenarios; unmask `use_active` with an allowlist.
+
+### M7 — High-level LLM
+- Replace the scripted strategy behind the `Strategy` interface.
+
+---
+
+## 17. Risks
+
+| Risk | Mitigation |
+|---|---|
+| REPENTOGON incompatible with `--luadebug` | Vanilla is the baseline (§4.4) |
+| Sim-to-real gap | Domain randomization, calibration, real-game eval as the source of truth, DAgger |
+| BC distribution shift | DAgger / takeover, sim PPO |
+| Game update breaks the mod or REPENTOGON | Pin and record versions; adapters |
+| `--luadebug` security exposure | Only project mods enabled; remove the flag when idle |
+| Entity slot overflow in dense rooms | Log overflow; revisit K and M; threat-based sorting |
+| Charge level unavailable in vanilla | REPENTOGON adapter, or estimate from hold duration |
+| Long real-game sessions (focus, crashes, softlocks) | Watchdog in the bridge: detect a stalled frame counter, restart the run, log the incident |
+
+---
+
+## 18. Open questions
+- Eval suite composition: which rooms, how many seeds, which floor range.
+- Demo data volume target before the first BC run (decide once M1 logging exists).
+- How often progress requires bombs (decides `NEEDS_BOMB` priority).
+- High-level LLM: which model, local serving vs. API, prompting vs. fine-tuning, and the hand-off contract details.
+- Whether to distinguish heart types in the reward.

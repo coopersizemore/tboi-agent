@@ -1,0 +1,22 @@
+# CLAUDE.md — Isaac Agent
+
+An AI agent that plays The Binding of Isaac: Repentance+ through a Lua mod. **Read `docs/SPEC.md` before making design decisions.** It is the source of truth for architecture, interfaces and build order.
+
+## Key rules
+- **Start at M0 (SPEC §16).** Resolve the `[VERIFY]` items that block architecture first. Write findings to `docs/spikes.md` and update SPEC.md.
+- **`[VERIFY]`** in the spec means unconfirmed. Check against the vanilla docs (https://wofsauge.github.io/IsaacDocs/rep/) or REPENTOGON docs (https://repentogon.com/docs.html) before relying on it. Never invent Isaac API names; if something isn't in the docs, say so.
+- **Vanilla API is the baseline.** REPENTOGON code goes only in `mod/adapters/repentogon.lua` behind `if REPENTOGON then`, with a vanilla fallback (SPEC §4.4).
+- **Lua compatibility:** write code that runs on both vanilla's Lua and REPENTOGON's Lua 5.4. No `<const>`/`<close>`.
+- **`bridge/schema.py` is the single source of truth** for observation and action layout. The sim and the encoder both import it. Any schema change bumps `SCHEMA_VERSION` and updates the golden tests.
+- **Keep the Lua side thin.** Extract raw values; do normalization and encoding in Python.
+- **The Windows side never imports JAX.** Inference uses `agent/policy_numpy.py`. JAX code (`sim/`, `train/`) runs in WSL2 or on Linux VMs.
+- **Sim code must be jit/vmap-safe:** fixed-size padded arrays plus masks, no data-dependent shapes, no Python per-entity objects.
+- **Real-game eval is the source of truth** for policy quality; sim metrics are a proxy.
+
+## Environment
+- Windows: game, mod, bridge, agent (`uv` group `windows`).
+- WSL2 / Linux (L40S VMs): `sim/`, `train/` (`uv` group `train`, JAX with CUDA).
+- Game launched with `--luadebug`. Only this project's mod (and optionally REPENTOGON) is enabled while it's on.
+
+## Commands
+(Fill in as they're created: run bridge, run eval, train BC, train PPO, export policy, run tests.)
