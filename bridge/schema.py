@@ -1,20 +1,25 @@
 """Single source of truth for the observation and action layout (SPEC §7).
 
-M0 stub: only the protocol version and the action heads exist so far. The
-observation layout arrives in M1, together with golden tests. Any change here
-bumps SCHEMA_VERSION.
+The real-game encoder (bridge/encode.py) and the JAX simulator (sim/) both build
+arrays exactly as described here. Any change bumps SCHEMA_VERSION and updates
+the golden tests (tests/golden/).
 
-Must import cleanly in both the `windows` and `train` dependency groups:
-keep it free of JAX and of anything Windows-specific.
+Pure Python on purpose: no NumPy or JAX import, so both the `windows` and the
+`train` environments can import it.
+
+Units: positions are in tiles (1 tile = 40 world units) relative to the player,
+x to the right and y down (screen axes). Velocities are tiles per game update.
 """
 
-SCHEMA_VERSION = 0
+SCHEMA_VERSION = 3
 
 DEFAULT_PORT = 8123
 DECISION_INTERVAL = 2  # game updates per decision step [DEFAULT]
+TILE = 40.0            # world units per tile (spike 6)
 
-# Action heads (SPEC §7.2). Index order is part of the schema: the Lua mod
-# (mod/main.lua, MOVE_DIRS / SHOOT_DIRS) uses the same order.
+# --------------------------------------------------------------------------- actions (§7.2)
+
+# Index order is part of the schema: mod/input.lua (MOVE_DIRS / SHOOT_DIRS) uses it too.
 MOVE = ("none", "N", "NE", "E", "SE", "S", "SW", "W", "NW")
 SHOOT = ("none", "N", "E", "S", "W")
 USE_ACTIVE = ("no", "yes")  # masked to "no" until M6
@@ -23,8 +28,12 @@ N_MOVE = len(MOVE)
 N_SHOOT = len(SHOOT)
 N_USE_ACTIVE = len(USE_ACTIVE)
 
-# Bit order of the human-input bitmasks in `obs` messages: bit i is
-# ButtonAction i, for ACTION_LEFT(0) .. ACTION_SHOOTDOWN(7) (enums.lua).
+# Unit direction (dx, dy) per move index, screen axes (y down). Diagonals are
+# not normalized here; the game decides diagonal speed.
+MOVE_VEC = ((0, 0), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1))
+SHOOT_VEC = ((0, 0), (0, -1), (1, 0), (0, 1), (-1, 0))
+
+# Bit order of the human-input bitmask `obs.human`: bit i = ButtonAction i.
 INPUT_BITS = (
     "LEFT", "RIGHT", "UP", "DOWN",
     "SHOOTLEFT", "SHOOTRIGHT", "SHOOTUP", "SHOOTDOWN",
@@ -40,33 +49,119 @@ def input_bits_to_action(bits: int) -> tuple[int, int]:
     """
     left, right = bool(bits & 1), bool(bits & 2)
     up, down = bool(bits & 4), bool(bits & 8)
-    dx = int(right) - int(left)
-    dy = int(down) - int(up)  # screen y grows downward
-    move = _DIR_TO_MOVE[(dx, dy)]
+    move = MOVE_VEC.index((int(right) - int(left), int(down) - int(up)))
 
-    s_left, s_right = bool(bits & 16), bool(bits & 32)
-    s_up, s_down = bool(bits & 64), bool(bits & 128)
-    if s_up:
+    if bits & 64:
         shoot = SHOOT.index("N")
-    elif s_down:
+    elif bits & 128:
         shoot = SHOOT.index("S")
-    elif s_left:
+    elif bits & 16:
         shoot = SHOOT.index("W")
-    elif s_right:
+    elif bits & 32:
         shoot = SHOOT.index("E")
     else:
         shoot = 0
     return move, shoot
 
 
-_DIR_TO_MOVE = {
-    (0, 0): 0,
-    (0, -1): 1,
-    (1, -1): 2,
-    (1, 0): 3,
-    (1, 1): 4,
-    (0, 1): 5,
-    (-1, 1): 6,
-    (-1, 0): 7,
-    (-1, -1): 8,
+# --------------------------------------------------------------------------- observation (§7.1)
+
+ROOM_SHAPES = ("1x1", "IH", "IV", "1x2", "IIV", "2x1", "IIH", "2x2", "LTL", "LTR", "LBL", "LBR")
+# RoomShape enum values 1..12 map to indices 0..11.
+
+PLAYER_FEATURES = (
+    "vx", "vy",
+    "tile_dx", "tile_dy",                        # player position within its tile, [-0.5, 0.5]
+    "red", "max_red", "soul", "black", "bone",   # half-hearts / HEART_SCALE (bone: hearts)
+    "iframes",                                   # damage cooldown / IFRAME_SCALE
+    "speed", "fire_delay", "shot_speed", "range", "damage",
+    "can_fly",
+    "weapon_normal", "weapon_charge", "charge_level",
+    "has_active", "active_charge",               # active_charge: fraction of max
+    *(f"prev_move_{m}" for m in MOVE),
+    *(f"prev_shoot_{s}" for s in SHOOT),
+)
+
+K_ENEMIES = 16
+ENEMY_FEATURES = (
+    "dx", "dy", "vx", "vy", "radius",
+    "hp_frac", "is_boss", "is_flying", "is_invulnerable",
+    "is_intangible",                            # EntityCollisionClass 0: burrowed, submerged, ...
+)
+
+M_PROJECTILES = 32
+PROJECTILE_FEATURES = (
+    "dx", "dy", "vx", "vy", "radius",
+    "height", "fall_speed",                     # height in tiles (negative = above ground)
+    "tca",                                      # time to closest approach / TCA_HORIZON, in [0,1]
+    "dca",                                      # distance at closest approach, tiles
+)
+
+H_HAZARDS = 8
+HAZARD_FEATURES = (
+    "is_creep", "is_laser", "is_bomb",
+    "dx", "dy",                                 # creep/bomb: center; laser: start point
+    "cos", "sin", "length",                     # laser direction and length (tiles); 0 otherwise
+    "radius",            # creep radius / laser half-width / bomb blast radius, in tiles
+    "age",               # bomb: frames since spawned / BOMB_AGE_SCALE; 0 otherwise
+)
+
+WINDOW_W, WINDOW_H = 15, 9                      # egocentric tile window (a 1x1 room incl. walls)
+TILE_CHANNELS = (
+    "wall",          # wall or outside the room
+    "rock",          # solid obstacle that tears don't clear (rocks, blocks, statues, key blocks)
+    "shootable",     # poop, TNT, fireplaces
+    "pit",
+    "spikes",
+    "door_open",
+    "door_closed",
+    "plate",         # unpressed pressure plate
+)
+
+ROOM_FEATURES = (
+    *(f"shape_{s}" for s in ROOM_SHAPES),
+    "is_clear", "ambush_active",
+    "time_in_room",                             # room frames / ROOM_TIME_SCALE, clipped to 1
+)
+
+# Normalization constants (raw value / scale).
+HEART_SCALE = 24.0        # half-hearts: 12 full hearts
+IFRAME_SCALE = 60.0       # game updates
+SPEED_SCALE = 2.0
+FIRE_DELAY_SCALE = 30.0
+SHOT_SPEED_SCALE = 2.0
+RANGE_SCALE = 10.0        # tiles
+DAMAGE_SCALE = 10.0
+ROOM_TIME_SCALE = 1800.0  # 60 s
+TCA_HORIZON = 30.0        # game updates
+BOMB_BLAST_RADIUS = 75.0  # world units at RadiusMultiplier 1 [DEFAULT] [VERIFY from damage events]
+BOMB_AGE_SCALE = 90.0     # game updates; vanilla can't read the fuse, so the policy learns from age
+THREAT_DCA = 2.0          # tiles: projectiles passing closer than this sort first
+
+# Charge weapons (SPEC §8), WeaponType enum values from enums.lua.
+CHARGE_WEAPON_TYPES = (2, 4, 7, 9, 13)  # BRIMSTONE, KNIFE, MONSTROS_LUNGS, TECH_X, SPIRIT_SWORD
+
+# Field name -> (shape, dtype). The full observation is a dict of these arrays.
+OBS_SPEC: dict[str, tuple[tuple[int, ...], str]] = {
+    "player": ((len(PLAYER_FEATURES),), "float32"),
+    "enemies": ((K_ENEMIES, len(ENEMY_FEATURES)), "float32"),
+    "enemies_mask": ((K_ENEMIES,), "bool"),
+    "projectiles": ((M_PROJECTILES, len(PROJECTILE_FEATURES)), "float32"),
+    "projectiles_mask": ((M_PROJECTILES,), "bool"),
+    "hazards": ((H_HAZARDS, len(HAZARD_FEATURES)), "float32"),
+    "hazards_mask": ((H_HAZARDS,), "bool"),
+    "tiles": ((WINDOW_H, WINDOW_W, len(TILE_CHANNELS)), "float32"),
+    "room": ((len(ROOM_FEATURES),), "float32"),
+    "active_item": ((), "int32"),               # raw CollectibleType id, for an embedding
 }
+
+# Per-step action arrays stored next to observations in demo logs.
+ACTION_SPEC: dict[str, tuple[tuple[int, ...], str]] = {
+    "move": ((), "int8"),
+    "shoot": ((), "int8"),
+    "use_active": ((), "int8"),
+}
+
+
+def feature_index(features: tuple[str, ...], name: str) -> int:
+    return features.index(name)

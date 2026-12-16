@@ -21,7 +21,10 @@ An AI agent that plays The Binding of Isaac: Repentance+ through a Lua mod. **Re
 ## Commands
 - Install the mod (junction into the game's mods folder): `powershell -ExecutionPolicy Bypass -File scripts/install_mod.ps1`
 - Reload the mod in-game after edits: console command `luamod isaac_agent`
-- M0 spike bridge: `python -m bridge.spike_server --mode record` / `--mode control --pattern square`
+- Bridge server: `python -m bridge.server --mode record` (you play, demos logged to `data/demos/<timestamp>/`) or `--mode control --pattern square`
+- Replay a session: `python -m tools.replay data/demos/<timestamp>` → open `replay.html`
+- Regenerate golden files after an intended encoder change: `python -m tests.golden.regen`
+- Convert an old session to the current schema: `python -m tools.reencode data/demos/<timestamp>` (writes `<timestamp>-v<N>`; the original is untouched)
 - Tests: `uv run pytest` · Lint: `uv run ruff check .`
 - (Still to come: run eval, train BC, train PPO, export policy.)
 

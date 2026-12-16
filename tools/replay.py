@@ -1,0 +1,129 @@
+"""Replay a recorded session as a self-contained HTML page (SPEC §11.8).
+
+    python -m tools.replay data/demos/<session>            # writes <session>/replay.html
+    python -m tools.replay data/demos/<session> --start 2000 --steps 3000
+
+Left: the room as the game reported it (raw positions). Right: the AI's view,
+drawn from the *encoded* arrays (tile window and entity slots). If the two
+disagree, the encoder is wrong. Space = play/pause, arrows = step, [ ] = speed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+
+from bridge import schema as S
+from bridge.encode import parse_grid
+from bridge.logger import load_session, read_raw
+
+
+def build(session: Path, start: int, steps: int) -> dict:
+    data = load_session(session)
+    if int(data["schema_version"]) != S.SCHEMA_VERSION:
+        raise SystemExit(f"{session} was recorded with schema v{int(data['schema_version'])}, "
+                         f"but this code is v{S.SCHEMA_VERSION}. Record a new session.")
+    raw_obs, events = [], []
+    for rec in read_raw(session):
+        m = rec["msg"]
+        if rec["dir"] != "in":
+            continue
+        if m.get("t") == "obs":
+            raw_obs.append(m)
+        elif m.get("t") == "event":
+            events.append((len(raw_obs), m))
+    n = min(len(raw_obs), len(data["meta/frame"]))
+    if len(raw_obs) != len(data["meta/frame"]):
+        print(f"note: {len(raw_obs)} raw obs vs {len(data['meta/frame'])} logged steps; "
+              f"using the first {n}")
+
+    # Room grids (full room), carried forward like the encoder does.
+    grids, grid_ids, current = [], [], -1
+    for i in range(n):
+        g = parse_grid(raw_obs[i].get("room", {}))
+        if g is not None:
+            grids.append({"w": g.w, "h": g.h, "g0": [g.g0_x, g.g0_y],
+                          "cells": _dominant(g.classes).tolist()})
+            current = len(grids) - 1
+        grid_ids.append(current)
+
+    end = min(start + steps, n)
+    frames = []
+    ef = {k: S.ENEMY_FEATURES.index(k) for k in ("dx", "dy", "radius", "is_boss", "is_intangible")}
+    pf = {k: S.PROJECTILE_FEATURES.index(k) for k in ("dx", "dy", "vx", "vy", "radius")}
+    hf = {k: S.HAZARD_FEATURES.index(k) for k in S.HAZARD_FEATURES}
+    plf = {k: S.PLAYER_FEATURES.index(k)
+           for k in ("red", "soul", "black", "iframes", "tile_dx", "tile_dy")}
+    for i in range(start, end):
+        m = raw_obs[i]
+        p = m["player"]
+        em = data["obs/enemies_mask"][i]
+        pm = data["obs/projectiles_mask"][i]
+        hm = data["obs/hazards_mask"][i]
+        frames.append({
+            "f": m.get("frame"), "room": m.get("room", {}).get("idx"), "g": grid_ids[i],
+            "p": [p["x"], p["y"], p.get("size", 10)],
+            "hp": [round(float(data["obs/player"][i, plf[k]]) * S.HEART_SCALE)
+                   for k in ("red", "soul", "black")],
+            "if": int(p.get("iframes", 0)),
+            "off": [_r(data["obs/player"][i, plf["tile_dx"]]),
+                    _r(data["obs/player"][i, plf["tile_dy"]])],
+            "n": [[o["x"], o["y"], o["size"], int(bool(o.get("active"))), o.get("type", 0)]
+                  for o in m.get("npcs", [])],
+            "pr": [[o["x"], o["y"], o["size"], o["vx"], o["vy"]] for o in m.get("projectiles", [])],
+            "tr": [[o["x"], o["y"]] for o in m.get("tears", [])],
+            "la": [[o["x"], o["y"], o.get("ex", o["x"]), o.get("ey", o["y"]), o.get("size", 4)]
+                   for o in m.get("lasers", [])],
+            "cr": [[o["x"], o["y"], o["size"]] for o in m.get("creep", [])],
+            "pk": [[o["x"], o["y"]] for o in m.get("pickups", [])],
+            "bo": [[o["x"], o["y"], int(o.get("spawner", 0) == 1)] for o in m.get("bombs", [])],
+            "a": [int(data["act/move"][i]), int(data["act/shoot"][i])],
+            "ctl": bool(data["meta/control"][i]),
+            "win": _dominant(data["obs/tiles"][i]).tolist(),
+            "e": [[_r(r[ef["dx"]]), _r(r[ef["dy"]]), _r(r[ef["radius"]]), int(r[ef["is_boss"]]),
+                   int(r[ef["is_intangible"]])] for r in data["obs/enemies"][i][em]],
+            "ep": [[_r(r[pf[k]]) for k in ("dx", "dy", "vx", "vy", "radius")]
+                   for r in data["obs/projectiles"][i][pm]],
+            "eh": [[_r(r[hf[k]]) for k in S.HAZARD_FEATURES] for r in data["obs/hazards"][i][hm]],
+            "ms": [round(float(m.get("build_ms", 0)), 2), round(float(m.get("wait_ms", 0)), 2)],
+        })
+    ev = [{"i": i - start, "name": m.get("name"),
+           "text": ", ".join(f"{k}={v}" for k, v in m.items()
+                             if k not in ("t", "v", "name", "frame"))}
+          for i, m in events if start <= i < end]
+    return {"session": session.name, "start": start, "grids": grids, "frames": frames,
+            "events": ev, "channels": list(S.TILE_CHANNELS), "move": list(S.MOVE),
+            "shoot": list(S.SHOOT), "win": [S.WINDOW_W, S.WINDOW_H], "tile": S.TILE}
+
+
+def _dominant(onehot: np.ndarray) -> np.ndarray:
+    """(…, C) one-hot -> channel index + 1, or 0 for empty floor."""
+    return np.where(onehot.max(-1) > 0, onehot.argmax(-1) + 1, 0).astype(np.int8)
+
+
+def _r(x) -> float:
+    return round(float(x), 3)
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("session", type=Path)
+    ap.add_argument("--start", type=int, default=0, help="first step")
+    ap.add_argument("--steps", type=int, default=0,
+                    help="max steps (default: all; about 0.8 MB per 1000 steps)")
+    ap.add_argument("-o", "--out", type=Path, help="output HTML (default <session>/replay.html)")
+    args = ap.parse_args(argv)
+    payload = build(args.session, args.start, args.steps or 10**9)
+    out = args.out or args.session / "replay.html"
+    template = (Path(__file__).parent / "replay_template.html").read_text(encoding="utf-8")
+    html = template.replace("/*DATA*/null", json.dumps(payload, separators=(",", ":")))
+    out.write_text(html, encoding="utf-8")
+    print(f"wrote {out} ({len(payload['frames'])} steps). Open it in a browser.")
+
+
+
+if __name__ == "__main__":
+    main()

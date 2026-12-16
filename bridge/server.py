@@ -1,0 +1,364 @@
+"""Bridge server: talks to the mod, encodes observations, logs demos (SPEC §6).
+
+    python -m bridge.server --mode record                 # you play; demos are logged
+    python -m bridge.server --mode control --pattern square
+
+Type into this terminal while it runs:
+    mode record | mode control
+    pattern still|square|spin|random
+    quit
+    <anything else>    run it as a game console command (e.g. `goto s.boss.1010`)
+
+Every session is written to data/demos/<timestamp>/ (see bridge/logger.py).
+Replay one with:  python -m tools.replay data/demos/<timestamp>
+"""
+
+from __future__ import annotations
+
+import argparse
+import queue
+import random
+import socket
+import sys
+import threading
+import time
+from collections import Counter
+from dataclasses import dataclass, field
+
+from bridge import schema as S
+from bridge.encode import Encoder
+from bridge.logger import DemoLogger
+from bridge.wire import LineConn
+
+PATTERNS = ("still", "square", "spin", "random")
+STALL_SECONDS = 2.0
+
+
+class ProtocolError(Exception):
+    pass
+
+
+def event_effects(msg: dict) -> tuple[bool, bool]:
+    """(starts a new episode, resets the encoder) for an `event` message.
+
+    Shared with tools/reencode.py so re-encoded sessions match live ones.
+    """
+    name = msg.get("name")
+    new_episode = name == "game_started" and not msg.get("continued")
+    reset_encoder = name in ("game_started", "new_level")
+    return new_episode, reset_encoder
+
+
+class PatternController:
+    """Fixed movement patterns for testing input injection (no learning)."""
+
+    def __init__(self, pattern: str = "square", seed: int = 0):
+        self.pattern = pattern
+        self.rng = random.Random(seed)
+        self._held = (0, 0)
+
+    def act(self, step: int) -> tuple[int, int]:
+        if self.pattern == "still":
+            return 0, 0
+        if self.pattern == "square":
+            moves = (S.MOVE.index("N"), S.MOVE.index("E"), S.MOVE.index("S"), S.MOVE.index("W"))
+            return moves[(step // 15) % 4], 1 + (step // 10) % 4
+        if self.pattern == "spin":
+            return 0, 1 + step % 4
+        if self.pattern == "random":
+            if step % 5 == 0:
+                self._held = (self.rng.randrange(S.N_MOVE), self.rng.randrange(S.N_SHOOT))
+            return self._held
+        raise ValueError(self.pattern)
+
+
+@dataclass
+class Stats:
+    t0: float = field(default_factory=time.monotonic)
+    first_frame: int | None = None
+    last_frame: int | None = None
+    steps: int = 0
+    timeouts: int = 0
+    wait_ms: list[float] = field(default_factory=list)
+    build_ms: list[float] = field(default_factory=list)
+    encode_ms: list[float] = field(default_factory=list)
+    overflow: Counter = field(default_factory=Counter)
+    truncated: Counter = field(default_factory=Counter)
+    grid_missing: int = 0
+    max_enemies: int = 0
+    max_projectiles: int = 0
+
+    def report(self, now: float) -> str:
+        dt = max(now - self.t0, 1e-6)
+        ups = 0.0
+        if self.first_frame is not None and self.last_frame is not None:
+            ups = max(self.last_frame - self.first_frame, 0) / dt
+        parts = [f"updates/s {ups:4.1f}", f"steps/s {self.steps / dt:4.1f}"]
+        if self.build_ms:
+            parts.append(f"lua build p95 {_p95(self.build_ms):4.1f}ms")
+        if self.encode_ms:
+            parts.append(f"encode p95 {_p95(self.encode_ms):4.1f}ms")
+        if self.wait_ms:
+            parts.append(f"lockstep wait p95 {_p95(self.wait_ms):4.1f}ms")
+        parts.append(f"enemies<= {self.max_enemies} proj<= {self.max_projectiles}")
+        if self.timeouts:
+            parts.append(f"TIMEOUTS {self.timeouts}")
+        if self.overflow:
+            parts.append("overflow " + ",".join(f"{k}:{v}" for k, v in self.overflow.items()))
+        if self.truncated:
+            parts.append("lua-capped " + ",".join(f"{k}:{v}" for k, v in self.truncated.items()))
+        if self.grid_missing:
+            parts.append(f"GRID MISSING {self.grid_missing}")
+        return " | ".join(parts)
+
+
+def _p95(xs: list[float]) -> float:
+    s = sorted(xs)
+    return s[min(len(s) - 1, int(0.95 * len(s)))]
+
+
+class Bridge:
+    """Protocol handling without sockets, so tests can drive it directly."""
+
+    def __init__(self, mode: str = "record", controller: PatternController | None = None,
+                 logger: DemoLogger | None = None, delay_ms: float = 0.0):
+        self.mode = mode
+        self.controller = controller or PatternController()
+        self.logger = logger
+        self.delay_ms = delay_ms
+        self.encoder = Encoder()
+        self.pending: list[dict] = []
+        self.stats = Stats()
+        self.episode = 0
+        self.prev_action = (0, 0)
+        self.hello: dict | None = None
+
+    def queue_cmd(self, name: str, **args) -> None:
+        self.pending.append({"v": S.SCHEMA_VERSION, "t": "cmd", "name": name, "args": args})
+
+    def take_pending(self) -> list[dict]:
+        out, self.pending = self.pending, []
+        return out
+
+    def handle(self, msg: dict) -> tuple[list[dict], list[str]]:
+        """Process one message from the mod. Returns (replies, lines to print)."""
+        self._wall = time.time()   # one timestamp for the raw record and the step
+        if self.logger:
+            self.logger.log_msg("in", msg, self._wall)
+        t = msg.get("t")
+        out: list[dict] = []
+        notes: list[str] = []
+
+        if t == "hello":
+            self.hello = msg
+            notes.append("hello: " + ", ".join(f"{k}={v}" for k, v in msg.items() if k != "t"))
+            if msg.get("v") != S.SCHEMA_VERSION:
+                raise ProtocolError(f"schema mismatch: mod v={msg.get('v')}, "
+                                    f"bridge v={S.SCHEMA_VERSION}. Update mod/main.lua or "
+                                    "bridge/schema.py so they match.")
+            self.encoder.reset()
+            self.queue_cmd("mode", mode=self.mode)
+        elif t == "event":
+            name = msg.get("name")
+            new_episode, reset_encoder = event_effects(msg)
+            if new_episode:
+                self.episode += 1
+                self.prev_action = (0, 0)
+            if reset_encoder:
+                self.encoder.reset()
+            if name != "mode":
+                notes.append(f"event {name}: " + ", ".join(
+                    f"{k}={v}" for k, v in msg.items() if k not in ("t", "v", "name")))
+        elif t == "obs":
+            act = self._on_obs(msg)
+            if act is not None:
+                out.extend(self.take_pending())
+                out.append(act)
+        else:
+            notes.append(f"unexpected message: {msg}")
+
+        if t != "obs":
+            out.extend(self.take_pending())
+        if self.logger:
+            for r in out:
+                self.logger.log_msg("out", r)
+        return out, notes
+
+    def _on_obs(self, msg: dict) -> dict | None:
+        st = self.stats
+        frame = msg.get("frame")
+        if isinstance(frame, int):
+            if st.first_frame is None:
+                st.first_frame = frame
+            st.last_frame = frame
+        st.steps += 1
+        st.build_ms.append(float(msg.get("build_ms", 0)))
+        if msg.get("timeout"):
+            st.timeouts += 1
+
+        t0 = time.perf_counter()
+        obs, info = self.encoder.encode(msg, self.prev_action)
+        st.encode_ms.append((time.perf_counter() - t0) * 1000)
+        st.overflow.update(info.overflow)
+        st.truncated.update(info.truncated)
+        st.grid_missing += info.grid_missing
+        st.max_enemies = max(st.max_enemies, int(obs["enemies_mask"].sum()))
+        st.max_projectiles = max(st.max_projectiles, int(obs["projectiles_mask"].sum()))
+
+        control = msg.get("mode") == "control"
+        if control:
+            st.wait_ms.append(float(msg.get("wait_ms", 0)))
+            move, shoot = self.controller.act(int(msg.get("step", st.steps)))
+        else:
+            move, shoot = S.input_bits_to_action(int(msg.get("human", 0)))
+
+        if self.logger:
+            self.logger.log_step(obs, (move, shoot, 0), {
+                "frame": frame or 0, "step": msg.get("step", 0), "episode": self.episode,
+                "room_idx": msg.get("room", {}).get("idx", 0), "human": msg.get("human", 0),
+                "control": control, "timeout": bool(msg.get("timeout")), "wall": self._wall,
+            })
+        self.prev_action = (move, shoot)
+
+        if not control:
+            return None
+        if self.delay_ms:
+            time.sleep(self.delay_ms / 1000)   # simulate a slow policy
+        return {"v": S.SCHEMA_VERSION, "t": "act", "frame": frame,
+                "move": move, "shoot": shoot, "use_active": 0}
+
+
+# --------------------------------------------------------------------------- serving
+
+def parse_user_line(bridge: Bridge, line: str) -> bool:
+    """Handle one line typed by the user. Returns False to quit."""
+    line = line.strip()
+    if not line:
+        return True
+    head, _, rest = line.partition(" ")
+    if head == "quit":
+        return False
+    if head == "mode":
+        if rest in ("record", "control"):
+            bridge.mode = rest
+            bridge.queue_cmd("mode", mode=rest)
+        else:
+            print("usage: mode record|control")
+    elif head == "pattern":
+        if rest in PATTERNS:
+            bridge.controller.pattern = rest
+            print(f"pattern -> {rest}")
+        else:
+            print(f"usage: pattern {'|'.join(PATTERNS)}")
+    else:
+        bridge.queue_cmd("exec", command=line)
+    return True
+
+
+def run_session(conn: LineConn, bridge: Bridge, user_lines: queue.Queue) -> bool:
+    """Serve one connected mod until it disconnects. Returns False if the user quit."""
+    last_msg = last_report = time.monotonic()
+    stalled = False
+    while not conn.closed:
+        if not _drain_user(bridge, user_lines):
+            return False
+        msg = conn.recv()
+        now = time.monotonic()
+        if msg is None:
+            if not conn.closed and now - last_msg > STALL_SECONDS and not stalled:
+                print(f"STALLED: no message for {now - last_msg:.1f} s (paused, menu, or frozen)")
+                stalled = True
+            if bridge.pending and not conn.closed:   # commands typed while in a menu
+                for reply in bridge.take_pending():
+                    conn.send(reply)
+            continue
+        if stalled:
+            print(f"resumed after {now - last_msg:.1f} s")
+            stalled = False
+        last_msg = now
+        try:
+            replies, notes = bridge.handle(msg)
+        except ProtocolError as e:
+            print(f"ERROR: {e}")
+            return True
+        for n in notes:
+            print(n)
+        for reply in replies:
+            conn.send(reply)
+        if now - last_report >= 1.0:
+            line = bridge.stats.report(now)
+            if bridge.logger:
+                line += f" | logged {bridge.logger.steps}"
+            print(line)
+            bridge.stats = Stats()
+            last_report = now
+    return True
+
+
+def _drain_user(bridge: Bridge, user_lines: queue.Queue) -> bool:
+    while True:
+        try:
+            line = user_lines.get_nowait()
+        except queue.Empty:
+            return True
+        if not parse_user_line(bridge, line):
+            return False
+
+
+def _read_stdin(q: queue.Queue) -> None:
+    for line in sys.stdin:
+        q.put(line)
+    q.put("quit")
+
+
+def serve(args: argparse.Namespace) -> None:
+    logger = None if args.no_log else DemoLogger(args.out)
+    if logger:
+        print(f"logging to {logger.dir}")
+    bridge = Bridge(mode=args.mode, controller=PatternController(args.pattern),
+                    logger=logger, delay_ms=args.delay_ms)
+
+    user_lines: queue.Queue[str] = queue.Queue()
+    threading.Thread(target=_read_stdin, args=(user_lines,), daemon=True).start()
+
+    listener = socket.create_server(("127.0.0.1", args.port))
+    listener.settimeout(0.5)
+    print(f"listening on 127.0.0.1:{args.port} (mode={args.mode}). Start a run in the game.")
+    running = True
+    try:
+        while running:
+            try:
+                sock, addr = listener.accept()
+            except TimeoutError:
+                running = _drain_user(bridge, user_lines)
+                continue
+            print(f"mod connected from {addr}")
+            conn = LineConn(sock)
+            running = run_session(conn, bridge, user_lines)
+            conn.close()
+            if logger:
+                logger.flush()
+            print("mod disconnected")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        listener.close()
+        if logger:
+            logger.close()
+            print(f"saved {logger.steps} steps to {logger.dir}")
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(description="Isaac Agent bridge server")
+    p.add_argument("--port", type=int, default=S.DEFAULT_PORT)
+    p.add_argument("--mode", choices=("record", "control"), default="record")
+    p.add_argument("--pattern", choices=PATTERNS, default="square")
+    p.add_argument("--out", default="data/demos", help="session root directory")
+    p.add_argument("--no-log", action="store_true", help="don't write a session")
+    p.add_argument("--delay-ms", type=float, default=0.0,
+                   help="sleep before each action, to test the mod's timeout")
+    serve(p.parse_args(argv))
+
+
+if __name__ == "__main__":
+    main()

@@ -19,6 +19,8 @@ One section per M0 item (SPEC §16), plus the `[VERIFY]` items settled from docu
 
 ## Running the spikes
 
+> Since M1 the spike server is replaced by `python -m bridge.server` (same terminal commands). The commands below are kept as a record of M0.
+
 ```powershell
 # once: link mod/ into the game's mods folder
 powershell -ExecutionPolicy Bypass -File scripts/install_mod.ps1

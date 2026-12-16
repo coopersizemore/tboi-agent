@@ -205,6 +205,20 @@ Coordinates are in **tile units** (1 tile = 40 world units, measured in spike 6;
 | `tiles` | egocentric 15×9 window centered on the player, one-hot channels: out-of-bounds or wall, rock (bomb-only), shootable obstacle (poop, fireplace), pit, spikes, door (open), door (closed), pressure plate (unpressed) | (9, 15, C) |
 | `room` | room shape one-hot, `is_clear`, `ambush_active`, time in room (normalized) | vector |
 
+Exact feature lists, slot counts and normalization constants live in `bridge/schema.py` (schema v3). Beyond the table above, it adds:
+- player: `tile_dx`, `tile_dy`, the player's position inside its tile in [−0.5, 0.5] (v2). The tile window snaps to whole tiles while the player moves smoothly, so without this the policy can't line up with gaps.
+- enemies: `is_intangible` (`EntityCollisionClass` 0: burrowed, submerged, and similar).
+- projectiles: `tca` (time to closest approach, normalized by a 30-update horizon) and `dca` (distance at closest approach). Sorting puts projectiles that will pass within 2 tiles first, by `tca`, then the rest by distance.
+- hazards: `is_creep`/`is_laser`/`is_bomb`, position, direction (cos, sin), length, radius and `age` (v3). Bombs include troll bombs and the player's own (both hurt the player). Vanilla has no fuse getter, so a bomb carries its age (`Entity.FrameCount`) and an assumed blast radius (`BOMB_BLAST_RADIUS` × `RadiusMultiplier`; [VERIFY] the 75-unit default against explosion damage events).
+- `active_item`: the raw item id, as a separate int for an embedding.
+
+Raw-message details the encoder relies on:
+- `Room:GetGridPosition(0)` is the **center** of tile 0: in the first M1 recording `GetTopLeftPos()` was exactly `g0 + (20, 20)` in every room (1×1, 2×2, L-shaped).
+- Pressure plate `State`: 0 unpressed, 3 pressed (seen changing 0→3 when stepped on).
+- [VERIFY] Creep `Size` approximates its radius (observed sizes 4.7–20). On/off spikes are always treated as spikes (none recorded yet).
+
+The mod sends the room grid (types, states, collision classes) only when it changes; the encoder keeps the last one.
+
 Notes:
 - The egocentric window makes every room shape (1×1, L, 2×2, long) produce the same shape.
 - Slot overflow: keep the nearest or most threatening entries and log overflow counts. If overflow is common, revisit K and M.
@@ -323,7 +337,7 @@ Projectile speed and size, enemy speeds, fire rates, emitter parameters, enemy c
 - **Validation:** the same policies, evaluated in the sim and in the real game, should **rank the same** on hit rate and clear rate. Track this correlation as policies change.
 
 ### 11.8 Tooling
-- A non-JAX debug renderer (`sim/render.py`, pygame or matplotlib) that replays saved sim episodes and real-game logs in the same view, for side-by-side comparison.
+- A non-JAX debug renderer that replays saved sim episodes and real-game logs in the same view, for side-by-side comparison. Built in M1 as `tools/replay.py`: it writes a self-contained HTML page (no dependencies) with the raw room on one side and the encoded observation on the other. Sim episodes will feed the encoded side.
 - A scenario library (`sim/scenarios/`) of hand-specified test rooms (for example "ring burst in open room," "charger in corridor") for regression tests.
 
 ---
@@ -366,6 +380,8 @@ A player damage event is **intentional** if any of:
 - The `DamageFlag`s match an allowlisted intentional source. Candidates from `enums.lua`: `DAMAGE_CURSED_DOOR` (1<<16), `DAMAGE_IV_BAG` (1<<18), `DAMAGE_DEVIL` (1<<10), and `DAMAGE_SPIKES` (1<<7) **only** when the room type is `ROOM_SACRIFICE` (13). [VERIFY] the flags for the blood donation machine and similar.
 
 Events carrying `DAMAGE_FAKE` (1<<21) are not real damage and are dropped.
+
+Observed in the first M1 recording: every self-inflicted hit carried `DAMAGE_NO_PENALTIES` (1<<28) plus its own flag. Curse-room door: `CURSED_DOOR | NO_PENALTIES`. Sacrifice-room spikes: `SPIKES | NO_PENALTIES`, 2 half-hearts and about 113 invincibility frames instead of about 52. Spiked chest: `CHEST | NO_PENALTIES`. Enemy creep: `DAMAGE_ACID`. Explosions: `DAMAGE_EXPLOSION`. Ordinary hits had flags 0. `MC_ENTITY_TAKE_DMG` fired once per hit, and each was followed by invincibility frames.
 
 Everything else is **unintentional** and is attributed to the tier that was in control (§5.6).
 
@@ -411,16 +427,16 @@ tboi-agent/
 ├── mod/                          # Lua mod (copied or symlinked into the game's mods folder)
 │   ├── main.lua
 │   ├── metadata.xml
-│   ├── bridge_client.lua         # socket, JSONL, lockstep
+│   ├── bridge_client.lua         # socket, JSONL
 │   ├── extract.lua               # raw state extraction
 │   ├── input.lua                 # MC_INPUT_ACTION override, human input capture
-│   ├── commands.lua
-│   └── adapters/{vanilla.lua, repentogon.lua}
+│   └── adapters/{vanilla.lua, repentogon.lua}   # (not yet: added when first needed, M6)
 ├── bridge/                       # Python, Windows-side
 │   ├── schema.py                 # SINGLE SOURCE OF TRUTH for obs/action layout
 │   ├── encode.py                 # raw JSON obs -> schema arrays
-│   ├── server.py
-│   └── logger.py
+│   ├── server.py                 # bridge server: lockstep, record/control, stats
+│   ├── wire.py                   # JSONL over TCP
+│   └── logger.py                 # session dirs: raw.jsonl.gz + chunk_*.npz
 ├── agent/                        # Python, Windows-side
 │   ├── policy_numpy.py
 │   ├── room_controller.py
@@ -439,6 +455,8 @@ tboi-agent/
 ├── eval/
 │   ├── suites/                   # room and floor suite definitions
 │   └── run_eval.py
+├── tools/
+│   └── replay.py                 # session -> self-contained HTML replay (raw vs. encoded view)
 ├── data/                         # gitignored: demos, logs
 ├── runs/                         # gitignored: training outputs
 └── tests/

@@ -1,0 +1,2156 @@
+[
+ {
+  "build_ms": 1.0185546875,
+  "truncated": [],
+  "projectiles": [],
+  "bombs": [],
+  "v": 1,
+  "timeout": false,
+  "stale_acts": 0,
+  "tears": [],
+  "room": {
+   "h": 9,
+   "frame": 1,
+   "shape": 1,
+   "doors": [
+    {
+     "locked": false,
+     "slot": 0,
+     "target_idx": 102,
+     "target_type": 1,
+     "idx": 60,
+     "open": false
+    },
+    {
+     "locked": false,
+     "slot": 3,
+     "target_idx": 116,
+     "target_type": 1,
+     "idx": 127,
+     "open": false
+    }
+   ],
+   "g0_x": 40.0,
+   "clear": false,
+   "tl_x": 60.0,
+   "stage": 3,
+   "tl_y": 140.0,
+   "ambush": false,
+   "g0_y": 120.0,
+   "grid": {
+    "states": "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0",
+    "types": "15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,0,0,0,0,0,1,0,0,0,0,0,0,0,15,15,0,0,0,0,0,0,0,0,0,0,0,0,0,15,15,0,0,0,0,0,0,0,0,0,0,0,0,0,15,16,0,0,0,0,1,0,0,0,0,0,0,0,0,15,15,0,0,0,0,0,0,0,0,0,0,0,1,0,15,15,1,0,0,0,1,1,0,0,0,0,0,0,0,15,15,0,0,0,0,0,0,0,0,0,0,0,0,0,15,15,15,15,15,15,15,15,16,15,15,15,15,15,15,15",
+    "colls": "4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,0,0,0,0,0,0,0,0,0,0,0,0,0,4,4,0,0,0,0,0,0,0,0,0,0,0,0,0,4,4,0,0,0,0,0,0,0,0,0,0,0,0,0,4,4,0,0,0,0,0,0,0,0,0,0,0,0,0,4,4,0,0,0,0,0,0,0,0,0,0,0,0,0,4,4,0,0,0,0,0,0,0,0,0,0,0,0,0,4,4,0,0,0,0,0,0,0,0,0,0,0,0,0,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4"
+   },
+   "w": 15,
+   "idx": 103,
+   "stage_type": 2,
+   "alive": 5,
+   "type": 1
+  },
+  "wait_ms": 2.101806640625,
+  "human": 34,
+  "mode": "record",
+  "step": 8639,
+  "lasers": [],
+  "pickups": [],
+  "creep": [],
+  "t": "obs",
+  "frame": 17278,
+  "player": {
+   "size": 10.0,
+   "black_mask": 0,
+   "max_hearts": 10,
+   "shot_speed": 1.0,
+   "soul": 2,
+   "can_fly": false,
+   "range": 460.0,
+   "active": 105,
+   "x": 82.92,
+   "vx": 1.76,
+   "vy": 0.0,
+   "y": 280.0,
+   "fire_delay": 3.81,
+   "active_max": 6,
+   "active_charge": 2,
+   "iframes": 0,
+   "weapons": 2,
+   "damage": 4.5,
+   "speed": 1.0,
+   "max_fire_delay": 8.54,
+   "bone": 0,
+   "eternal": 0,
+   "hearts": 1
+  },
+  "npcs": [
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 20.0,
+    "active": true,
+    "x": 120.0,
+    "hp": 20.0,
+    "vy": 0.0,
+    "y": 200.0,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": 0.0,
+    "var": 0,
+    "visible": false,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 520.0,
+    "hp": 10.0,
+    "vy": 0.0,
+    "y": 200.0,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": 0.0,
+    "var": 0,
+    "visible": false,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 320.0,
+    "hp": 10.0,
+    "vy": 0.0,
+    "y": 280.0,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": 0.0,
+    "var": 0,
+    "visible": false,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 120.0,
+    "hp": 10.0,
+    "vy": 0.0,
+    "y": 360.0,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": 0.0,
+    "var": 0,
+    "visible": false,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 520.0,
+    "hp": 10.0,
+    "vy": 0.0,
+    "y": 360.0,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": 0.0,
+    "var": 0,
+    "visible": false,
+    "vuln": true,
+    "type": 211
+   }
+  ]
+ },
+ {
+  "build_ms": 1.012939453125,
+  "truncated": [],
+  "projectiles": [],
+  "bombs": [],
+  "v": 1,
+  "timeout": false,
+  "stale_acts": 0,
+  "tears": [
+   {
+    "x": 454.74,
+    "vx": 10.43,
+    "vy": 0.0,
+    "y": 283.78,
+    "fall_speed": 0.89,
+    "height": -17.19,
+    "size": 7.58
+   },
+   {
+    "x": 377.66,
+    "vx": 11.24,
+    "vy": 0.0,
+    "y": 274.67,
+    "fall_speed": 0.73,
+    "height": -23.87,
+    "size": 7.58
+   },
+   {
+    "x": 358.58,
+    "vx": 14.33,
+    "vy": -0.74,
+    "y": 247.78,
+    "fall_speed": 0.18,
+    "height": -30.43,
+    "size": 7.58
+   }
+  ],
+  "room": {
+   "h": 9,
+   "w": 15,
+   "stage": 3,
+   "idx": 103,
+   "tl_y": 140.0,
+   "stage_type": 2,
+   "shape": 1,
+   "ambush": false,
+   "g0_y": 120.0,
+   "doors": [
+    {
+     "locked": false,
+     "slot": 0,
+     "target_idx": 102,
+     "target_type": 1,
+     "idx": 60,
+     "open": false
+    },
+    {
+     "locked": false,
+     "slot": 3,
+     "target_idx": 116,
+     "target_type": 1,
+     "idx": 127,
+     "open": false
+    }
+   ],
+   "alive": 5,
+   "g0_x": 40.0,
+   "frame": 45,
+   "clear": false,
+   "tl_x": 60.0,
+   "type": 1
+  },
+  "wait_ms": 2.101806640625,
+  "human": 0,
+  "mode": "record",
+  "step": 8661,
+  "lasers": [],
+  "pickups": [],
+  "creep": [
+   {
+    "x": 120.0,
+    "timeout": 98,
+    "y": 200.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 6.35
+   },
+   {
+    "x": 520.0,
+    "timeout": 98,
+    "y": 200.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.48
+   },
+   {
+    "x": 320.0,
+    "timeout": 98,
+    "y": 280.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.58
+   },
+   {
+    "x": 120.0,
+    "timeout": 98,
+    "y": 360.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.27
+   },
+   {
+    "x": 520.0,
+    "timeout": 98,
+    "y": 360.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.14
+   },
+   {
+    "x": 130.11,
+    "timeout": 108,
+    "y": 210.17,
+    "scale": 1.0,
+    "var": 22,
+    "size": 8.77
+   },
+   {
+    "x": 527.36,
+    "timeout": 108,
+    "y": 187.7,
+    "scale": 1.0,
+    "var": 22,
+    "size": 4.1
+   },
+   {
+    "x": 343.55,
+    "timeout": 108,
+    "y": 301.53,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.06
+   },
+   {
+    "x": 134.29,
+    "timeout": 108,
+    "y": 358.79,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.7
+   },
+   {
+    "x": 529.97,
+    "timeout": 108,
+    "y": 370.31,
+    "scale": 1.0,
+    "var": 22,
+    "size": 5.47
+   },
+   {
+    "x": 143.98,
+    "timeout": 118,
+    "y": 224.13,
+    "scale": 1.0,
+    "var": 22,
+    "size": 5.75
+   },
+   {
+    "x": 537.47,
+    "timeout": 118,
+    "y": 170.81,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.66
+   },
+   {
+    "x": 340.36,
+    "timeout": 118,
+    "y": 316.85,
+    "scale": 1.0,
+    "var": 22,
+    "size": 5.25
+   },
+   {
+    "x": 153.9,
+    "timeout": 118,
+    "y": 357.13,
+    "scale": 1.0,
+    "var": 22,
+    "size": 4.73
+   },
+   {
+    "x": 543.65,
+    "timeout": 118,
+    "y": 384.45,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.25
+   }
+  ],
+  "t": "obs",
+  "frame": 17322,
+  "player": {
+   "size": 10.0,
+   "black_mask": 0,
+   "max_hearts": 10,
+   "shot_speed": 1.0,
+   "soul": 2,
+   "can_fly": false,
+   "range": 460.0,
+   "active": 105,
+   "x": 255.4,
+   "vx": 0.99,
+   "vy": -0.3,
+   "y": 236.49,
+   "fire_delay": -1.03,
+   "active_max": 6,
+   "active_charge": 2,
+   "iframes": 0,
+   "weapons": 2,
+   "damage": 4.5,
+   "speed": 1.0,
+   "max_fire_delay": 8.54,
+   "bone": 0,
+   "eternal": 0,
+   "hearts": 1
+  },
+  "npcs": [
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 20.0,
+    "active": true,
+    "x": 153.88,
+    "hp": 2.0,
+    "vy": 0.15,
+    "y": 229.72,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": 1.69,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 544.1,
+    "hp": 10.0,
+    "vy": -0.95,
+    "y": 162.27,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": 1.26,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 328.11,
+    "hp": 5.5,
+    "vy": 0.38,
+    "y": 320.35,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": -1.89,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 158.82,
+    "hp": 10.0,
+    "vy": 0.47,
+    "y": 357.89,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": -0.8,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 548.73,
+    "hp": 10.0,
+    "vy": -0.99,
+    "y": 386.81,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": 0.01,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   }
+  ]
+ },
+ {
+  "build_ms": 1.056640625,
+  "truncated": [],
+  "projectiles": [],
+  "bombs": [],
+  "v": 1,
+  "timeout": false,
+  "stale_acts": 0,
+  "tears": [
+   {
+    "x": 475.6,
+    "vx": 10.43,
+    "vy": 0.0,
+    "y": 283.78,
+    "fall_speed": 0.91,
+    "height": -15.38,
+    "size": 7.58
+   },
+   {
+    "x": 400.13,
+    "vx": 11.24,
+    "vy": 0.0,
+    "y": 274.67,
+    "fall_speed": 0.78,
+    "height": -22.32,
+    "size": 7.58
+   },
+   {
+    "x": 387.24,
+    "vx": 14.33,
+    "vy": -0.74,
+    "y": 246.3,
+    "fall_speed": 0.34,
+    "height": -29.83,
+    "size": 7.58
+   }
+  ],
+  "room": {
+   "h": 9,
+   "w": 15,
+   "stage": 3,
+   "idx": 103,
+   "tl_y": 140.0,
+   "stage_type": 2,
+   "shape": 1,
+   "ambush": false,
+   "g0_y": 120.0,
+   "doors": [
+    {
+     "locked": false,
+     "slot": 0,
+     "target_idx": 102,
+     "target_type": 1,
+     "idx": 60,
+     "open": false
+    },
+    {
+     "locked": false,
+     "slot": 3,
+     "target_idx": 116,
+     "target_type": 1,
+     "idx": 127,
+     "open": false
+    }
+   ],
+   "alive": 5,
+   "g0_x": 40.0,
+   "frame": 47,
+   "clear": false,
+   "tl_x": 60.0,
+   "type": 1
+  },
+  "wait_ms": 2.101806640625,
+  "human": 0,
+  "mode": "record",
+  "step": 8662,
+  "lasers": [],
+  "pickups": [],
+  "creep": [
+   {
+    "x": 120.0,
+    "timeout": 96,
+    "y": 200.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 6.35
+   },
+   {
+    "x": 520.0,
+    "timeout": 96,
+    "y": 200.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.48
+   },
+   {
+    "x": 320.0,
+    "timeout": 96,
+    "y": 280.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.58
+   },
+   {
+    "x": 120.0,
+    "timeout": 96,
+    "y": 360.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.27
+   },
+   {
+    "x": 520.0,
+    "timeout": 96,
+    "y": 360.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.14
+   },
+   {
+    "x": 130.11,
+    "timeout": 106,
+    "y": 210.17,
+    "scale": 1.0,
+    "var": 22,
+    "size": 8.77
+   },
+   {
+    "x": 527.36,
+    "timeout": 106,
+    "y": 187.7,
+    "scale": 1.0,
+    "var": 22,
+    "size": 4.1
+   },
+   {
+    "x": 343.55,
+    "timeout": 106,
+    "y": 301.53,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.06
+   },
+   {
+    "x": 134.29,
+    "timeout": 106,
+    "y": 358.79,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.7
+   },
+   {
+    "x": 529.97,
+    "timeout": 106,
+    "y": 370.31,
+    "scale": 1.0,
+    "var": 22,
+    "size": 5.47
+   },
+   {
+    "x": 143.98,
+    "timeout": 116,
+    "y": 224.13,
+    "scale": 1.0,
+    "var": 22,
+    "size": 5.75
+   },
+   {
+    "x": 537.47,
+    "timeout": 116,
+    "y": 170.81,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.66
+   },
+   {
+    "x": 340.36,
+    "timeout": 116,
+    "y": 316.85,
+    "scale": 1.0,
+    "var": 22,
+    "size": 5.25
+   },
+   {
+    "x": 153.9,
+    "timeout": 116,
+    "y": 357.13,
+    "scale": 1.0,
+    "var": 22,
+    "size": 4.73
+   },
+   {
+    "x": 543.65,
+    "timeout": 116,
+    "y": 384.45,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.25
+   }
+  ],
+  "t": "obs",
+  "frame": 17324,
+  "player": {
+   "size": 10.0,
+   "black_mask": 0,
+   "max_hearts": 10,
+   "shot_speed": 1.0,
+   "soul": 2,
+   "can_fly": false,
+   "range": 460.0,
+   "active": 105,
+   "x": 258.7,
+   "vx": 0.59,
+   "vy": -0.18,
+   "y": 235.48,
+   "fire_delay": -1.03,
+   "active_max": 6,
+   "active_charge": 2,
+   "iframes": 0,
+   "weapons": 2,
+   "damage": 4.5,
+   "speed": 1.0,
+   "max_fire_delay": 8.54,
+   "bone": 0,
+   "eternal": 0,
+   "hearts": 1
+  },
+  "npcs": [
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 20.0,
+    "active": false,
+    "x": 157.45,
+    "hp": -1.0,
+    "vy": -0.07,
+    "y": 229.69,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": 1.81,
+    "var": 0,
+    "visible": true,
+    "vuln": false,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 546.98,
+    "hp": 10.0,
+    "vy": -0.93,
+    "y": 160.39,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": 1.49,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 324.27,
+    "hp": 5.5,
+    "vy": 0.34,
+    "y": 321.04,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": -1.93,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 156.5,
+    "hp": 10.0,
+    "vy": 0.58,
+    "y": 359.01,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": -1.26,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 548.39,
+    "hp": 10.0,
+    "vy": -1.4,
+    "y": 384.18,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": -0.22,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   }
+  ]
+ },
+ {
+  "build_ms": 1.00537109375,
+  "truncated": [],
+  "projectiles": [
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": 0.0,
+    "y": 229.69,
+    "var": 0,
+    "height": -22.95,
+    "fall_speed": 0.05,
+    "x": 164.45,
+    "vx": 7.0
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": 0.0,
+    "y": 229.69,
+    "var": 0,
+    "height": -22.87,
+    "fall_speed": 0.13,
+    "x": 150.45,
+    "vx": -7.0
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": 7.0,
+    "y": 236.69,
+    "var": 0,
+    "height": -22.98,
+    "fall_speed": 0.02,
+    "x": 157.45,
+    "vx": 0.0
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": -7.0,
+    "y": 222.69,
+    "var": 0,
+    "height": -22.98,
+    "fall_speed": 0.02,
+    "x": 157.45,
+    "vx": 0.0
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": 4.95,
+    "y": 234.64,
+    "var": 0,
+    "height": -22.86,
+    "fall_speed": 0.14,
+    "x": 162.4,
+    "vx": 4.95
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": 4.95,
+    "y": 234.64,
+    "var": 0,
+    "height": -22.99,
+    "fall_speed": 0.01,
+    "x": 152.5,
+    "vx": -4.95
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": -4.95,
+    "y": 224.74,
+    "var": 0,
+    "height": -22.96,
+    "fall_speed": 0.04,
+    "x": 162.4,
+    "vx": 4.95
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": -4.95,
+    "y": 224.74,
+    "var": 0,
+    "height": -22.93,
+    "fall_speed": 0.07,
+    "x": 152.5,
+    "vx": -4.95
+   }
+  ],
+  "bombs": [],
+  "v": 1,
+  "timeout": false,
+  "stale_acts": 0,
+  "tears": [
+   {
+    "x": 496.47,
+    "vx": 10.43,
+    "vy": 0.0,
+    "y": 283.78,
+    "fall_speed": 0.93,
+    "height": -13.52,
+    "size": 7.58
+   },
+   {
+    "x": 422.6,
+    "vx": 11.24,
+    "vy": 0.0,
+    "y": 274.67,
+    "fall_speed": 0.82,
+    "height": -20.7,
+    "size": 7.58
+   },
+   {
+    "x": 415.91,
+    "vx": 14.33,
+    "vy": -0.74,
+    "y": 244.82,
+    "fall_speed": 0.46,
+    "height": -28.96,
+    "size": 7.58
+   }
+  ],
+  "room": {
+   "h": 9,
+   "w": 15,
+   "stage": 3,
+   "idx": 103,
+   "tl_y": 140.0,
+   "stage_type": 2,
+   "shape": 1,
+   "ambush": false,
+   "g0_y": 120.0,
+   "doors": [
+    {
+     "locked": false,
+     "slot": 0,
+     "target_idx": 102,
+     "target_type": 1,
+     "idx": 60,
+     "open": false
+    },
+    {
+     "locked": false,
+     "slot": 3,
+     "target_idx": 116,
+     "target_type": 1,
+     "idx": 127,
+     "open": false
+    }
+   ],
+   "alive": 4,
+   "g0_x": 40.0,
+   "frame": 49,
+   "clear": false,
+   "tl_x": 60.0,
+   "type": 1
+  },
+  "wait_ms": 2.101806640625,
+  "human": 0,
+  "mode": "record",
+  "step": 8663,
+  "lasers": [],
+  "pickups": [
+   {
+    "x": 157.45,
+    "sub": 2,
+    "y": 229.69,
+    "var": 10,
+    "price": 0
+   }
+  ],
+  "creep": [
+   {
+    "x": 120.0,
+    "timeout": 94,
+    "y": 200.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 6.35
+   },
+   {
+    "x": 520.0,
+    "timeout": 94,
+    "y": 200.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.48
+   },
+   {
+    "x": 320.0,
+    "timeout": 94,
+    "y": 280.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.58
+   },
+   {
+    "x": 120.0,
+    "timeout": 94,
+    "y": 360.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.27
+   },
+   {
+    "x": 520.0,
+    "timeout": 94,
+    "y": 360.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.14
+   },
+   {
+    "x": 130.11,
+    "timeout": 104,
+    "y": 210.17,
+    "scale": 1.0,
+    "var": 22,
+    "size": 8.77
+   },
+   {
+    "x": 527.36,
+    "timeout": 104,
+    "y": 187.7,
+    "scale": 1.0,
+    "var": 22,
+    "size": 4.1
+   },
+   {
+    "x": 343.55,
+    "timeout": 104,
+    "y": 301.53,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.06
+   },
+   {
+    "x": 134.29,
+    "timeout": 104,
+    "y": 358.79,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.7
+   },
+   {
+    "x": 529.97,
+    "timeout": 104,
+    "y": 370.31,
+    "scale": 1.0,
+    "var": 22,
+    "size": 5.47
+   },
+   {
+    "x": 143.98,
+    "timeout": 114,
+    "y": 224.13,
+    "scale": 1.0,
+    "var": 22,
+    "size": 5.75
+   },
+   {
+    "x": 537.47,
+    "timeout": 114,
+    "y": 170.81,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.66
+   },
+   {
+    "x": 340.36,
+    "timeout": 114,
+    "y": 316.85,
+    "scale": 1.0,
+    "var": 22,
+    "size": 5.25
+   },
+   {
+    "x": 153.9,
+    "timeout": 114,
+    "y": 357.13,
+    "scale": 1.0,
+    "var": 22,
+    "size": 4.73
+   },
+   {
+    "x": 543.65,
+    "timeout": 114,
+    "y": 384.45,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.25
+   },
+   {
+    "x": 548.54,
+    "timeout": 124,
+    "y": 159.47,
+    "scale": 1.0,
+    "var": 22,
+    "size": 4.02
+   },
+   {
+    "x": 322.32,
+    "timeout": 124,
+    "y": 321.36,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.14
+   },
+   {
+    "x": 155.08,
+    "timeout": 124,
+    "y": 359.63,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.11
+   },
+   {
+    "x": 548.1,
+    "timeout": 124,
+    "y": 382.64,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.99
+   }
+  ],
+  "t": "obs",
+  "frame": 17326,
+  "player": {
+   "size": 10.0,
+   "black_mask": 0,
+   "max_hearts": 10,
+   "shot_speed": 1.0,
+   "soul": 2,
+   "can_fly": false,
+   "range": 460.0,
+   "active": 105,
+   "x": 260.67,
+   "vx": 0.36,
+   "vy": -0.11,
+   "y": 234.88,
+   "fire_delay": -1.03,
+   "active_max": 6,
+   "active_charge": 2,
+   "iframes": 0,
+   "weapons": 2,
+   "damage": 4.5,
+   "speed": 1.0,
+   "max_fire_delay": 8.54,
+   "bone": 0,
+   "eternal": 0,
+   "hearts": 1
+  },
+  "npcs": [
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 550.17,
+    "hp": 10.0,
+    "vy": -0.91,
+    "y": 158.56,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": 1.62,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 320.37,
+    "hp": 5.5,
+    "vy": 0.31,
+    "y": 321.67,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": -1.95,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 153.56,
+    "hp": 10.0,
+    "vy": 0.64,
+    "y": 360.28,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": -1.53,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 547.75,
+    "hp": 10.0,
+    "vy": -1.63,
+    "y": 381.01,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": -0.35,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   }
+  ]
+ },
+ {
+  "build_ms": 1.005126953125,
+  "truncated": [],
+  "projectiles": [
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": 0.0,
+    "y": 229.69,
+    "var": 0,
+    "height": -22.58,
+    "fall_speed": 0.23,
+    "x": 178.45,
+    "vx": 7.0
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": 0.0,
+    "y": 229.69,
+    "var": 0,
+    "height": -22.36,
+    "fall_speed": 0.3,
+    "x": 136.45,
+    "vx": -7.0
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": 7.0,
+    "y": 250.69,
+    "var": 0,
+    "height": -22.66,
+    "fall_speed": 0.21,
+    "x": 157.45,
+    "vx": 0.0
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": -7.0,
+    "y": 208.69,
+    "var": 0,
+    "height": -22.66,
+    "fall_speed": 0.2,
+    "x": 157.45,
+    "vx": 0.0
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": 4.95,
+    "y": 244.54,
+    "var": 0,
+    "height": -22.33,
+    "fall_speed": 0.3,
+    "x": 172.3,
+    "vx": 4.95
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": 4.95,
+    "y": 244.54,
+    "var": 0,
+    "height": -22.68,
+    "fall_speed": 0.2,
+    "x": 142.6,
+    "vx": -4.95
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": -4.95,
+    "y": 214.84,
+    "var": 0,
+    "height": -22.59,
+    "fall_speed": 0.22,
+    "x": 172.3,
+    "vx": 4.95
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": -4.95,
+    "y": 214.84,
+    "var": 0,
+    "height": -22.52,
+    "fall_speed": 0.25,
+    "x": 142.6,
+    "vx": -4.95
+   }
+  ],
+  "bombs": [],
+  "v": 1,
+  "timeout": false,
+  "stale_acts": 0,
+  "tears": [
+   {
+    "x": 517.33,
+    "vx": 10.43,
+    "vy": 0.0,
+    "y": 283.78,
+    "fall_speed": 0.94,
+    "height": -11.65,
+    "size": 7.58
+   },
+   {
+    "x": 445.07,
+    "vx": 11.24,
+    "vy": 0.0,
+    "y": 274.67,
+    "fall_speed": 0.86,
+    "height": -19.0,
+    "size": 7.58
+   },
+   {
+    "x": 444.58,
+    "vx": 14.33,
+    "vy": -0.74,
+    "y": 243.34,
+    "fall_speed": 0.57,
+    "height": -27.88,
+    "size": 7.58
+   },
+   {
+    "x": 272.42,
+    "vx": 10.29,
+    "vy": -0.09,
+    "y": 230.2,
+    "fall_speed": -1.58,
+    "height": -25.33,
+    "size": 7.58
+   }
+  ],
+  "room": {
+   "h": 9,
+   "w": 15,
+   "stage": 3,
+   "idx": 103,
+   "tl_y": 140.0,
+   "stage_type": 2,
+   "shape": 1,
+   "ambush": false,
+   "g0_y": 120.0,
+   "doors": [
+    {
+     "locked": false,
+     "slot": 0,
+     "target_idx": 102,
+     "target_type": 1,
+     "idx": 60,
+     "open": false
+    },
+    {
+     "locked": false,
+     "slot": 3,
+     "target_idx": 116,
+     "target_type": 1,
+     "idx": 127,
+     "open": false
+    }
+   ],
+   "alive": 4,
+   "g0_x": 40.0,
+   "frame": 51,
+   "clear": false,
+   "tl_x": 60.0,
+   "type": 1
+  },
+  "wait_ms": 2.101806640625,
+  "human": 32,
+  "mode": "record",
+  "step": 8664,
+  "lasers": [],
+  "pickups": [
+   {
+    "x": 157.45,
+    "sub": 2,
+    "y": 229.69,
+    "var": 10,
+    "price": 0
+   }
+  ],
+  "creep": [
+   {
+    "x": 120.0,
+    "timeout": 92,
+    "y": 200.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 6.35
+   },
+   {
+    "x": 520.0,
+    "timeout": 92,
+    "y": 200.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.48
+   },
+   {
+    "x": 320.0,
+    "timeout": 92,
+    "y": 280.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.58
+   },
+   {
+    "x": 120.0,
+    "timeout": 92,
+    "y": 360.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.27
+   },
+   {
+    "x": 520.0,
+    "timeout": 92,
+    "y": 360.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.14
+   },
+   {
+    "x": 130.11,
+    "timeout": 102,
+    "y": 210.17,
+    "scale": 1.0,
+    "var": 22,
+    "size": 8.77
+   },
+   {
+    "x": 527.36,
+    "timeout": 102,
+    "y": 187.7,
+    "scale": 1.0,
+    "var": 22,
+    "size": 4.1
+   },
+   {
+    "x": 343.55,
+    "timeout": 102,
+    "y": 301.53,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.06
+   },
+   {
+    "x": 134.29,
+    "timeout": 102,
+    "y": 358.79,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.7
+   },
+   {
+    "x": 529.97,
+    "timeout": 102,
+    "y": 370.31,
+    "scale": 1.0,
+    "var": 22,
+    "size": 5.47
+   },
+   {
+    "x": 143.98,
+    "timeout": 112,
+    "y": 224.13,
+    "scale": 1.0,
+    "var": 22,
+    "size": 5.75
+   },
+   {
+    "x": 537.47,
+    "timeout": 112,
+    "y": 170.81,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.66
+   },
+   {
+    "x": 340.36,
+    "timeout": 112,
+    "y": 316.85,
+    "scale": 1.0,
+    "var": 22,
+    "size": 5.25
+   },
+   {
+    "x": 153.9,
+    "timeout": 112,
+    "y": 357.13,
+    "scale": 1.0,
+    "var": 22,
+    "size": 4.73
+   },
+   {
+    "x": 543.65,
+    "timeout": 112,
+    "y": 384.45,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.25
+   },
+   {
+    "x": 548.54,
+    "timeout": 122,
+    "y": 159.47,
+    "scale": 1.0,
+    "var": 22,
+    "size": 4.02
+   },
+   {
+    "x": 322.32,
+    "timeout": 122,
+    "y": 321.36,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.14
+   },
+   {
+    "x": 155.08,
+    "timeout": 122,
+    "y": 359.63,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.11
+   },
+   {
+    "x": 548.1,
+    "timeout": 122,
+    "y": 382.64,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.99
+   }
+  ],
+  "t": "obs",
+  "frame": 17328,
+  "player": {
+   "size": 10.0,
+   "black_mask": 0,
+   "max_hearts": 10,
+   "shot_speed": 1.0,
+   "soul": 2,
+   "can_fly": false,
+   "range": 460.0,
+   "active": 105,
+   "x": 261.86,
+   "vx": 0.21,
+   "vy": -0.07,
+   "y": 234.51,
+   "fire_delay": 8.51,
+   "active_max": 6,
+   "active_charge": 2,
+   "iframes": 0,
+   "weapons": 2,
+   "damage": 4.5,
+   "speed": 1.0,
+   "max_fire_delay": 8.54,
+   "bone": 0,
+   "eternal": 0,
+   "hearts": 1
+  },
+  "npcs": [
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 553.53,
+    "hp": 10.0,
+    "vy": -0.9,
+    "y": 156.75,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": 1.7,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 316.44,
+    "hp": 5.5,
+    "vy": 0.28,
+    "y": 322.25,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": -1.97,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 150.27,
+    "hp": 10.0,
+    "vy": 0.67,
+    "y": 361.61,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": -1.68,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 546.93,
+    "hp": 10.0,
+    "vy": -1.76,
+    "y": 377.54,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": -0.43,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   }
+  ]
+ },
+ {
+  "build_ms": 0.0,
+  "truncated": [],
+  "projectiles": [
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": 0.0,
+    "y": 229.69,
+    "var": 0,
+    "height": -21.9,
+    "fall_speed": 0.38,
+    "x": 192.45,
+    "vx": 7.0
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": 0.0,
+    "y": 229.69,
+    "var": 0,
+    "height": -21.56,
+    "fall_speed": 0.43,
+    "x": 122.45,
+    "vx": -7.0
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": 7.0,
+    "y": 264.69,
+    "var": 0,
+    "height": -22.02,
+    "fall_speed": 0.36,
+    "x": 157.45,
+    "vx": 0.0
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": -7.0,
+    "y": 194.69,
+    "var": 0,
+    "height": -22.02,
+    "fall_speed": 0.36,
+    "x": 157.45,
+    "vx": 0.0
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": 4.95,
+    "y": 254.44,
+    "var": 0,
+    "height": -21.52,
+    "fall_speed": 0.44,
+    "x": 182.2,
+    "vx": 4.95
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": 4.95,
+    "y": 254.44,
+    "var": 0,
+    "height": -22.05,
+    "fall_speed": 0.35,
+    "x": 132.7,
+    "vx": -4.95
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": -4.95,
+    "y": 204.94,
+    "var": 0,
+    "height": -21.92,
+    "fall_speed": 0.37,
+    "x": 182.2,
+    "vx": 4.95
+   },
+   {
+    "size": 5.0,
+    "fall_accel": 0.0,
+    "vy": -4.95,
+    "y": 204.94,
+    "var": 0,
+    "height": -21.81,
+    "fall_speed": 0.39,
+    "x": 132.7,
+    "vx": -4.95
+   }
+  ],
+  "bombs": [],
+  "v": 1,
+  "timeout": false,
+  "stale_acts": 0,
+  "tears": [
+   {
+    "x": 538.2,
+    "vx": 10.43,
+    "vy": 0.0,
+    "y": 283.78,
+    "fall_speed": 0.95,
+    "height": -9.74,
+    "size": 7.58
+   },
+   {
+    "x": 467.54,
+    "vx": 11.24,
+    "vy": 0.0,
+    "y": 274.67,
+    "fall_speed": 0.88,
+    "height": -17.24,
+    "size": 7.58
+   },
+   {
+    "x": 473.25,
+    "vx": 14.33,
+    "vy": -0.74,
+    "y": 241.86,
+    "fall_speed": 0.65,
+    "height": -26.62,
+    "size": 7.58
+   },
+   {
+    "x": 293.0,
+    "vx": 10.29,
+    "vy": -0.09,
+    "y": 230.02,
+    "fall_speed": -1.09,
+    "height": -27.75,
+    "size": 7.58
+   }
+  ],
+  "room": {
+   "h": 9,
+   "w": 15,
+   "stage": 3,
+   "idx": 103,
+   "tl_y": 140.0,
+   "stage_type": 2,
+   "shape": 1,
+   "ambush": false,
+   "g0_y": 120.0,
+   "doors": [
+    {
+     "locked": false,
+     "slot": 0,
+     "target_idx": 102,
+     "target_type": 1,
+     "idx": 60,
+     "open": false
+    },
+    {
+     "locked": false,
+     "slot": 3,
+     "target_idx": 116,
+     "target_type": 1,
+     "idx": 127,
+     "open": false
+    }
+   ],
+   "alive": 4,
+   "g0_x": 40.0,
+   "frame": 53,
+   "clear": false,
+   "tl_x": 60.0,
+   "type": 1
+  },
+  "wait_ms": 2.101806640625,
+  "human": 32,
+  "mode": "record",
+  "step": 8665,
+  "lasers": [],
+  "pickups": [
+   {
+    "x": 157.45,
+    "sub": 2,
+    "y": 229.69,
+    "var": 10,
+    "price": 0
+   }
+  ],
+  "creep": [
+   {
+    "x": 120.0,
+    "timeout": 90,
+    "y": 200.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 6.35
+   },
+   {
+    "x": 520.0,
+    "timeout": 90,
+    "y": 200.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.48
+   },
+   {
+    "x": 320.0,
+    "timeout": 90,
+    "y": 280.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.58
+   },
+   {
+    "x": 120.0,
+    "timeout": 90,
+    "y": 360.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.27
+   },
+   {
+    "x": 520.0,
+    "timeout": 90,
+    "y": 360.0,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.14
+   },
+   {
+    "x": 130.11,
+    "timeout": 100,
+    "y": 210.17,
+    "scale": 1.0,
+    "var": 22,
+    "size": 8.77
+   },
+   {
+    "x": 527.36,
+    "timeout": 100,
+    "y": 187.7,
+    "scale": 1.0,
+    "var": 22,
+    "size": 4.1
+   },
+   {
+    "x": 343.55,
+    "timeout": 100,
+    "y": 301.53,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.06
+   },
+   {
+    "x": 134.29,
+    "timeout": 100,
+    "y": 358.79,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.7
+   },
+   {
+    "x": 529.97,
+    "timeout": 100,
+    "y": 370.31,
+    "scale": 1.0,
+    "var": 22,
+    "size": 5.47
+   },
+   {
+    "x": 143.98,
+    "timeout": 110,
+    "y": 224.13,
+    "scale": 1.0,
+    "var": 22,
+    "size": 5.75
+   },
+   {
+    "x": 537.47,
+    "timeout": 110,
+    "y": 170.81,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.66
+   },
+   {
+    "x": 340.36,
+    "timeout": 110,
+    "y": 316.85,
+    "scale": 1.0,
+    "var": 22,
+    "size": 5.25
+   },
+   {
+    "x": 153.9,
+    "timeout": 110,
+    "y": 357.13,
+    "scale": 1.0,
+    "var": 22,
+    "size": 4.73
+   },
+   {
+    "x": 543.65,
+    "timeout": 110,
+    "y": 384.45,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.25
+   },
+   {
+    "x": 548.54,
+    "timeout": 120,
+    "y": 159.47,
+    "scale": 1.0,
+    "var": 22,
+    "size": 4.02
+   },
+   {
+    "x": 322.32,
+    "timeout": 120,
+    "y": 321.36,
+    "scale": 1.0,
+    "var": 22,
+    "size": 7.14
+   },
+   {
+    "x": 155.08,
+    "timeout": 120,
+    "y": 359.63,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.11
+   },
+   {
+    "x": 548.1,
+    "timeout": 120,
+    "y": 382.64,
+    "scale": 1.0,
+    "var": 22,
+    "size": 9.99
+   }
+  ],
+  "t": "obs",
+  "frame": 17330,
+  "player": {
+   "size": 10.0,
+   "black_mask": 0,
+   "max_hearts": 10,
+   "shot_speed": 1.0,
+   "soul": 2,
+   "can_fly": false,
+   "range": 460.0,
+   "active": 105,
+   "x": 262.57,
+   "vx": 0.13,
+   "vy": -0.04,
+   "y": 234.29,
+   "fire_delay": 6.51,
+   "active_max": 6,
+   "active_charge": 2,
+   "iframes": 0,
+   "weapons": 2,
+   "damage": 4.5,
+   "speed": 1.0,
+   "max_fire_delay": 8.54,
+   "bone": 0,
+   "eternal": 0,
+   "hearts": 1
+  },
+  "npcs": [
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 557.0,
+    "hp": 10.0,
+    "vy": -0.89,
+    "y": 154.98,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": 1.74,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 312.49,
+    "hp": 5.5,
+    "vy": 0.27,
+    "y": 322.79,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": -1.97,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 146.78,
+    "hp": 10.0,
+    "vy": 0.69,
+    "y": 362.98,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": -1.76,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   },
+   {
+    "size": 13.0,
+    "invinc": false,
+    "max_hp": 10.0,
+    "active": true,
+    "x": 545.99,
+    "hp": 10.0,
+    "vy": -1.83,
+    "y": 373.9,
+    "coll": 4,
+    "flying": false,
+    "boss": false,
+    "sub": 0,
+    "vx": -0.48,
+    "var": 0,
+    "visible": true,
+    "vuln": true,
+    "type": 211
+   }
+  ]
+ }
+]

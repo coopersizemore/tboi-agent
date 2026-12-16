@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Isaac Agent replay</title>
+<style>
+ body{font:13px/1.4 system-ui,sans-serif;margin:16px;background:#f4f2ee;color:#222}
+ h1{font-size:16px;margin:0 0 8px} .row{display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap}
+ canvas{background:#d9d2c3;border:1px solid #999;image-rendering:pixelated}
+ .panel h2{font-size:13px;margin:4px 0;font-weight:600} #info{font-family:ui-monospace,monospace;white-space:pre}
+ .controls{margin:10px 0;display:flex;gap:8px;align-items:center} input[type=range]{width:520px}
+ .legend span{display:inline-block;margin-right:10px} .sw{display:inline-block;width:10px;height:10px;margin-right:4px;vertical-align:middle;border:1px solid #666}
+ #events{max-height:160px;overflow:auto;font-family:ui-monospace,monospace;font-size:12px;background:#fff;border:1px solid #ccc;padding:4px;width:900px}
+ #events .cur{background:#ffe9a8}
+</style></head><body>
+<h1 id="title"></h1>
+<div class="controls"><button id="play">Play</button><button id="prev">&lt;</button><button id="next">&gt;</button>
+<input id="slider" type="range" min="0" value="0"><span id="speed"></span></div>
+<div class="row">
+ <div class="panel"><h2>Game (raw positions)</h2><canvas id="world"></canvas></div>
+ <div class="panel"><h2>AI view (encoded: tile window + slots)</h2><canvas id="ego"></canvas></div>
+ <div class="panel"><h2>Step</h2><div id="info"></div></div>
+</div>
+<div class="legend" id="legend"></div>
+<h2 style="font-size:13px">Events</h2><div id="events"></div>
+<script>
+const D = /*DATA*/null;
+const COLORS = ["#d9d2c3","#555","#8b7d6b","#a0522d","#1a1a1a","#b0b0c8","#3cb043","#c0392b","#e6c229"];
+const ARROW = {N:[0,-1],NE:[1,-1],E:[1,0],SE:[1,1],S:[0,1],SW:[-1,1],W:[-1,0],NW:[-1,-1]};
+const PX = 26; let i = 0, playing = false, speed = 1;
+const world = document.getElementById("world"), ego = document.getElementById("ego");
+const wc = world.getContext("2d"), ec = ego.getContext("2d");
+ego.width = D.win[0]*PX; ego.height = D.win[1]*PX;
+document.getElementById("title").textContent = `Replay ${D.session} — steps ${D.start}..${D.start+D.frames.length-1}`;
+document.getElementById("legend").innerHTML = D.channels.map((c,k)=>`<span><i class="sw" style="background:${COLORS[k+1]}"></i>${c}</span>`).join("")
+  + `<span><i class="sw" style="background:#2e86de"></i>player</span><span><i class="sw" style="background:#e74c3c"></i>enemy</span>`
+  + `<span><i class="sw" style="background:#8e44ad"></i>projectile</span><span><i class="sw" style="background:#27ae60"></i>creep/laser</span>`
+  + `<span><i class="sw" style="background:#f39c12"></i>bomb + blast radius (darker = older)</span>`;
+const slider = document.getElementById("slider"); slider.max = D.frames.length-1;
+function circle(c,x,y,r,fill,stroke){c.beginPath();c.arc(x,y,Math.max(r,1.5),0,7);if(fill){c.fillStyle=fill;c.fill()}if(stroke){c.strokeStyle=stroke;c.stroke()}}
+function arrow(c,x,y,dx,dy,len,color){if(!dx&&!dy)return;const n=Math.hypot(dx,dy);c.strokeStyle=color;c.lineWidth=2;c.beginPath();c.moveTo(x,y);c.lineTo(x+dx/n*len,y+dy/n*len);c.stroke();c.lineWidth=1}
+function drawWorld(fr){
+  const g = D.grids[fr.g]; if(!g){wc.clearRect(0,0,world.width,world.height);return}
+  if(world.width!==g.w*PX){world.width=g.w*PX;world.height=g.h*PX}
+  for(let r=0;r<g.h;r++)for(let c=0;c<g.w;c++){wc.fillStyle=COLORS[g.cells[r][c]];wc.fillRect(c*PX,r*PX,PX,PX)}
+  const s = PX/D.tile, X = x=>(x-g.g0[0])*s+PX/2, Y = y=>(y-g.g0[1])*s+PX/2;
+  fr.cr.forEach(o=>circle(wc,X(o[0]),Y(o[1]),o[2]*s,"rgba(39,174,96,.35)"));
+  fr.la.forEach(o=>{wc.strokeStyle="rgba(39,174,96,.8)";wc.lineWidth=Math.max(2,o[4]*s);wc.beginPath();wc.moveTo(X(o[0]),Y(o[1]));wc.lineTo(X(o[2]),Y(o[3]));wc.stroke();wc.lineWidth=1});
+  fr.pk.forEach(o=>{wc.fillStyle="#f1c40f";wc.fillRect(X(o[0])-3,Y(o[1])-3,6,6)});
+  (fr.bo||[]).forEach(o=>{circle(wc,X(o[0]),Y(o[1]),7,o[2]?"#555":"#111","#f39c12")});
+  fr.n.forEach(o=>circle(wc,X(o[0]),Y(o[1]),o[2]*s,o[4]===33?"#e67e22":(o[3]?"#e74c3c":"rgba(231,76,60,.3)"),"#600"));
+  fr.tr.forEach(o=>circle(wc,X(o[0]),Y(o[1]),3,"#74b9ff"));
+  fr.pr.forEach(o=>{circle(wc,X(o[0]),Y(o[1]),o[2]*s,"#8e44ad");arrow(wc,X(o[0]),Y(o[1]),o[3],o[4],10,"#8e44ad")});
+  circle(wc,X(fr.p[0]),Y(fr.p[1]),fr.p[2]*s+2,fr.if>0?"#9ecbf0":"#2e86de","#123");
+  const mv=ARROW[D.move[fr.a[0]]], sh=ARROW[D.shoot[fr.a[1]]];
+  if(mv)arrow(wc,X(fr.p[0]),Y(fr.p[1]),mv[0],mv[1],22,"#1b4f72"); if(sh)arrow(wc,X(fr.p[0]),Y(fr.p[1]),sh[0],sh[1],16,"#d35400");
+}
+function drawEgo(fr){
+  const [W,H]=D.win; for(let r=0;r<H;r++)for(let c=0;c<W;c++){ec.fillStyle=COLORS[fr.win[r][c]];ec.fillRect(c*PX,r*PX,PX,PX)}
+  // Entity slots are relative to the player; the player sits fr.off tiles from the center tile's center.
+  const off=fr.off||[0,0], cx=(Math.floor(W/2)+.5+off[0])*PX, cy=(Math.floor(H/2)+.5+off[1])*PX;
+  ec.strokeStyle="rgba(0,0,0,.15)";for(let c=0;c<=W;c++){ec.beginPath();ec.moveTo(c*PX,0);ec.lineTo(c*PX,H*PX);ec.stroke()}for(let r=0;r<=H;r++){ec.beginPath();ec.moveTo(0,r*PX);ec.lineTo(W*PX,r*PX);ec.stroke()}
+  fr.eh.forEach(h=>{const [isC,isL,isB,dx,dy,co,si,len,rad,age]=h;
+    if(isB){circle(ec,cx+dx*PX,cy+dy*PX,rad*PX,`rgba(243,156,18,${.12+.4*age})`,"#f39c12");circle(ec,cx+dx*PX,cy+dy*PX,7,"#111");}
+    else if(isC)circle(ec,cx+dx*PX,cy+dy*PX,rad*PX,"rgba(39,174,96,.35)");
+    else{ec.strokeStyle="rgba(39,174,96,.8)";ec.lineWidth=Math.max(2,rad*2*PX);ec.beginPath();ec.moveTo(cx+dx*PX,cy+dy*PX);ec.lineTo(cx+(dx+co*len)*PX,cy+(dy+si*len)*PX);ec.stroke();ec.lineWidth=1}});
+  fr.e.forEach((e,k)=>{circle(ec,cx+e[0]*PX,cy+e[1]*PX,e[2]*PX,e[4]?"rgba(231,76,60,.3)":"#e74c3c",e[3]?"#000":"#600");ec.fillStyle="#fff";ec.font="9px sans-serif";ec.fillText(k,cx+e[0]*PX-3,cy+e[1]*PX+3)});
+  fr.ep.forEach(p=>{circle(ec,cx+p[0]*PX,cy+p[1]*PX,p[4]*PX,"#8e44ad");arrow(ec,cx+p[0]*PX,cy+p[1]*PX,p[2],p[3],10,"#8e44ad")});
+  circle(ec,cx,cy,PX*.3,"#2e86de","#123");
+}
+function draw(){
+  const fr=D.frames[i]; slider.value=i; drawWorld(fr); drawEgo(fr);
+  document.getElementById("info").textContent =
+`step     ${D.start+i}  (frame ${fr.f})
+room     ${fr.room}
+hearts   red ${fr.hp[0]/2}  soul ${fr.hp[1]/2}  black ${fr.hp[2]/2}
+iframes  ${fr.if}
+action   move ${D.move[fr.a[0]]}  shoot ${D.shoot[fr.a[1]]}  (${fr.ctl?"agent":"human"})
+raw      npcs ${fr.n.length}  proj ${fr.pr.length}  lasers ${fr.la.length}  creep ${fr.cr.length}
+slots    enemies ${fr.e.length}/16  proj ${fr.ep.length}/32  hazards ${fr.eh.length}/8
+lua ms   build ${fr.ms[0]}  wait ${fr.ms[1]}`;
+  const evs=document.getElementById("events"); let html="";
+  D.events.forEach(e=>{html+=`<div class="${Math.abs(e.i-i)<8?"cur":""}">step ${D.start+e.i}: ${e.name} ${e.text}</div>`});
+  evs.innerHTML=html;
+  document.getElementById("speed").textContent=`speed ${speed}x`;
+}
+let last=0; function tick(t){ if(playing&&t-last>1000/(15*speed)){last=t;if(i<D.frames.length-1){i++;draw()}else{playing=false;document.getElementById("play").textContent="Play"}} requestAnimationFrame(tick)}
+document.getElementById("play").onclick=()=>{playing=!playing;document.getElementById("play").textContent=playing?"Pause":"Play"};
+document.getElementById("prev").onclick=()=>{i=Math.max(0,i-1);draw()};
+document.getElementById("next").onclick=()=>{i=Math.min(D.frames.length-1,i+1);draw()};
+slider.oninput=()=>{i=+slider.value;draw()};
+document.addEventListener("keydown",e=>{if(e.key===" "){e.preventDefault();document.getElementById("play").click()}
+ else if(e.key==="ArrowRight"){i=Math.min(D.frames.length-1,i+1);draw()}else if(e.key==="ArrowLeft"){i=Math.max(0,i-1);draw()}
+ else if(e.key==="]"){speed=Math.min(8,speed*2);draw()}else if(e.key==="["){speed=Math.max(.25,speed/2);draw()}});
+draw(); requestAnimationFrame(tick);
+</script></body></html>
