@@ -19,40 +19,52 @@ We're starting **M3: demos and behavior cloning** for tboi-agent, an agent that 
 3. `docs/spikes.md`: what has already been measured.
 
 ## Where things stand
-- **Mod 0.2.0, schema v4.** Mod 0.2 extracts extra raw fields that the encoder doesn't use yet: enemy state/animation/champion/projectile cooldown, projectile flags/damage, hazard effects, slot machines, player tear flags, pickup wait/price. Which of them go into the policy input is the M3 schema review (SPEC §5.3).
+- **Mod 0.3.0, schema v4.** The mod extracts raw fields that the encoder doesn't use yet:
+  - from 0.2: enemy state/animation/champion/projectile cooldown, projectile flags/damage, hazard effects, slot machines, player tear flags, pickup wait/price
+  - from 0.3: held trinkets and pocket items (`trinket0/1`, `max_trinkets`, `card`, `pill`)
+
+  Which of them go into the policy input is the M3 schema review (SPEC §5.3). Mod 0.3 also answers the game's input queries that don't name a player, so on-fire-press items (Camo Undies) trigger. That still needs confirming in game.
 - **Scripted baseline (M2)** is in `agent/`:
   - `BaselineCombat` (`act(world) -> (move, shoot)`, `reset()`) is the low level
   - `RoomController` calls it in COMBAT mode (`agent/room_controller.py`, around lines 145–181)
   - `ScriptedStrategy` is the high level
   - `AgentController` drives the bridge
 - **Floor suite:** `eval/suites/basement.toml` has 10 fixed seeds. Isaac, normal difficulty; success = leaving Basement 2.
-- **The user has just finished the 10-seed eval of the scripted bot.** Find it as the newest `eval/results/<ts>/summary.md`, with logs in the matching `data/eval/<ts>/`. Earlier partial evals (`20261216-2*`) showed:
-  - about 2/10 seeds reaching Basement 2, then dying there
-  - contact hits from chasers as the main damage source
-  - some full-heart spike hits (`grid/8`) in combat and during pickup cleanup
-- **Demos:** only 3 human sessions exist in `data/demos/`, all recorded with **mod 0.1**, so they lack the 0.2 raw fields. Real M3 data still has to be recorded.
+- **Scripted bot evals.** The last full 10-seed eval, `20261216-221343`, passed 3/10 seeds (6 deaths, 1 stuck; hits per room 0.32 mean, 0.73 p90). Two rounds of fixes from auditing evals are now on `main`:
+  - 2026-12-16: rock shooting and blocked paths, spikes in paths and combat, trinket/pickup swap loops, batteries with a full active item, Camo Undies input
+  - 2026-12-17: standing still at the mouth of a 1-tile gap, a combat stall fallback, false "stuck" on detours, a random walk onto spikes, sliding into fires, closed trapdoors, a Cursed Penny trinket blocklist
+
+  Those fixes came after `221343`, so **it isn't the baseline**. The user is re-running the eval: its numbers are the M2 baseline. The pitfalls are in `isaac-agent-debugging`.
+- **Still open in the scripted levels:**
+  - dead-end pockets: firing spots ignore escape routes, so chasers trap the bot in 1-tile notches
+  - contact hits from chasers, which is the scripted fighter's weakness that BC should beat
+- **Demos in `data/demos/`:**
+  - 3 sessions recorded with mod 0.1. They lack the 0.2+ raw fields.
+  - `20261216-234922`, recorded with mod 0.3 (about 18k observations).
+  - Real M3 data still has to be recorded.
 - **Not built yet:**
   - `train/`, `sim/`, `agent/policy_numpy.py`
   - the room suite (SPEC §14.1; only the floor suite exists)
   - `takeover` mode (that's M5)
 - **WSL:** an `Ubuntu` WSL2 distro exists (it was stopped). Nobody has checked yet whether it has the GPU, `uv` or a checkout of this repo. The `train` uv group in `pyproject.toml` lists jax[cuda12], flax and optax.
-- **Python on Windows:** if `uv` isn't on PATH, use a plain venv with `numpy pytest ruff lupa`. Tests: about 78, all pass.
+- **Python on Windows:** if `uv` isn't on PATH, use a plain venv with `numpy pytest ruff lupa`. Tests: 92, all pass.
+- **Lag:** the game blocks until the agent replies. When the laptop is throttled (on battery), agent steps take about 15 ms instead of about 3 ms and the game stutters. Results are unaffected. The main cost is `distance_field` in pure Python, so a BC policy must keep its forward pass to a few ms.
 
 ## First steps
-1. Run the tests and lint. Then audit the new eval with `python .claude/skills/isaac-agent-debugging/scripts/audit_run.py data/eval/<ts>`. Record the scripted baseline numbers somewhere durable, such as a "Baselines" note in SPEC §14.3 or `docs/`, so BC can be compared against them:
+1. Run the tests and lint. Find the baseline eval: the newest `eval/results/<ts>/summary.md` *after* `20261216-221343`. If it doesn't exist yet, ask the user to run it. Audit it with `python .claude/skills/isaac-agent-debugging/scripts/audit_run.py data/eval/<ts>`. Record the scripted baseline numbers somewhere durable, such as a "Baselines" note in SPEC §14.3 or `docs/`, so BC can be compared against them:
    - seeds passed, floors reached
    - hits per room by mode
    - deaths, stuck and timeout counts
 2. **Ask the user these decisions before building** (give a recommendation for each, not a menu):
-   - **Spike fix first?** Spike hits come from the combat scorer's low spike cost (6/pt) and cleanup's direct walk to pickups. If the bot is fixed, the baseline eval must be re-run before comparing. Recommend: fix it, since it's small, then re-run the eval.
    - **Demo protocol:**
      - how many hours or runs to record
      - which floors to play
      - avoid the eval seeds (no leakage)
-     - start recording now with mod 0.2. Raw logs can be re-encoded after the schema review (`tools.reencode`), but fields never extracted can't be.
+     - start recording now with mod 0.3. Raw logs can be re-encoded after the schema review (`tools.reencode`), but fields never extracted can't be.
    - **BC scope:** train only on frames where the room controller would be in COMBAT (low-level only, per SPEC §2.1). The scripted mid and high levels keep everything else. Recommend yes.
    - **Scripted-bot logs (`data/agent`, `data/eval`)** as extra or pretraining data: allowed or human-only?
-   - **Room suite:** build it in M3, as the exit criterion says ("both suites"), or defer it to M4?
+   - **Room suite:** build it in M3, as the exit criterion says ("both suites"). Recommend yes: 10 floor seeds are too noisy to separate two combat policies (3/10 vs. 4/10 means nothing), and short fixed fights against common enemies show combat differences much faster.
+   - **Scripted fixes during M3:** keep fixing room-controller and strategy bugs (both bots run on them), but stop tuning the scripted fighter's dodging. It's the baseline. Re-run the baseline eval after any change that touches the levels both bots share.
 3. Create a branch `m3-bc` from `main`.
 
 ## Suggested build order (adjust after the decisions)
