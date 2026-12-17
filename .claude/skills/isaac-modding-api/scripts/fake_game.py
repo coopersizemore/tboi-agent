@@ -102,6 +102,10 @@ function PLAYER:IsHoldingItem() return false end
 function PLAYER:ToPlayer() return self end
 function PLAYER:GetActiveItem() return 0 end
 function PLAYER:GetActiveCharge() return 0 end
+function PLAYER:GetTrinket(i) return 0 end
+function PLAYER:GetMaxTrinkets() return 1 end
+function PLAYER:GetCard(slot) return 0 end
+function PLAYER:GetPill(slot) return 0 end
 function PLAYER:GetNumKeys() return 1 end
 function PLAYER:GetNumBombs() return 1 end
 function PLAYER:GetNumCoins() return 5 end

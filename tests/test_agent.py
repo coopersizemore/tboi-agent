@@ -18,7 +18,7 @@ from agent.damage import (
     DamageLog,
     classify,
 )
-from agent.navigation import direction_to_move, direction_to_shoot
+from agent.navigation import Navigator, direction_to_move, direction_to_shoot
 from agent.physics import MAX_VEL_PER_SPEED, predict
 from agent.room_controller import Goal, ItemPolicy, RoomController
 from agent.strategy.scripted import ScriptedStrategy
@@ -26,9 +26,11 @@ from agent.world import ROOM_BOSS, ROOM_TREASURE, Pickup, World
 from bridge import schema as S
 from bridge.server import Bridge
 from tests.fixtures import (
+    COLL_NONE,
     COLL_SOLID,
     GRID_POOP,
     GRID_ROCK,
+    GRID_SPIKES,
     W,
     grid_1x1,
     npc,
@@ -408,3 +410,210 @@ def test_waits_on_fresh_pedestal_instead_of_writing_it_off():
     w.update(raw_obs(**clear_room(player=p, pickups=[{**item, "wait": 0}])))
     rc.act(w, Goal("trapdoor"), step=2)
     assert 1 in rc.touched_items                    # now it counts as taken
+
+
+# ------------------------------------------------------------- fixes from the 2026-12-16 floor eval
+
+def _cells(rocks=(), poop=(), spikes=()) -> dict:
+    cells = {t: (GRID_ROCK, 0, COLL_SOLID) for t in rocks}
+    cells.update({t: (GRID_POOP, 0, COLL_SOLID) for t in poop})
+    cells.update({t: (GRID_SPIKES, 0, COLL_NONE) for t in spikes})
+    return cells
+
+
+def _pocket_room() -> dict:
+    # From a real run: two gapers in the bottom-right pocket, sealed off by a
+    # rock row with a poop as the only way in. The bot stood at (12, 4) for 800
+    # steps firing off-axis into a rock instead of shooting the poop.
+    rocks = [(c, 5) for c in range(9, 13)] + [(8, 6), (8, 7), (7, 4)]
+    return grid_1x1(_cells(rocks=rocks, poop=[(13, 5)]))
+
+
+def test_combat_shoots_the_poop_sealing_off_the_enemies():
+    w = world_of(player=at(12, 4), npcs=[npc(9, 6), npc(10, 6)], room={"grid": _pocket_room()})
+    bot = BaselineCombat()
+    move, _ = bot.act(w)
+    assert bot.debug.blocker == (13, 5)
+    assert S.MOVE_VEC[move][0] > 0                  # steps over to line up with the poop
+    w = world_of(player=at(13, 4), npcs=[npc(9, 6), npc(10, 6)], room={"grid": _pocket_room()})
+    _, shoot = BaselineCombat().act(w)
+    assert shoot == SHOOT["S"]
+
+
+def test_combat_no_hopeful_shot_that_ends_in_a_rock():
+    # Target diagonally below-left; a tear fired west passes over it into a rock.
+    w = world_of(player=at(3, 1), npcs=[npc(2, 2)], room={"grid": grid_1x1(_cells(rocks=[(1, 1)]))})
+    _, shoot = BaselineCombat().act(w)
+    assert shoot != SHOOT["W"]
+
+
+def test_combat_does_not_cross_spikes_to_a_firing_spot():
+    # Spike/rock column at col 11 walls off the enemy; a firing spot exists only beyond it.
+    col = {(11, r) for r in range(1, 8)}
+    rocks = [(11, 3), (11, 5)]
+    grid = grid_1x1(_cells(rocks=rocks, spikes=[t for t in col if t not in rocks]))
+    w = world_of(player=at(10, 4), npcs=[npc(13, 3)], room={"grid": grid})
+    bot = BaselineCombat()
+    for _ in range(3):
+        move, _ = bot.act(w)
+        traj = predict(w.player.x, w.player.y, 0, 0, move, 1.0, 10)
+        assert not any(w.grid.has(*w.grid.tile_of(x, y), "spikes") for x, y in traj[:6])
+    assert w.grid.tile_of(*bot.debug.goal)[0] < 11
+
+
+def _spike_ring(center):
+    c, r = center
+    return [(c + dc, r + dr) for dc in (-1, 0, 1) for dr in (-1, 0, 1) if dc or dr]
+
+
+def test_cleanup_skips_pickups_only_reachable_over_spikes():
+    cx, cy = tile_center(10, 4)
+    grid = grid_1x1(_cells(spikes=_spike_ring((10, 4))))
+    coin = {"x": cx, "y": cy, "var": 20, "sub": 1, "price": 0}
+    w = world_of(**clear_room(player=at(5, 4), pickups=[coin], room={"clear": True, "grid": grid}))
+    assert RoomController().act(w, Goal(), step=1).mode == "idle"
+    # A pedestal item is worth a heart with health to spare.
+    item = {**coin, "var": 100, "sub": 1}
+    w = world_of(**clear_room(player=at(5, 4), pickups=[item], room={"clear": True, "grid": grid}))
+    assert RoomController().act(w, Goal(), step=1).mode == "cleanup"
+    low = world_of(**clear_room(player={**at(5, 4), "hearts": 2, "soul": 0}, pickups=[item],
+                                room={"clear": True, "grid": grid}))
+    assert RoomController().act(low, Goal(), step=1).mode == "idle"
+
+
+def test_cleanup_does_not_cut_a_spike_corner_on_the_last_stretch():
+    # From a real run: within a tile of a coin, the bot walked straight at it,
+    # diagonally across the corner of a spike tile (a full heart).
+    cx, cy = tile_center(10, 4)
+    grid = grid_1x1(_cells(spikes=[(9, 4)]))
+    coin = {"x": cx, "y": cy, "var": 20, "sub": 1, "price": 0}
+    w = world_of(**clear_room(player=at(9.3, 3.4), pickups=[coin],
+                              room={"clear": True, "grid": grid}))
+    out = RoomController().act(w, Goal(), step=1)
+    assert out.mode == "cleanup"
+    traj = predict(w.player.x, w.player.y, 0, 0, out.move, 1.0, 8)
+    assert not any(w.grid.has(*w.grid.tile_of(x, y), "spikes") for x, y in traj)
+
+
+def test_item_policy_batteries_and_held_items():
+    pol = ItemPolicy.load()
+    battery = Pickup(0, 0, 90, 1, 0)
+    assert not pol.wants(battery, {"active": 105, "active_charge": 6, "active_max": 6})
+    assert pol.wants(battery, {"active": 105, "active_charge": 2, "active_max": 6})
+    assert not pol.wants(battery, {"active": 0, "active_charge": 0, "active_max": 0})
+    trinket, card, pill = Pickup(0, 0, 350, 5, 0), Pickup(0, 0, 300, 1, 0), Pickup(0, 0, 70, 3, 0)
+    empty = {"trinket0": 0, "trinket1": 0, "max_trinkets": 1, "card": 0, "pill": 0}
+    assert pol.wants(trinket, empty) and pol.wants(card, empty) and pol.wants(pill, empty)
+    holding = {**empty, "trinket0": 7, "pill": 2}
+    assert not pol.wants(trinket, holding)
+    assert not pol.wants(card, holding) and not pol.wants(pill, holding)
+    assert pol.wants(trinket, {**holding, "max_trinkets": 2})      # second trinket slot
+
+
+def test_cleanup_does_not_swap_trinkets_back_and_forth_on_old_mods():
+    # Without held-item fields: after touching both trinkets, leave them be.
+    rc = RoomController()
+    p = at(7, 4)
+    a = {"x": p["x"] + 4, "y": p["y"], "var": 350, "sub": 5, "price": 0}
+    b = {"x": p["x"] + 120, "y": p["y"], "var": 350, "sub": 9, "price": 0}
+    w = world_of(**clear_room(player=p, pickups=[a, b]))
+    rc.act(w, Goal(), step=1)                          # touches a (picks it up)
+    w = world_of(**clear_room(player=at(10, 4), pickups=[{**b, "x": p["x"] + 124}]))
+    rc.act(w, Goal(), step=2)                          # touches b: a drops where b was
+    w = world_of(**clear_room(player=at(10, 4), pickups=[{**a, "x": p["x"] + 124}]))
+    assert rc.act(w, Goal(), step=3).mode == "idle"
+
+
+# ------------------------------------------------------------- fixes from the 2026-12-17 floor eval
+
+def test_combat_steps_into_a_one_tile_gap():
+    # From a real run: a Horf at the bottom of a 1-wide gap between rock columns,
+    # the firing spot inside the gap's mouth, the player just up-left of it. Every
+    # move overshot the mouth or hit a rock by its end point, so it stood still
+    # for 3600 steps.
+    rocks = [(c, r) for c in (8, 10) for r in range(2, 7)]
+    w = world_of(player=at(8.3, 1.25), npcs=[npc(9, 6, type=12, hp=4.8)],
+                 room={"grid": grid_1x1(_cells(rocks=rocks))})
+    bot = BaselineCombat()
+    move, _ = bot.act(w)
+    gc, gr = w.grid.tile_of(*bot.debug.goal)
+    assert gc == 9 and 2 <= gr <= 5                 # inside the gap
+    assert S.MOVE_VEC[move][0] > 0                  # toward the gap, not standing still
+
+
+def test_combat_gives_up_on_a_firing_spot_that_goes_nowhere():
+    w = world_of(player=at(3, 4), npcs=[npc(10, 4)])
+    bot = BaselineCombat()
+    bot.act(w)
+    first = w.grid.tile_of(*bot.debug.goal)
+    for _ in range(100):                            # 6+ s without moving or doing damage
+        bot.act(w)
+    assert first in bot.banned
+    assert w.grid.tile_of(*bot.debug.goal) != first
+
+
+def test_navigation_detour_is_not_stuck():
+    # From a real run: the route to a pressure plate first led away from it.
+    # Straight-line distance grew for 3 s, "stuck" fired, and the random walk
+    # that follows stepped onto spikes.
+    wall = [(8, r) for r in range(1, 7)]
+    grid = grid_1x1(_cells(rocks=wall))
+    route = [(7, r) for r in range(1, 8)] + [(8, 7)] + [(9, r) for r in range(7, 0, -1)]
+    nav, step = Navigator(), 0
+    for tile in route[:-1]:
+        for _ in range(6):                          # ~7 units per decision step
+            w = world_of(**clear_room(player=at(*tile), room={"clear": True, "grid": grid}))
+            res = nav.to_tile(w, cost_map(w.grid), (9, 1), step)
+            assert res.status != "stuck", (tile, step)
+            step += 1
+
+
+def test_stuck_random_walk_keeps_off_spikes():
+    spikes = [t for t in _spike_ring((7, 4)) if t != (8, 4)]     # one way out: east
+    grid = grid_1x1(_cells(spikes=spikes))
+    w = world_of(**clear_room(player=at(7, 4), room={"clear": True, "grid": grid}))
+    rc = RoomController()
+    rc.act(w, Goal(), step=1)
+    rc.state.wander_until = 40
+    for step in range(2, 40):
+        out = rc.act(w, Goal(), step=step)
+        assert out.mode == "stuck"
+        dx, dy = S.MOVE_VEC[out.move]
+        assert out.move == 0 or (dx > 0 and dy == 0), S.MOVE[out.move]
+
+
+def _fire_ring_room(player: dict) -> World:
+    # From a real run: a key behind four red fires.
+    fires = [npc(c, r, type=33, var=1, hp=5, coll=4) for c, r in ((7, 4), (9, 4), (8, 3), (8, 5))]
+    cx, cy = tile_center(8, 4)
+    key = {"x": cx, "y": cy, "var": 30, "sub": 1, "price": 0}
+    return world_of(**clear_room(player=player, npcs=fires, pickups=[key]))
+
+
+def test_shoots_a_fire_from_range_instead_of_walking_into_it():
+    rc = RoomController()
+    out = rc.act(_fire_ring_room(at(5, 4)), Goal(), step=1)
+    assert out.mode == "blocked" and out.shoot == SHOOT["E"]
+    assert S.MOVE_VEC[out.move][0] <= 0             # stops two tiles short
+    out = RoomController().act(_fire_ring_room(at(6, 4)), Goal(), step=1)
+    assert out.mode == "blocked" and out.shoot == SHOOT["E"]
+    assert S.MOVE_VEC[out.move][0] < 0              # too close: backs off
+
+
+def test_steps_off_a_closed_trapdoor():
+    def room(state):
+        cells = {(7, 2): (17, state, COLL_NONE)}
+        grid = grid_1x1(cells)
+        return world_of(**clear_room(player=at(7, 2.2), room={"clear": True, "grid": grid}))
+    out = RoomController().act(room(0), Goal("trapdoor"), step=1)
+    assert out.mode == "navigate" and S.MOVE_VEC[out.move][1] > 0   # away (down), it's shut
+    out = RoomController().act(room(1), Goal("trapdoor"), step=1)
+    assert S.MOVE_VEC[out.move][1] <= 0                              # open: onto it
+
+
+def test_cursed_penny_is_blocklisted():
+    pol = ItemPolicy.load()
+    empty = {"trinket0": 0, "trinket1": 0, "max_trinkets": 1, "card": 0, "pill": 0}
+    assert not pol.wants(Pickup(0, 0, 350, 172, 0), empty)
+    assert not pol.wants(Pickup(0, 0, 350, 172 | 0x8000, 0), empty)   # golden
+    assert pol.wants(Pickup(0, 0, 350, 5, 0), empty)

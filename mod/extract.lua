@@ -91,6 +91,9 @@ local function player_obs(p)
     keys = p:GetNumKeys(), bombs = p:GetNumBombs(), coins = p:GetNumCoins(),
     luck = r2(p.Luck), player_type = p:GetPlayerType(), n_items = p:GetCollectibleCount(),
     can_shoot = p:CanShoot(), holding = p:IsHoldingItem(),
+    -- Held trinkets and pocket items: walking onto another one swaps it.
+    trinket0 = p:GetTrinket(0), trinket1 = p:GetTrinket(1), max_trinkets = p:GetMaxTrinkets(),
+    card = p:GetCard(0), pill = p:GetPill(0),
     spectral = has_tear_flag(p, TearFlags.TEAR_SPECTRAL),
     piercing = has_tear_flag(p, TearFlags.TEAR_PIERCING),
     homing = has_tear_flag(p, TearFlags.TEAR_HOMING),

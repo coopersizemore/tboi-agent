@@ -42,3 +42,11 @@ blocklist = [
   643,  # REVELATION: charge beam
   678,  # C_SECTION: charge shot
 ]
+
+[trinkets]
+# Trinkets (PickupVariant 350) left on the floor. Matched without the golden
+# flag (TrinketType.TRINKET_GOLDEN_FLAG 0x8000), so golden ones count too.
+blocklist = [
+  172,  # CURSED_PENNY: every coin picked up teleports to a random room; the bot
+        # was sent out of the boss room four times in one run
+]

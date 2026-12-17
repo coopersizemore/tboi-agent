@@ -25,14 +25,25 @@ from pathlib import Path
 
 import numpy as np
 
-from agent.astar import room_cost
+from agent.astar import COST_SHOOTABLE, INF, distance_field, room_cost
 from agent.baseline_combat import BaselineCombat
-from agent.navigation import Navigator, direction_to_move, direction_to_shoot
+from agent.navigation import (
+    Navigator,
+    avoid_spikes,
+    crosses_spikes,
+    direction_to_move,
+    direction_to_shoot,
+    fire_at,
+)
 from agent.world import (
     GRID_PRESSURE_PLATE,
     GRID_TRAPDOOR,
     PICKUP_COLLECTIBLE,
     PICKUP_HEART,
+    PICKUP_LIL_BATTERY,
+    PICKUP_PILL,
+    PICKUP_TAROTCARD,
+    PICKUP_TRINKET,
     PLATE_PRESSED,
     Pickup,
     World,
@@ -49,6 +60,18 @@ WANDER_STEPS = 30         # length of a STUCK random walk
 PICKUP_REACH = 24.0       # world units: close enough that the pickup was collected
 CHEST_OPENED = 0          # ChestSubType
 COLLECTIBLE_NULL = 0      # empty pedestal
+# Walking onto one of these while holding one swaps them: the held one drops.
+SWAPPABLE = frozenset({PICKUP_TRINKET, PICKUP_PILL, PICKUP_TAROTCARD})
+# Worth crossing spikes (a full heart) only for pedestal items, and only with
+# more than this much health (half hearts, red + soul) to spare.
+SPIKE_HEALTH = 4
+TRINKET_ID_MASK = 0x7FFF  # TrinketType: strips TRINKET_GOLDEN_FLAG (0x8000)
+FIRE_KEEP = 64.0          # world units to stay back from a fire being shot
+WANDER_LOOK = 48.0        # world units ahead a STUCK random move must keep off spikes
+# A trapdoor stays shut (state 0) while the player is close and opens once
+# they're about 90-130 units away (seen in logs). Stand-on-it wait: ~150 frames.
+TRAPDOOR_CLOSED = 0
+TRAPDOOR_CLEAR = 140.0    # world units to back off from a closed trapdoor
 
 
 # --------------------------------------------------------------------------- policy
@@ -60,6 +83,7 @@ class ItemPolicy:
     red_hearts: frozenset[int]
     skip_hearts: frozenset[int]
     blocklist: frozenset[int]
+    trinket_blocklist: frozenset[int] = frozenset()
 
     @classmethod
     def load(cls, path: Path | str = CONFIG) -> ItemPolicy:
@@ -69,20 +93,50 @@ class ItemPolicy:
                    take=frozenset(c["pickups"]["take"]),
                    red_hearts=frozenset(c["pickups"]["red_hearts"]),
                    skip_hearts=frozenset(c["pickups"]["skip_hearts"]),
-                   blocklist=frozenset(c["collectibles"]["blocklist"]))
+                   blocklist=frozenset(c["collectibles"]["blocklist"]),
+                   trinket_blocklist=frozenset(c.get("trinkets", {}).get("blocklist", [])))
 
     def wants(self, pk: Pickup, player: dict) -> bool:
         if pk.price != 0:                       # shop items and devil deals
             return False
         if pk.var == PICKUP_COLLECTIBLE:
             return pk.sub != COLLECTIBLE_NULL and pk.sub not in self.blocklist
+        if pk.var == PICKUP_TRINKET and (pk.sub & TRINKET_ID_MASK) in self.trinket_blocklist:
+            return False
         if pk.var == PICKUP_HEART:
             if pk.sub in self.red_hearts:
                 return player.get("hearts", 0) < player.get("max_hearts", 0)
             return pk.sub not in self.skip_hearts
         if pk.var == 50 and pk.sub == CHEST_OPENED:
             return False
+        if pk.var == PICKUP_LIL_BATTERY:
+            # A battery can't be picked up while the active item is full: the
+            # bot pushed against one for 30 s.
+            return (player.get("active", 0) > 0
+                    and player.get("active_charge", 0) < player.get("active_max", 0))
+        if pk.var in SWAPPABLE and not _slot_free(pk.var, player):
+            return False
         return pk.var in self.take
+
+
+def _slot_free(var: int, player: dict) -> bool:
+    """Is there room for this trinket / pocket item without swapping out a held one?
+
+    Unknown (mod older than 0.3, which doesn't report held items) counts as free;
+    the room controller's touched-set guards against swap loops then.
+    """
+    if var == PICKUP_TRINKET:
+        if "trinket0" not in player:
+            return True
+        held = sum(1 for k in ("trinket0", "trinket1") if player.get(k, 0))
+        return held < max(1, int(player.get("max_trinkets", 1)))
+    if "card" not in player:
+        return True
+    return not player.get("card", 0) and not player.get("pill", 0)
+
+
+def _health(player: dict) -> int:
+    return int(player.get("hearts", 0)) + int(player.get("soul", 0))
 
 
 # --------------------------------------------------------------------------- goals
@@ -127,11 +181,15 @@ class RoomController:
         self.rng = random.Random(seed)
         self.counts: Counter = Counter()     # stuck, door_failed, wait_timeout, ...
         self.touched_items: set[int] = set()  # collectibles touched this run (active swaps)
+        # (variant, subtype) of trinkets/pills/cards touched this run; only used
+        # when the mod doesn't report held items.
+        self.touched_swaps: set[tuple[int, int]] = set()
         self.state = _RoomState(-1, 0)
 
     def reset_run(self) -> None:
         self.counts.clear()
         self.touched_items.clear()
+        self.touched_swaps.clear()
         self.state = _RoomState(-1, 0)
         self.nav.reset()
 
@@ -145,8 +203,12 @@ class RoomController:
             self.combat.reset()
 
         if step < st.wander_until:
-            if (st.wander_until - step) % 6 == 0:
-                st.wander_move = (self.rng.randrange(1, S.N_MOVE), self.rng.randrange(S.N_SHOOT))
+            # Re-pick every 6 steps, or now if the current move heads onto spikes
+            # (a random walk in a spike maze killed the bot at one heart).
+            if (st.wander_until - step) % 6 == 0 or not self._wander_safe(world, st.wander_move[0]):
+                safe = [m for m in range(1, S.N_MOVE) if self._wander_safe(world, m)]
+                move = self.rng.choice(safe or range(1, S.N_MOVE))   # none safe: on a spike already
+                st.wander_move = (move, self.rng.randrange(S.N_SHOOT))
             return RoomOutput(*st.wander_move, "stuck", "mid")
 
         out = self._fight_or_wait(world, step)
@@ -198,19 +260,30 @@ class RoomController:
         st = self.state
         if not world.room_clear or st.cleanup >= CLEANUP_LIMIT:
             return None
-        p, grid = world.player, world.grid
+        p, grid, stats = world.player, world.grid, world.stats
+        strict = avoid_spikes(grid, cost)
+        # Reachable without crossing spikes? (Only worth computing if there are any.)
+        safe = distance_field(strict, grid.tile_of(p.x, p.y)) if strict is not cost else None
+        held_known = "trinket0" in stats
         wanted = []
         for pk in world.pickups:
             col, row = grid.tile_of(pk.x, pk.y)
-            if (pk.var, col, row) in st.ignored or not self.policy.wants(pk, world.stats):
+            if (pk.var, col, row) in st.ignored or not self.policy.wants(pk, stats):
                 continue
             if pk.var == PICKUP_COLLECTIBLE and pk.sub in self.touched_items:
                 continue                         # would swap an active item back and forth
-            wanted.append((p.dist(pk.x, pk.y), pk, (col, row)))
+            if pk.var in SWAPPABLE and not held_known and (pk.var, pk.sub) in self.touched_swaps:
+                continue                         # would swap trinkets/pocket items back and forth
+            on_foot = safe is None or (grid.inside(col, row) and safe[row, col] < INF)
+            if not on_foot and not (pk.var == PICKUP_COLLECTIBLE and _health(stats) > SPIKE_HEALTH):
+                continue                         # only reachable over spikes: not worth a heart
+            wanted.append((p.dist(pk.x, pk.y), pk, (col, row), not on_foot))
         if not wanted:
             return None
         st.cleanup += 1
-        dist, pk, tile = min(wanted, key=lambda w: w[0])
+        dist, pk, tile, over_spikes = min(wanted, key=lambda w: w[0])
+        if dist < PICKUP_REACH and pk.var in SWAPPABLE:
+            self.touched_swaps.add((pk.var, pk.sub))
         if dist < PICKUP_REACH and pk.var == PICKUP_COLLECTIBLE:
             if pk.wait > 0:
                 # Fresh pedestal (boss items): it can't be taken for ~20 frames.
@@ -221,9 +294,10 @@ class RoomController:
             active = world.stats.get("active")
             if active:
                 self.touched_items.add(int(active))
-        if grid.tile_of(p.x, p.y) == tile or dist < S.TILE:
+        direct = grid.tile_of(p.x, p.y) == tile or dist < S.TILE
+        if direct and (over_spikes or not crosses_spikes(grid, (p.x, p.y), (pk.x, pk.y))):
             return RoomOutput(direction_to_move(pk.x - p.x, pk.y - p.y), 0, "cleanup", "mid")
-        out = self._navigate(world, cost, tile, step, "cleanup")
+        out = self._navigate(world, cost, tile, step, "cleanup", allow_spikes=over_spikes)
         if out.event in ("no_path", "stuck"):
             st.ignored.add((pk.var, *tile))
         return out
@@ -235,8 +309,15 @@ class RoomController:
             tiles = world.grid.tiles_of_type(GRID_TRAPDOOR)
             if not tiles:
                 return RoomOutput(0, 0, "navigate", "mid", "no_trapdoor")
-            p = world.player
-            tile = min(tiles, key=lambda t: math.dist(world.grid.center(*t), (p.x, p.y)))
+            p, grid = world.player, world.grid
+            tile = min(tiles, key=lambda t: math.dist(grid.center(*t), (p.x, p.y)))
+            if (grid.states[tile[1], tile[0]] == TRAPDOOR_CLOSED
+                    and math.dist(grid.center(*tile), (p.x, p.y)) < TRAPDOOR_CLEAR):
+                # Shut because we're near it (it was hovered over for ~150 frames
+                # once): step back until it opens.
+                away = self._away_from(world, cost, tile)
+                if away is not None:
+                    return self._navigate(world, cost, away, step, "navigate")
             return self._navigate(world, cost, tile, step, "navigate", arrive=6.0)
         if goal.kind == "tile" and goal.tile is not None:
             return self._navigate(world, cost, goal.tile, step, "navigate")
@@ -271,8 +352,8 @@ class RoomController:
     # ------------------------------------------------------------------ helpers
 
     def _navigate(self, world: World, cost: np.ndarray, tile: tuple[int, int], step: int,
-                  mode: str, arrive: float = 12.0) -> RoomOutput:
-        res = self.nav.to_tile(world, cost, tile, step, arrive=arrive)
+                  mode: str, arrive: float = 12.0, allow_spikes: bool = True) -> RoomOutput:
+        res = self.nav.to_tile(world, cost, tile, step, arrive=arrive, allow_spikes=allow_spikes)
         if res.status == "moving":
             return RoomOutput(res.move, 0, mode, "mid")
         if res.status == "arrived":
@@ -288,16 +369,45 @@ class RoomController:
 
     @staticmethod
     def _shoot_blocker(world: World, tile: tuple[int, int]) -> RoomOutput:
-        """Stand next to the obstacle, lined up on one axis, and shoot it."""
+        """Line up with the obstacle on one axis and shoot it.
+
+        Fires hurt on contact, so keep FIRE_KEEP away from one along the shot
+        axis (it slid into a red fire it was shooting from the next tile).
+        """
         p = world.player
         bx, by = world.grid.center(*tile)
         dx, dy = bx - p.x, by - p.y
         shoot = direction_to_shoot(dx, dy)
-        if S.SHOOT[shoot] in ("E", "W"):
-            move = direction_to_move(0, dy) if abs(dy) > 8 else 0
-        else:
-            move = direction_to_move(dx, 0) if abs(dx) > 8 else 0
+        horizontal = S.SHOOT[shoot] in ("E", "W")
+        along, across = (dx, dy) if horizontal else (dy, dx)
+        mx = math.copysign(1, across) if abs(across) > 8 else 0
+        ma = -math.copysign(1, along) if fire_at(world, tile) and abs(along) < FIRE_KEEP else 0
+        move = direction_to_move(ma, mx) if horizontal else direction_to_move(mx, ma)
         return RoomOutput(move, shoot, "blocked", "mid")
+
+    @staticmethod
+    def _away_from(world: World, cost: np.ndarray, tile: tuple[int, int]) -> tuple[int, int] | None:
+        """Nearest tile on foot at least TRAPDOOR_CLEAR from `tile`'s center."""
+        grid, p = world.grid, world.player
+        field = distance_field(avoid_spikes(grid, cost), grid.tile_of(p.x, p.y))
+        cx, cy = grid.center(*tile)
+        far = [(field[r, c], (c, r)) for r in range(grid.h) for c in range(grid.w)
+               if field[r, c] < INF and cost[r, c] < COST_SHOOTABLE
+               and math.dist(grid.center(c, r), (cx, cy)) >= TRAPDOOR_CLEAR]
+        return min(far)[1] if far else None
+
+    @staticmethod
+    def _wander_safe(world: World, move: int) -> bool:
+        """Does `move`, held for a bit, keep the player's hitbox off spike tiles?"""
+        if move == 0:
+            return True
+        grid, p = world.grid, world.player
+        vx, vy = S.MOVE_VEC[move]
+        n = math.hypot(vx, vy)
+        ex, ey = p.x + vx / n * WANDER_LOOK, p.y + vy / n * WANDER_LOOK
+        k = 0.7 * p.r                    # spikes hurt on hitbox overlap, not just the center
+        return not any(crosses_spikes(grid, (p.x + ox, p.y + oy), (ex + ox, ey + oy))
+                       for ox, oy in ((0, 0), (-k, -k), (k, -k), (-k, k), (k, k)))
 
     @staticmethod
     def _unpressed_plates(world: World) -> list[tuple[int, int]]:

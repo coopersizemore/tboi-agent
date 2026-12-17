@@ -44,11 +44,23 @@ Rebuild the situation with `tests/fixtures.py` (a room grid with the obstacle, N
 - Danger must be **graded** (stronger closer in) so every spot in a blast has a way out. A flat in-radius cost gave no escape direction.
 - Active **intangible** enemies (Monstro mid-jump, leapers) are a landing zone: keep clear, don't ignore them.
 - Machines/beggars and fires are obstacles: `room_cost` marks slots impassable, fires shootable, and adds extra cost next to fires.
+- The distance field walks **through** poop/fires (shootable cost), but the mover can't. If the route to the firing spot crosses one, line up with it and shoot it (`_blocker_on_path`). Before that, the bot stood 800 steps outside a poop-sealed pocket.
+- Off-axis "hopeful" shots only when the enemy is within 2 tiles of the line and the tear has a tile of clear flight past it. Otherwise they splash on rocks.
+- Combat plans with spikes impassable (`avoid_spikes`). A 25-per-tile A* spike cost still lost to the walk term, so the bot walked over spikes to a firing spot.
+- Judge a move's **walk term at the best point it passes through** (plus a quarter of the end point's). By end point alone, every move past the mouth of a 1-tile gap overshot it or hit the rock beside it, and standing still won: 3600 steps next to a Horf.
+- **Stall fallback**: 6 s of neither moving a tile nor lowering target HP bans the current firing spot for the room (`BaselineCombat.banned`).
 
 **Room controller**
 - A fresh pedestal has `Wait > 0`: stand on it. Mark a collectible "touched" (the guard against active-item swap loops) only when it was actually pickable.
 - Door traversal: walk to the tile inside the door, then push toward the door center. Give up after about 40 steps → `door_failed` → the strategy blacklists that door.
 - `WAIT` (room not clear, nothing to shoot) times out after 30 s, so a stuck spawn can't hold the bot forever.
+- Paths avoid spike tiles outright when another route exists. Pickups reachable only over spikes are skipped, except pedestal items with more than 2 hearts of health. A short direct approach must not cut a spike's corner.
+- Trinkets, pills and cards **swap** with the held one. Take them only into a free slot (mod 0.3+ reports `trinket0/1`, `max_trinkets`, `card`, `pill`). Older logs fall back to a touched set. Lil batteries only when the active item isn't full.
+- `items.toml` `[trinkets] blocklist` (matched without the golden flag): Cursed Penny teleports on every coin, which pulled the bot out of the boss room four times.
+- Navigator progress is measured **along the A* path**, not straight-line. A detour that first leads away (spike maze) used to trip "stuck" after 3 s.
+- The STUCK random walk only picks moves whose hitbox stays off spikes for 48 units (it killed the bot at one heart in a spike maze).
+- Fires (entities) are reported as blockers a tile early, and `_shoot_blocker` backs off to 64 units from a fire while shooting it: stopping next to a red fire, the player slid into it.
+- A trapdoor is **shut (state 0) while the player is near** and opens at about 90-130 units. On a shut one, walk 140+ units away first (the bot hovered on one for 150 frames).
 
 **Strategy**
 - Stop exploring once both the treasure and boss rooms are known; go treasure → boss → trapdoor. Locked doors only count with a key.
@@ -59,7 +71,8 @@ Rebuild the situation with `tests/fixtures.py` (a room grid with the obstacle, N
 ## 5. Still open (as of the last audit)
 
 - **Contact hits while moving** are most hits (only about 3 of 26 came while pinned). The scripted dodge is weak against chasers. That's the baseline M3+ policies must beat; don't over-tune it blind without in-game feedback.
-- **Spikes**: the bot took full-heart spike hits in combat and during pickup cleanup. The A* cost map has high spike costs, but the combat scorer's spike cost (6 per point) and cleanup's direct "walk to the pickup when within a tile" can still cross spikes. Check whether pickups sit on spikes.
+- **Dead-end pockets**: chased into a 1-tile pocket in the top row by fatties and killed (2026-12-16, ep 8), and again on 2026-12-17 (a 1-tile notch between pots, exit closed by a Fatty and an invulnerable Stoney that ate every tear, about 1000 frames). Firing spots don't account for escape routes.
+- **Camo Undies**: the camouflage drops on a fire *button* press. The mod now answers entity-less input queries too (mod 0.3). Confirm in game that speed drops by 0.5 after the first shot in a room.
 - On/off spike state values, the troll bomb fuse and the blast radius are unmeasured (see `isaac-game-knowledge`).
 
 ## Measuring physics or timing from logs

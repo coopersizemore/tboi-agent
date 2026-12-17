@@ -21,6 +21,7 @@ local BLOCKED_IN_CONTROL = {
 
 local pressed, newly = {}, {}
 M.override = false     -- set by main.lua: true while the agent is in control
+local reading_human = false   -- true inside human_bits: let the real input through
 
 function M.clear()
   for a = 0, 7 do pressed[a] = false; newly[a] = false end
@@ -40,15 +41,26 @@ end
 function M.human_bits(player)
   local idx = player.ControllerIndex
   local bits = 0
+  reading_human = true
   for a = 0, 7 do
     if Input.IsActionPressed(a, idx) then bits = bits | (1 << a) end
   end
+  reading_human = false
   return bits
 end
 
 -- MC_INPUT_ACTION handler.
+-- Queries with no entity are answered too, for movement and shooting: the game
+-- reads some inputs that way, e.g. Camo Undies drops its camouflage when a fire
+-- button is pressed, and stayed on forever while only the player's queries
+-- were overridden. [VERIFY in game: speed drops back by 0.5 after the first shot]
 function M.on_input_action(entity, hook, action)
-  if not M.override or entity == nil or entity:ToPlayer() == nil then return nil end
+  if not M.override or reading_human then return nil end
+  if entity == nil then
+    if action > 7 then return nil end
+  elseif entity:ToPlayer() == nil then
+    return nil
+  end
   if BLOCKED_IN_CONTROL[action] then
     if hook == InputHook.GET_ACTION_VALUE then return 0.0 end
     return false
