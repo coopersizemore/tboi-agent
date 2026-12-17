@@ -31,4 +31,4 @@ An AI agent that plays The Binding of Isaac: Repentance+ through a Lua mod. **Re
 - (Still to come: train BC, train PPO, export policy.)
 
 ## Reference
-- The installed game's `resources/scripts/enums.lua` is the most authoritative source for callback, enum and flag names and values. `tools/LuaDocs/` lists class members offline. Game dir: `C:\Program Files (x86)\Steam\steamapps\common\The Binding of Isaac Rebirth`.
+- The installed game's `resources/scripts/enums.lua` is the most authoritative source for callback, enum and flag names and values. The game folder's `tools/LuaDocs/` (not in this repo) lists class members offline. Game dir: `C:\Program Files (x86)\Steam\steamapps\common\The Binding of Isaac Rebirth`.

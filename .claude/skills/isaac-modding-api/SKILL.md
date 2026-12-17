@@ -14,7 +14,7 @@ Sources, most to least authoritative:
 2. IsaacDocs (vanilla): `https://wofsauge.github.io/IsaacDocs/rep/<Class>.html` (e.g. `EntityNPC.html`, `Room.html`). Fetch the page; it notes bugs and units.
 3. REPENTOGON docs (`https://repentogon.com/docs.html`). Only for code in `mod/adapters/repentogon.lua` behind `if REPENTOGON then`, always with a vanilla fallback.
 
-`CLAUDE.md` mentions `tools/LuaDocs/`, but that folder does not exist in the repo. Don't look for it.
+4. Offline Doxygen docs in the **game folder** (not the repo): `<game dir>/tools/LuaDocs/` (e.g. `class_cpp_container_1_1_entity_list-members.html`). Older than IsaacDocs, but good for checking that a class member exists.
 
 If a member isn't in these sources, say so; don't guess a name. `references/verified-api.md` lists every member already verified for this project, with its type and notes. Check there first, and add to it when you verify something new.
 
