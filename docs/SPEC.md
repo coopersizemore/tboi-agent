@@ -427,6 +427,19 @@ Red vs. soul hearts aren't distinguished yet; a hit is a hit.
 ### 14.3 Baselines
 Every policy is compared against (a) the scripted baseline combat bot (M2) and (b) the BC policy.
 
+**M2 scripted baseline** (commit `8752b8c`, mod 0.3.0, schema v4; 3 runs of the 10-seed basement floor suite, 2026-12-17; details in `eval/baselines/m2-scripted/`):
+
+| Metric | Value |
+|---|---|
+| Success (leave Basement 2) | 11/30 = 37% (95% CI 22–54%); per run 6, 3, 2 of 10 |
+| Floors cleared per run | 1.03 |
+| Deaths | 19 (10 on stage 1, 9 on stage 2); 15 of them in boss rooms |
+| Unintentional hits per room | mean 0.43, p90 0.71 (pooled 0.30) |
+| Hits by tier | low 198, mid 14 |
+| Stuck / door fails / timeouts | 0 / 0 / 0 |
+
+A single 10-seed run can't rank two policies: the same code scored 6/10 and 2/10. Compare at least 3 runs per policy with `python -m eval.aggregate` (Fisher exact test on success, permutation test on hits per room, per-seed table). Against 11/30, a policy needs about 20/30 to be clearly better on success, so the room suite (§14.1) carries most of the comparison.
+
 ---
 
 ## 15. Repository layout and conventions
@@ -524,7 +537,7 @@ No time estimates: each milestone is done when its exit criteria pass.
 ### M3 — Demos and behavior cloning
 - Collect keyboard demos with Isaac. Train BC (in WSL2), export to `.npz`, run in the real game.
 
-**Exit:** BC policy evaluated on both suites vs. the scripted baseline.
+**Exit:** BC policy evaluated on both suites vs. the scripted baseline (§14.3). Floor suite: 3 runs, compared with `eval.aggregate`.
 
 ### M4 — JAX simulator v1 and PPO
 - §11 state, building blocks, physics, randomization; schema parity tests; throughput benchmark.

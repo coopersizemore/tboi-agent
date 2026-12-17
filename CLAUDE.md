@@ -27,6 +27,7 @@ An AI agent that plays The Binding of Isaac: Repentance+ through a Lua mod. **Re
 - Convert an old session to the current schema: `python -m tools.reencode data/demos/<timestamp>` (writes `<timestamp>-v<N>`; the original is untouched)
 - Scripted agent in the game: `python -m agent.run --task walk|fight|play` (type `task <name>` to switch, `mode record` to take over)
 - Floor eval: `python -m eval.run_eval --harvest 10` once to fill `eval/suites/basement.toml`, then `python -m eval.run_eval` → `eval/results/<ts>/summary.md`
+- Pool eval runs / compare against the scripted baseline: `python -m eval.aggregate eval/baselines/m2-scripted/* --vs <ts1> <ts2> <ts3>`
 - Tests: `uv run pytest` · Lint: `uv run ruff check .`
 - (Still to come: train BC, train PPO, export policy.)
 

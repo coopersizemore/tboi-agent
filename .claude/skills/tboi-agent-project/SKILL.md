@@ -21,7 +21,7 @@ game (Windows) ── mod/ (Lua, inside the game) ──TCP JSONL 127.0.0.1:8123
 - **mod/**: `main.lua` (callbacks, lockstep, hotkeys, on-screen status), `extract.lua` (raw state), `input.lua` (`MC_INPUT_ACTION` injection plus human input capture), `bridge_client.lua` (socket). Keep it thin: raw values only. See the `isaac-modding-api` skill.
 - **bridge/**: `schema.py` (**single source of truth** for observation and action layout), `encode.py` (raw → arrays), `server.py` (`Bridge`, `Controller` interface, `serve()`), `logger.py` (sessions), `wire.py`.
 - **agent/**: `world.py` (raw obs → objects plus a floor map), `physics.py` (fitted movement), `astar.py` (A*, distance fields, `room_cost`), `navigation.py`, `baseline_combat.py`, `room_controller.py` (modes, `ItemPolicy`, `Goal`), `strategy/` (`base.py` protocol, `scripted.py`), `damage.py`, `controller.py` (`AgentController`: walk/fight/play), `run.py` (CLI), `config/items.toml`.
-- **eval/**: `run_eval.py` (`EvalController`: harvest seeds, restart → seed → play → score), `suites/basement.toml` (10 seeds, stop at stage 3), `results/` (gitignored).
+- **eval/**: `run_eval.py` (`EvalController`: harvest seeds, restart → seed → play → score), `suites/basement.toml` (10 seeds, stop at stage 3), `results/` (gitignored), `aggregate.py` (pool runs, compare groups with Fisher/permutation tests), `baselines/m2-scripted/` (the frozen scripted baseline: 3 runs' results, tracked).
 - Planned: `agent/policy_numpy.py`, `sim/`, `train/`. JAX never runs on the Windows side.
 
 ### The Controller interface (`bridge/server.py`)
@@ -55,6 +55,7 @@ Anything that drives the player implements `Controller`:
 | Scripted agent | `python -m agent.run --task walk\|fight\|play` → `data/agent/<ts>/`; F5 mode, F6 walk, F7 fight, F8 play |
 | Harvest eval seeds | `python -m eval.run_eval --harvest 10` (writes them into the suite TOML) |
 | Floor eval | `python -m eval.run_eval [--seeds N]` → `eval/results/<ts>/summary.md` + `results.jsonl`; logs to `data/eval/<ts>/`; F8 skips a seed |
+| Pool / compare evals | `python -m eval.aggregate <ts...> [--vs <ts...>]`; vs. the baseline: `python -m eval.aggregate eval/baselines/m2-scripted/* --vs <ts1> <ts2> <ts3>`. One 10-seed run is too noisy: always 3 runs |
 | Replay a session | `python -m tools.replay data/<kind>/<ts>` → `replay.html` |
 | Re-encode a session | `python -m tools.reencode data/<kind>/<ts>` → `<ts>-v<N>` |
 | Regenerate golden files | `python -m tests.golden.regen` |

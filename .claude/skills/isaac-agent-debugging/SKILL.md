@@ -72,9 +72,13 @@ Rebuild the situation with `tests/fixtures.py` (a room grid with the obstacle, N
 
 ## 5. Still open (as of the last audit)
 
+The scripted bot at `8752b8c` is the **frozen M2 baseline** (`eval/baselines/m2-scripted/`). Fixing a bug in `baseline_combat.py` changes the baseline: re-run the 3 baseline evals after such a fix, or leave the bug in.
+
+- **Hitbox overlap freeze** (found 2026-12-17, deliberately not fixed): `_Threats.cost` checks hitbox corners at 0.7·r = 7 units, but Isaac's real collision lets him stand about 6 units from a rock or poop edge. Then his *current* spot already fails the corner check, almost every move reads "blocked at step 1" with identical cost, and the hysteresis bonus keeps the last move. Q160 in eval `122454`, ep 16: 190 frames frozen at (250,346) under a poop, holding N, while a fly swarm killed him. Fix idea: ignore obstacle tiles the hitbox already overlaps at the start, and block only on the center entering them.
+- **Boss rooms** caused 15 of the 19 baseline deaths (The Haunt, Monstro, Famine, boss projectiles).
 - **Contact hits while moving** are most hits (only about 3 of 26 came while pinned). The scripted dodge is weak against chasers. That's the baseline M3+ policies must beat; don't over-tune it blind without in-game feedback.
 - **Dead-end pockets**: chased into a 1-tile pocket in the top row by fatties and killed (2026-12-16, ep 8), and again on 2026-12-17 (a 1-tile notch between pots, exit closed by a Fatty and an invulnerable Stoney that ate every tear, about 1000 frames). Firing spots don't account for escape routes.
-- **Camo Undies**: the camouflage drops on a fire *button* press. The mod now answers entity-less input queries too (mod 0.3). Confirm in game that speed drops by 0.5 after the first shot in a room.
+- **Camo Undies**: the camouflage drops on a fire *button* press. The mod now answers entity-less input queries too (mod 0.3), but this is still unconfirmed: the only Camo Undies pedestal in the suite (CDYY, treasure room) was never picked up. The bot reached about 15–20 units from it, `PICKUP_REACH` (24) marked it touched, and it left. Every other pedestal was taken from that distance. Check it by hand.
 - On/off spike state values, the troll bomb fuse and the blast radius are unmeasured (see `isaac-game-knowledge`).
 
 ## Measuring physics or timing from logs

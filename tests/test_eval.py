@@ -77,3 +77,43 @@ def test_eval_room_timeout_counts_as_stuck(tmp_path):
     for step in range(10):
         ec.act(raw_obs(mode="control"), step)
     assert ec.results[0]["outcome"] == "stuck"
+
+
+def _write_run(path, rows, commit="abc1234"):
+    path.mkdir()
+    (path / "results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows),
+                                        encoding="utf-8")
+    (path / "summary.md").write_text(f"- commit `{commit}`, schema v4\n", encoding="utf-8")
+
+
+def _row(seed, outcome, stage=3, rooms=10, hits=2):
+    return {"seed": seed, "outcome": outcome, "stage_reached": stage,
+            "floors_cleared": stage - 1, "rooms_entered": rooms, "hits": {"low": hits},
+            "hits_total": hits, "hits_per_room": hits / rooms, "counts": {}}
+
+
+def test_aggregate_pools_runs_and_compares(tmp_path):
+    from eval.aggregate import fisher_p, load_run, report, wilson
+
+    assert abs(fisher_p(6, 10, 2, 10) - 0.1698) < 1e-3      # textbook value
+    assert fisher_p(5, 10, 5, 10) == 1.0
+    lo, hi = wilson(11, 30)
+    assert 0.21 < lo < 0.23 and 0.53 < hi < 0.55
+
+    _write_run(tmp_path / "a", [_row("S1", "success"), _row("S2", "death", stage=1)])
+    _write_run(tmp_path / "b", [_row("S1", "death", stage=2), _row("S2", "death", stage=1)])
+    _write_run(tmp_path / "c", [_row("S1", "success"), _row("S2", "success")], commit="def5678")
+    base = [load_run(str(tmp_path / "a")), load_run(str(tmp_path / "b"))]
+    text = report(base)
+    assert "**1/2" not in text and "**1/4 = 25%**" in text
+    assert "| S1 | 1/2 |" in text and "stage 1: 2, stage 2: 1" in text
+    text = report(base, [load_run(str(tmp_path / "c"))])
+    assert "1/4 vs. 2/2" in text and "| S2 | 0/2 | 1/1 |" in text
+    assert "mixed commits" not in text
+
+
+def test_permutation_test_separates_clear_differences():
+    from eval.aggregate import perm_p
+
+    assert perm_p([0.1] * 10, [0.9] * 10, n_perm=2000) < 0.01
+    assert perm_p([0.1, 0.5, 0.3, 0.4], [0.2, 0.4, 0.5, 0.1], n_perm=2000) > 0.5
