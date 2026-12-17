@@ -255,9 +255,13 @@ function mod:OnRender()
     text = "Isaac Agent: " .. bridge.status .. " | mode " .. mode
     if timed_out then text = text .. " | TIMEOUT" end
   end
-  Isaac.RenderText(text, 40, 250, 1, 1, 1, 0.8)
+  -- Anchor to the bottom of the screen: fixed coordinates fall off-screen in
+  -- fullscreen, where the screen-coordinate height differs.
+  local ok, h = pcall(Isaac.GetScreenHeight)
+  local y = (ok and type(h) == "number" and h > 100) and (h - 46) or 250
+  Isaac.RenderText(text, 40, y, 1, 1, 1, 0.8)
   if shown_text ~= "" and bridge.connected() then
-    Isaac.RenderText(shown_text, 40, 262, 1, 1, 0.6, 0.8)
+    Isaac.RenderText(shown_text, 40, y + 12, 1, 1, 0.6, 0.8)
   end
 end
 

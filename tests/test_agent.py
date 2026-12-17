@@ -327,3 +327,23 @@ def test_machines_are_solid_for_pathing():
     w = world_of(**clear_room(slots=[{"x": x, "y": y, "vx": 0, "vy": 0, "size": 13,
                                       "var": 2, "sub": 0, "coll": 4}]))
     assert room_cost(w)[2, 7] == INF
+
+
+
+def test_combat_does_not_dither_in_front_of_a_rock():
+    # Seen in game: two enemies at the same diagonal distance, a pot straight
+    # ahead. The old scorer changed its move every single step (39/39 here)
+    # and the player never got past the pot.
+    rocks = {(7, 4): (GRID_ROCK, 0, COLL_SOLID)}
+    bot, w, moves = BaselineCombat(), World(), []
+    x, y = tile_center(7, 5)
+    for step in range(40):
+        s = 1 if step % 2 else -1          # enemies twitch a few pixels
+        w.update(raw_obs(player={"x": x, "y": y, "vx": 0.0, "vy": 0.0},
+                         npcs=[npc(4, 1, y=tile_center(4, 1)[1] + 3 * s),
+                               npc(10, 1, y=tile_center(10, 1)[1] - 3 * s)],
+                         room={"grid": grid_1x1(rocks)}))
+        moves.append(bot.act(w)[0])
+    changes = sum(a != b for a, b in zip(moves, moves[1:], strict=False))
+    assert changes <= 2, moves
+    assert moves[-1] != 0

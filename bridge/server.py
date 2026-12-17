@@ -190,9 +190,12 @@ class Bridge:
             self.toggle_mode()
             return f"mode -> {self.mode}"
         line = self.controller.HOTKEYS.get(key)
-        if line and self.controller.user_command(line):
-            return line
-        return "unbound"
+        if not line:
+            bound = ", ".join(f"{k} {v}" for k, v in self.controller.HOTKEYS.items())
+            return f"not bound here (F5 mode{', ' + bound if bound else ''})"
+        if not self.controller.user_command(line):
+            return f"`{line}` was not accepted"
+        return line
 
     def show_status(self) -> None:
         """Send a one-line status for the mod to draw in-game (only when it changed)."""

@@ -142,6 +142,7 @@ class RoomController:
         if world.room_id != st.room_id:
             st = self.state = _RoomState(world.room_id, step)
             self.nav.reset()
+            self.combat.reset()
 
         if step < st.wander_until:
             if (st.wander_until - step) % 6 == 0:

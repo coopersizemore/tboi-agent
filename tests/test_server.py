@@ -154,4 +154,4 @@ def test_hotkeys_toggle_mode_and_run_controller_commands():
     b.handle({"v": S.SCHEMA_VERSION, "t": "event", "name": "hotkey", "key": "F7"})
     assert b.controller.pattern == "random"
     _, notes = b.handle({"v": S.SCHEMA_VERSION, "t": "event", "name": "hotkey", "key": "F9"})
-    assert "unbound" in notes[0]
+    assert "not bound" in notes[0]

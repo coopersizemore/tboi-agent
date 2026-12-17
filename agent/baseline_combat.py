@@ -34,6 +34,9 @@ BOMB_BLAST = S.BOMB_BLAST_RADIUS
 
 FIRING_RANGES = (3.5, 2.5, 4.5, 2.0, 5.5, 1.5, 6.5)   # tiles from the target, preferred first
 UNREACHABLE = 40.0                                    # goal cost for tiles with no path
+SWITCH_TARGET = 1.5      # tiles closer (on foot) another enemy must be to switch to it
+SWITCH_SPOT = 2.0        # how much better (score) a new firing spot must be to switch
+SAME_ENEMY = 50.0        # world units: an enemy this close to last step's target is it
 
 
 @dataclass
@@ -47,6 +50,11 @@ class BaselineCombat:
     def __init__(self) -> None:
         self.last_move = 0
         self.debug = CombatDebug()
+        self.chase_xy: tuple[float, float] | None = None
+        self.spot: tuple[float, float] | None = None
+
+    def reset(self) -> None:
+        self.chase_xy = self.spot = None
 
     def act(self, world: World) -> tuple[int, int]:
         p, grid = world.player, world.grid
@@ -59,13 +67,15 @@ class BaselineCombat:
         targets = world.targets
         visible = [e for e in targets if _clear_shot(grid, p.x, p.y, e)]
         shoot_at = min(visible, key=lambda e: p.dist(e.x, e.y)) if visible else None
-        chase = min(targets, key=lambda e: _walk_dist(grid, from_player, e)) if targets else None
+        chase = self._pick_chase(grid, from_player, targets)
         shoot = self._shoot(p, shoot_at)
 
         if chase is None:
             goal = grid.center(grid.w // 2, grid.h // 2)
+            self.chase_xy = self.spot = None
         else:
             goal = self._firing_spot(grid, from_player, chase, can_fly)
+            self.chase_xy, self.spot = (chase.x, chase.y), goal
         to_goal = distance_field(cost, grid.tile_of(*goal))
         move, best = self._best_move(world, p, goal, to_goal, weight=1.0 if chase else 0.3)
         self.last_move = move
@@ -88,11 +98,29 @@ class BaselineCombat:
 
     # ------------------------------------------------------------------ positioning
 
-    @staticmethod
-    def _firing_spot(grid, from_player: np.ndarray, target: Enemy,
+    def _pick_chase(self, grid, from_player: np.ndarray, targets: list[Enemy]) -> Enemy | None:
+        """Nearest target on foot, but stick with last step's unless another is clearly closer.
+
+        Without this, two enemies at about the same distance make the choice
+        flip every step and the player walks back and forth between them.
+        """
+        if not targets:
+            return None
+        dist = {id(e): _walk_dist(grid, from_player, e) for e in targets}
+        best = min(targets, key=lambda e: dist[id(e)])
+        if self.chase_xy is not None:
+            px, py = self.chase_xy
+            prev = min(targets, key=lambda e: math.hypot(e.x - px, e.y - py))
+            if (math.hypot(prev.x - px, prev.y - py) < SAME_ENEMY
+                    and dist[id(prev)] <= dist[id(best)] + SWITCH_TARGET):
+                return prev
+        return best
+
+    def _firing_spot(self, grid, from_player: np.ndarray, target: Enemy,
                      can_fly: bool) -> tuple[float, float]:
         """A reachable point lined up with the target, with nothing solid in between."""
         best, best_score = None, math.inf
+        keep, keep_score = None, math.inf
         for rank, k in enumerate(FIRING_RANGES):
             for ux, uy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                 x, y = target.x + ux * k * S.TILE, target.y + uy * k * S.TILE
@@ -104,6 +132,11 @@ class BaselineCombat:
                 score = from_player[r, c] + 0.75 * rank
                 if score < best_score:
                     best, best_score = (x, y), score
+                if self.spot and math.hypot(x - self.spot[0], y - self.spot[1]) < S.TILE:
+                    if score < keep_score:
+                        keep, keep_score = (x, y), score
+        if keep is not None and keep_score <= best_score + SWITCH_SPOT:
+            return keep                   # still valid and not much worse: don't flip
         return best or (target.x, target.y)
 
     # ------------------------------------------------------------------ dodging
@@ -117,8 +150,10 @@ class BaselineCombat:
         best, best_cost = 0, math.inf
         for move in range(S.N_MOVE):
             traj = predict(p.x, p.y, p.vx, p.vy, move, speed, HORIZON)
-            cost = threats.cost(traj, p.r)
-            fx, fy = traj[-1]
+            cost, reach = threats.cost(traj, p.r)
+            # The motion model ignores collisions: judge the move by where the
+            # player stops (last free point), not by a point past an obstacle.
+            fx, fy = traj[reach - 1] if reach else (p.x, p.y)
             c, r = grid.tile_of(fx, fy)
             walk = to_goal[r, c] if grid.inside(c, r) else math.inf
             if walk == math.inf:
@@ -190,15 +225,20 @@ class _Threats:
                         la.get("size", 6)) for la in raw.get("lasers", [])
                        if not la.get("circle")]
 
-    def cost(self, traj: list[tuple[float, float]], pr: float) -> float:
+    def cost(self, traj: list[tuple[float, float]], pr: float) -> tuple[float, int]:
+        """(danger along the trajectory, number of points reached before an obstacle)."""
         g = self.grid
         total = 0.0
+        k = 0.7 * pr                              # hitbox corners, not just the center
+        reach = len(traj)
         for t, (x, y) in enumerate(traj, start=1):
             w = 1.0 if t <= 4 else 0.6
-            c, r = g.tile_of(x, y)
-            if not g.walkable(c, r, self.can_fly):
-                total += 30.0 * w                 # would run into a wall or obstacle
+            if not all(g.walkable(*g.tile_of(x + ox, y + oy), self.can_fly)
+                       for ox, oy in ((0, 0), (-k, -k), (k, -k), (-k, k), (k, k))):
+                total += 2.0 * w                  # pressing into a wall or obstacle
+                reach = t - 1
                 break
+            c, r = g.tile_of(x, y)
             if g.classes[r, c, CH["spikes"]]:
                 total += 6.0 * w
             for pj in self.projectiles:
@@ -220,7 +260,7 @@ class _Threats:
             for sx, sy, ex, ey, size in self.lasers:
                 if _seg_dist(x, y, sx, sy, ex, ey) < size + pr + 6:
                     total += 12.0 * w
-        return total
+        return total, reach
 
 
 def _seg_dist(px, py, ax, ay, bx, by) -> float:

@@ -137,8 +137,11 @@ class EvalController(Controller):
         return out
 
     def user_command(self, line: str) -> bool:
-        if line.strip() == "skip" and self.state == "running":
-            self._finish("skipped")
+        if line.strip() == "skip":
+            if self.state == "running":
+                self._finish("skipped")
+            else:
+                print(f"skip: no seed is playing right now (state: {self.state})")
             return True
         return self.agent.user_command(line)
 
