@@ -1,0 +1,77 @@
+---
+name: isaac-game-knowledge
+description: Measured facts about how The Binding of Isaac plays, as they matter to an AI agent — room/tile geometry, movement physics, tear line of fire, damage sources and how to classify them, enemy behaviors seen in this project's logs, items that break a scripted fighter, floor/room structure, seeds and pickups. Use this whenever reasoning about game behavior for tboi-agent: designing or tuning the combat bot, room controller or strategy; interpreting observations or logs; deciding what the policy or simulator needs to model; or answering "why did Isaac get hit / stuck / not pick X up" — even if the question doesn't say "game mechanics".
+---
+
+# Isaac game knowledge for the agent
+
+Facts here come from this project's measurements and logs (M0–M2, December 2026), not from general wiki knowledge. Prefer them over memory. When something new is measured, add it here with how it was measured. `references/enemies-and-damage.md` holds the per-enemy and per-damage-source details.
+
+## Time and control
+
+- Game logic runs at **30 updates/s** (rendering at 60). The agent decides every 2 updates (`DECISION_INTERVAL`), so 15 decisions/s. One hour of play is about 54,000 decisions.
+- The game can't be sped up from a vanilla mod. Real-game play is real-time; volume comes from the JAX sim (M4).
+- With `PauseOnFocusLost` on, the game freezes when the window loses focus. The user turned it off.
+
+## Geometry
+
+- 1 tile = **40 world units**. A 1×1 room grid is **15×9 including walls** (13×7 floor). Big rooms are 28 wide and/or 16 tall.
+- `Room:GetGridPosition(0)` is the **center** of the top-left tile (g0). Tile (col, row) has its center at g0 + 40·(col, row); grid index = row·width + col.
+- The player hitbox radius is about 10 units. A player flush against a wall has its center about 10 units from the wall edge.
+- Doors sit in the wall ring. The tile just inside a door is `door_tile − direction`, with direction from `slot % 4` (LEFT, UP, RIGHT, DOWN). Walking into an open door tile changes room.
+
+## Movement physics (fitted from about 5,700 steps of keyboard play)
+
+- `Velocity` is per **half** update: an entity moves **2 × Velocity** world units per game update (correlation 0.998). This is why `schema.VELOCITY_PER_UPDATE = 2`.
+- Holding a direction, |Velocity| settles near **4.2 × MoveSpeed**. Releasing, it decays by about **0.775 per update**. `agent/physics.py` encodes this; it is approximate (calibrate properly in M4).
+- Diagonal input is normalized: same speed as straight.
+- The motion model ignores collisions. Anything that rolls it forward must stop the player at the first blocked point and keep scoring danger there (see the debugging skill for the bug this caused).
+
+## Shooting and line of fire
+
+- Tears fly along the 4 axes only (N/E/S/W); diagonal enemies are hit only by moving tears or luck. A good firing spot is lined up with the target on its row or column.
+- Rocks, walls, pots (`GRID_ROCK_ALT` 6), statues, key blocks and closed doors **stop tears**. Poop and fires break when shot, so they block only temporarily. Spectral tears (`TEAR_SPECTRAL`) pass through obstacles; the scripted bot doesn't use that yet.
+- Shooting at an enemy with a rock in between does nothing. Check the axis path the tear will actually travel, not the diagonal to the enemy.
+- Charge weapons (Brimstone, Chocolate Milk, Monstro's Lung, Tech X, Mom's Knife...) fire on **release**. A bot that holds a direction never fires. These are blocklisted until M6.
+
+## Damage: what hurts, and what's intentional
+
+- Real data so far (2 human sessions plus about 6 bot runs): **enemy contact causes most hits**, then projectiles, then hazards (spikes, creep, fires, bombs). Contact hits repeat about every 30–50 frames, once invincibility frames end. A bot that can't get away from one chaser loses its whole health bar to it.
+- Most hits cost half a heart (amount 1). Bombs, troll bombs, spikes, Famine and other bosses deal a full heart (amount 2).
+- Self-inflicted damage always carries `DAMAGE_NO_PENALTIES` together with a flag naming its source: curse door (`CURSED_DOOR`), sacrifice room spikes (`SPIKES`, room type 13), spiked chest (`CHEST`), IV Bag. **Devil-deal payments** look the same: `SPIKES | NO_PENALTIES` in room type 14. Classify all of these as intentional, not dodging failures (`agent/damage.py`).
+- Blood donation machines (`ENTITY_SLOT` variant 2) hit with `RED_HEARTS`, no `NO_PENALTIES`. For a human that's a choice; for the bot it's a navigation mistake (counted as "machine").
+- `DAMAGE_FAKE` (Dull Razor and similar) isn't a hit. `DAMAGE_ISSAC_HEART` means Isaac's Heart redirected the hit; that item is blocklisted.
+- Spikes (`GRID_SPIKES` 8) cost a **full heart**. The bot has walked onto spikes in combat and during pickup cleanup.
+
+## Enemies: what the bot needs to know
+
+Details are in `references/enemies-and-damage.md`. In short:
+- **Intangible ≠ harmless.** `EntityCollisionClass == 0` while Monstro is mid-jump and while leapers (Spider, Trite) are airborne; they land where they are. Treat active intangible enemies as a landing zone to avoid.
+- **Invulnerable chasers** (Stoney 302) are active but never targets: dodge only.
+- **Stationary shooters** (Horf 12) need a lined-up firing spot; standing off-axis and shooting does nothing.
+- **Death explosions** (Boom Fly 25) and exploding projectiles (`ProjectileFlags` EXPLODE) hurt nearby. Identity and flags are in the raw data (mod 0.2).
+- Bosses that spawn **troll bombs** (Little Horn 404: `BOMB_TROLL` 3 / `BOMB_SUPERTROLL` 4) cost a full heart per blast. A bot cornered in a pocket takes them repeatedly.
+- **Pitfall** (291) is a big (size 30) enemy hole; the bot gets cornered by it.
+- Fireplaces hurt on contact (`DAMAGE_FIRE`), and red fires (variant 1) also shoot. Keep a tile away.
+
+## Pickups and items
+
+- Fresh collectibles have `Wait = 20` and **can't be taken until it reaches 0**. Stand on the pedestal; don't write it off (bug: the bot skipped boss items).
+- Taking an active item while holding one swaps them: the old one lands on the pedestal. Remember what was taken, or the bot swaps forever.
+- `OptionsPickupIndex` ≠ 0: taking one item removes the rest of its group.
+- Shop items and devil deals have `Price ≠ 0` (devil deals negative). The bot never takes priced items.
+- The item blocklist lives in `agent/config/items.toml`: charge weapons, reticle/steered weapons (Epic Fetus, Marked, Ludovico), Tiny Planet, The Wiz (diagonal tears), Anti-Gravity, Isaac's Heart. Add an item when its mechanics break "hold a direction to shoot along an axis".
+- Red hearts only heal when below max; soul and black hearts are always worth taking. Rotten hearts spawn flies.
+
+## Floors and rooms
+
+- Stage numbers: Basement/Cellar/Burning Basement 1 = stage 1, 2 = stage 2, Caves 1 = stage 3. Curse of the Labyrinth (XL) merges two floors. `new_level` fires on each floor, including the first.
+- Every floor has a boss room; after the boss dies a trapdoor (`GRID_TRAPDOOR` 17) appears in it. From Basement 2 on, treasure rooms are usually **locked** (key needed).
+- Door info gives each neighbor's `ListIndex`, type, clear and visited flags even before entering, so the floor graph builds up from what the bot has seen.
+- M2 scope: enter only normal, treasure and boss rooms; stop exploring once both treasure and boss rooms are known. The M2 bar is "leaves Basement 2", and the user wants deeper floors later.
+- Pressure plates: State 0 unpressed, 3 pressed. Some rooms don't count as clear until the plate is pressed.
+
+## Seeds and runs
+
+- `restart 0` starts Isaac on a random seed; then `seed XXXX XXXX` restarts on that seed. Harvest valid seeds from `game_started` events rather than inventing strings.
+- Seeded runs disable achievements, which is irrelevant here. After a death the game may restart the same seed.

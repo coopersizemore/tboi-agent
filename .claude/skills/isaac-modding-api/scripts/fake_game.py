@@ -1,0 +1,167 @@
+"""Run the real mod (mod/*.lua) inside a fake game, under Lua 5.3 AND 5.4.
+
+    uv pip install lupa            # once (or: pip install lupa)
+    python .claude/skills/isaac-modding-api/scripts/fake_game.py
+
+Run from the repo root. It loads the game's real enums.lua, stubs the Isaac
+API objects the mod touches (player, room, level, entities, Input, Keyboard,
+socket), wires the mod's socket to the real Python Bridge in-process, drives
+~40 frames of MC_POST_UPDATE/MC_POST_RENDER plus damage/input callbacks, and
+checks that observations, events and the encoder round-trip.
+
+When you add a new API call to the mod, add it to the fakes below first:
+the harness fails with "attempt to call a nil value (method 'X')" otherwise.
+That error is the point: it means the call isn't stubbed, not that the real
+API lacks it. Whether the REAL game has it is checked against enums.lua and
+IsaacDocs, never here. Remember FAKE is a %-format string: write %% for a
+literal percent sign in Lua code.
+"""
+import sys, json, importlib, tempfile
+import traceback
+sys.path.insert(0, ".")
+from bridge.server import Bridge, PatternController
+from bridge.logger import DemoLogger, load_session
+GAME_SCRIPTS = r"C:/Program Files (x86)/Steam/steamapps/common/The Binding of Isaac Rebirth/resources/scripts"
+FAKE = r'''
+package.path = [[%s/?.lua;]] .. package.path
+local clock = 0
+package.preload["socket"] = function()
+  local S = {}
+  function S.gettime() clock = clock + 0.0001; return clock end
+  function S.tcp()
+    local c = {}
+    function c:settimeout() end
+    function c:setoption() end
+    function c:connect() return 1 end
+    function c:close() end
+    function c:send(s) return py_send(s:sub(1, -2)) end
+    function c:receive() local l = py_recv(); if l then return l end; return nil, "timeout", "" end
+    return c
+  end
+  return S
+end
+-- enums (subset, values from enums.lua)
+ModCallbacks = {MC_POST_UPDATE=1,MC_POST_RENDER=2,MC_ENTITY_TAKE_DMG=11,MC_INPUT_ACTION=13,MC_POST_GAME_STARTED=15,MC_POST_GAME_END=16,MC_POST_NEW_LEVEL=18,MC_POST_NEW_ROOM=19,MC_PRE_MOD_UNLOAD=73}
+InputHook = {IS_ACTION_PRESSED=0, IS_ACTION_TRIGGERED=1, GET_ACTION_VALUE=2}
+EntityType = {ENTITY_PLAYER=1, ENTITY_TEAR=2, ENTITY_FAMILIAR=3, ENTITY_BOMB=4, ENTITY_PICKUP=5, ENTITY_LASER=7, ENTITY_PROJECTILE=9, ENTITY_EFFECT=1000, ENTITY_SLOT=6}
+ButtonAction = {ACTION_BOMB=8, ACTION_ITEM=9, ACTION_PILLCARD=10, ACTION_DROP=11}
+EffectVariant = {CREEP_RED=22, CREEP_GREEN=23, PLAYER_CREEP_RED=46, BOMB_EXPLOSION=1, TARGET=30, SHOCKWAVE=61}
+local BS = {}
+BS.__index = BS
+function BitSet128(l, h) return setmetatable({l=l, h=h}, BS) end
+BS.__band = function(a, b) return BitSet128(a.l & b.l, a.h & b.h) end
+BS.__eq = function(a, b) return a.l == b.l and a.h == b.h end
+TearFlags = {TEAR_NORMAL=BitSet128(0,0), TEAR_SPECTRAL=BitSet128(1,0), TEAR_PIERCING=BitSet128(2,0), TEAR_HOMING=BitSet128(4,0)}
+REGISTERED = {}
+function RegisterMod() return {AddCallback=function(self, id, fn) REGISTERED[id]=function(...) return fn(self, ...) end end} end
+function include(name) return dofile("mod/" .. name .. ".lua") end
+FRAME = 0
+local function V(x,y) return {X=x,Y=y} end
+local function ent(t, x, y, extra)
+  local e = {Type=t, Variant=0, SubType=0, Position=V(x,y), Velocity=V(1.5,-0.25), Size=13, HitPoints=8, MaxHitPoints=10,
+    SpawnerType=0, EntityCollisionClass=4, Visible=true, State=4, StateFrame=2, PositionOffset=V(0,-5), ProjectileCooldown=10, FrameCount=5}
+  for k,v in pairs(extra or {}) do e[k]=v end
+  function e:GetSprite() return {GetAnimation=function() return "Walk" end, GetFrame=function() return 3 end} end
+  function e:GetChampionColorIdx() return -1 end
+  function e:GetEntityFlags() return 1 << 29 end
+  function e:ToNPC() if self.Type >= 10 and self.Type < 1000 then return self end end
+  function e:ToProjectile() return {Height=-23.5, FallingSpeed=0.1, FallingAccel=0.0, ProjectileFlags=(1 << 1) | (1 << 57), HomingStrength=0, CurvingStrength=0.1, Damage=1} end
+  function e:ToTear() return {Height=-20, FallingSpeed=0} end
+  function e:ToLaser() return {AngleDegrees=90, Timeout=10, Radius=0, IsCircleLaser=function() return false end, GetEndPoint=function() return V(x, y+200) end} end
+  function e:ToEffect() return {Scale=1, Timeout=40, State=0, Rotation=0} end
+  function e:ToPickup() return {Price=0, OptionsPickupIndex=0, Wait=0, IsShopItem=function() return false end} end
+  function e:IsActiveEnemy() return self.Type >= 10 and self.Type ~= 33 end
+  function e:IsVulnerableEnemy() return true end
+  function e:IsBoss() return false end
+  function e:IsFlying() return false end
+  function e:IsInvincible() return false end
+  return e
+end
+ENTS = { ent(4, 360, 300, {Variant=3, SpawnerType=404, FrameCount=30, ToBomb=function() return {RadiusMultiplier=1} end}), ent(10, 400, 300), ent(33, 200, 220), ent(9, 500, 300), ent(2, 340, 280, {SpawnerType=1}),
+         ent(7, 100, 100), ent(1000, 300, 340, {Variant=22}), ent(1000, 300, 340, {Variant=46}), ent(5, 120, 180, {Variant=20}), ent(1000, 250, 250, {Variant=61, SpawnerType=10}), ent(1000, 260, 250, {Variant=30, SpawnerType=1}), ent(6, 420, 200, {Variant=2}) }
+local types, colls = {}, {}
+for i = 0, 134 do local r, c = i // 15, i %% 15; local border = r == 0 or r == 8 or c == 0 or c == 14
+  types[i] = border and 15 or 0; colls[i] = border and 4 or 0 end
+types[22] = 2; colls[22] = 3
+local room = {
+  IsClear=function() return false end, IsAmbushActive=function() return false end, GetAliveEnemiesCount=function() return 1 end, GetAliveBossesCount=function() return 0 end,
+  GetGridPosition=function(_, i) return V(60 + 40*(i%%15), 140 + 40*(i//15)) end, GetTopLeftPos=function() return V(80,160) end,
+  GetType=function() return 1 end, GetRoomShape=function() return 1 end, GetFrameCount=function() return FRAME end,
+  GetGridWidth=function() return 15 end, GetGridHeight=function() return 9 end, GetGridSize=function() return 135 end,
+  GetGridEntity=function(_, i) if types[i] ~= 0 then return {State=0, GetType=function() return types[i] end} end end,
+  GetGridCollision=function(_, i) return colls[i] end,
+  GetDoor=function(_, slot) if slot == 1 then return {TargetRoomType=1, TargetRoomIndex=60, GetGridIndex=function() return 7 end, IsOpen=function() return false end, IsLocked=function() return false end} end end,
+}
+local level = {GetStage=function() return 1 end, GetStageType=function() return 0 end, GetCurrentRoomIndex=function() return 84 end, GetCurrentRoomDesc=function() return {ListIndex=3, Data={Variant=1012, Subtype=0}} end, GetCurses=function() return 2 end, GetRoomByIdx=function(self, i) return {ListIndex=i, Clear=false, VisitedCount=0, Data={}} end}
+PLAYER = {Position=V(340,300), Velocity=V(0.5,0), Size=10, ControllerIndex=4294967294, MoveSpeed=1, MaxFireDelay=10, FireDelay=3,
+  ShotSpeed=1, TearRange=260, Damage=3.5, CanFly=false, Luck=1, TearFlags=BitSet128(1,0)}
+function PLAYER:GetPlayerType() return 0 end
+function PLAYER:GetCollectibleCount() return 2 end
+function PLAYER:CanShoot() return true end
+function PLAYER:IsHoldingItem() return false end
+function PLAYER:ToPlayer() return self end
+function PLAYER:GetActiveItem() return 0 end
+function PLAYER:GetActiveCharge() return 0 end
+function PLAYER:GetNumKeys() return 1 end
+function PLAYER:GetNumBombs() return 1 end
+function PLAYER:GetNumCoins() return 5 end
+function PLAYER:HasWeaponType(w) return w == 1 end
+function PLAYER:GetHearts() return 6 end
+function PLAYER:GetMaxHearts() return 6 end
+function PLAYER:GetSoulHearts() return 0 end
+function PLAYER:GetBlackHearts() return 0 end
+function PLAYER:GetBoneHearts() return 0 end
+function PLAYER:GetEternalHearts() return 0 end
+function PLAYER:GetDamageCooldown() return 0 end
+function Game() return {Difficulty=0, GetFrameCount=function() return FRAME end, GetRoom=function() return room end, GetLevel=function() return level end,
+  GetSeeds=function() return {GetStartSeedString=function() return "GGGG GGGG" end} end} end
+Isaac = {GetPlayer=function() return PLAYER end, GetFrameCount=function() return FRAME*2 end, RenderText=function(t) LAST_TEXT = t end,
+  ExecuteCommand=function(c) return "ran " .. c end, GetRoomEntities=function() return ENTS end, GetTime=function() return 0 end,
+  GetItemConfig=function() return {GetCollectible=function() return {MaxCharges=6} end} end}
+Input = {IsActionPressed=function(a, i) return a == 2 end, IsButtonPressed=function(k, i) return k == 294 and FRAME >= 10 and FRAME < 14 end}
+Keyboard = {KEY_F5=294, KEY_F6=295, KEY_F7=296, KEY_F8=297}
+dofile("mod/main.lua")
+''' % GAME_SCRIPTS
+failures = 0
+for ver in ("lua53", "lua54"):
+    try:
+        lupa = importlib.import_module("lupa." + ver)
+    except ImportError:
+        sys.exit("lupa is not installed: uv pip install lupa")
+    try:
+        L = lupa.LuaRuntime()
+        tmp = tempfile.mkdtemp()
+        log = DemoLogger(tmp, session="s")
+        br = Bridge(mode="control", controller=PatternController("square"), logger=log)
+        inbox, sent = [], []
+        def py_send(line):
+            msg = json.loads(line); sent.append(msg)
+            replies, notes = br.handle(msg)
+            inbox.extend(json.dumps(r) for r in replies)
+            return len(line)
+        L.globals().py_send = py_send
+        L.globals().py_recv = lambda: inbox.pop(0) if inbox else None
+        L.execute(FAKE)
+        G = L.globals(); reg = G.REGISTERED
+        reg[15](False)                                    # MC_POST_GAME_STARTED
+        for f in range(0, 40):
+            G.FRAME = f
+            reg[1](); reg[2]()                             # POST_UPDATE, POST_RENDER
+        reg[11](G.PLAYER, 1, 1 << 16, None, 30)            # ENTITY_TAKE_DMG
+        reg[13](G.PLAYER, 0, 2); reg[13](G.PLAYER, 0, 9)  # INPUT_ACTION
+        log.close()
+        obs = [m for m in sent if m["t"] == "obs"]
+        o = obs[-1]
+        d = load_session(f"{tmp}/s")
+        assert obs, "no observations sent"
+        assert sum(m["timeout"] for m in obs) == 0, "lockstep timeouts"
+        assert any("grid" in m["room"] for m in obs), "grid never sent"
+        assert len(d["meta/frame"]) == len(obs), "logged steps != observations"
+        print(f"{ver}: OK  obs {len(obs)}  events {[m.get('name') for m in sent if m['t'] == 'event']}")
+        print("  lists", {k: len(v) for k, v in o.items() if isinstance(v, list)})
+        print("  status text:", G.LAST_TEXT)
+    except Exception:
+        failures += 1
+        print(f"{ver}: FAILED")
+        traceback.print_exc()
+sys.exit(1 if failures else 0)

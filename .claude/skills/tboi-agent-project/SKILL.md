@@ -1,0 +1,88 @@
+---
+name: tboi-agent-project
+description: How the tboi-agent repository is organized and worked on — architecture (Lua mod ↔ Python bridge ↔ agent tiers ↔ JAX sim/training), where things live, the commands to run, the schema-versioning rules, the test/lint/verify loop on this Windows machine, how changes are handed to the user for in-game testing, and the git workflow they expect. Use this at the start of any non-trivial work in this repo, whenever adding a module, changing the observation/action schema, running tests, giving the user steps to try in the game, or committing — even if the user only says "build M3", "add a feature" or "commit this".
+---
+
+# Working on tboi-agent
+
+An agent that plays The Binding of Isaac: Repentance+ through a Lua mod. `docs/SPEC.md` is the source of truth for architecture and milestones, and `CLAUDE.md` has the hard rules. Read both before design decisions. This skill is the practical layer: how the pieces fit, and how work actually gets done here.
+
+## The pieces
+
+```
+game (Windows) ── mod/ (Lua, inside the game) ──TCP JSONL 127.0.0.1:8123── bridge/ (Python, Windows)
+                                                                              │
+             agent/ (scripted tiers: world model, combat, room controller, strategy)
+             eval/  (floor suite runner)   tools/ (replay, re-encode)   data/ (logs, gitignored)
+                                                                              │ logs
+             sim/, train/ (JAX, WSL2 or Linux VMs only: BC, PPO, export to .npz) → agent/policy_numpy.py
+```
+
+- **mod/**: `main.lua` (callbacks, lockstep, hotkeys, on-screen status), `extract.lua` (raw state), `input.lua` (`MC_INPUT_ACTION` injection plus human input capture), `bridge_client.lua` (socket). Keep it thin: raw values only. See the `isaac-modding-api` skill.
+- **bridge/**: `schema.py` (**single source of truth** for observation and action layout), `encode.py` (raw → arrays), `server.py` (`Bridge`, `Controller` interface, `serve()`), `logger.py` (sessions), `wire.py`.
+- **agent/**: `world.py` (raw obs → objects plus a floor map), `physics.py` (fitted movement), `astar.py` (A*, distance fields, `room_cost`), `navigation.py`, `baseline_combat.py`, `room_controller.py` (modes, `ItemPolicy`, `Goal`), `strategy/` (`base.py` protocol, `scripted.py`), `damage.py`, `controller.py` (`AgentController`: walk/fight/play), `run.py` (CLI), `config/items.toml`.
+- **eval/**: `run_eval.py` (`EvalController`: harvest seeds, restart → seed → play → score), `suites/basement.toml` (10 seeds, stop at stage 3), `results/` (gitignored).
+- Planned: `agent/policy_numpy.py`, `sim/`, `train/`. JAX never runs on the Windows side.
+
+### The Controller interface (`bridge/server.py`)
+
+Anything that drives the player implements `Controller`:
+- `act(msg, step) -> (move, shoot)`
+- `on_event(msg)`
+- `take_commands() -> [console cmds]`
+- `user_command(line) -> bool`
+- `status() -> str`
+- `debug() -> dict`, logged as `dbg` on every act
+- `HOTKEYS = {"F6": "<terminal command>", ...}`; F5 always toggles record/control.
+
+`PatternController`, `AgentController` and `EvalController` implement it. A trained policy becomes one more Controller.
+
+## Schema and versioning rules
+
+- Encoded layout changes (in `schema.py` or the encoder output) → bump `SCHEMA_VERSION`, run `python -m tests.golden.regen`, and update the mod's `SCHEMA_VERSION` to match (the `hello` handshake rejects mismatches).
+- Raw-only additions in the mod → bump `MOD_VERSION` in `main.lua`; the encoded schema is untouched. Old sessions can be re-encoded later (`python -m tools.reencode <session>`), but fields never extracted can't be.
+- Current state: schema v4 (velocities × 2, in tiles per update), mod 0.2 (enemy state and animation, projectile flags, hazard effects, slots, and more). Which raw fields the policy actually sees is the open M3 schema-review question.
+- The sim and the encoder both import `schema.py`. Sim code must be jit/vmap-safe (fixed-size padded arrays plus masks).
+
+## Commands
+
+| What | Command |
+|---|---|
+| Install the mod (junction) | `powershell -ExecutionPolicy Bypass -File scripts/install_mod.ps1` |
+| Reload the mod in game | console: `luamod isaac_agent` (or restart the game) |
+| Record human demos | `python -m bridge.server --mode record` → `data/demos/<ts>/` |
+| Pattern test | `python -m bridge.server --mode control --pattern square` |
+| Scripted agent | `python -m agent.run --task walk\|fight\|play` → `data/agent/<ts>/`; F5 mode, F6 walk, F7 fight, F8 play |
+| Harvest eval seeds | `python -m eval.run_eval --harvest 10` (writes them into the suite TOML) |
+| Floor eval | `python -m eval.run_eval [--seeds N]` → `eval/results/<ts>/summary.md` + `results.jsonl`; logs to `data/eval/<ts>/`; F8 skips a seed |
+| Replay a session | `python -m tools.replay data/<kind>/<ts>` → `replay.html` |
+| Re-encode a session | `python -m tools.reencode data/<kind>/<ts>` → `<ts>-v<N>` |
+| Regenerate golden files | `python -m tests.golden.regen` |
+| Tests / lint | `uv run pytest` · `uv run ruff check .` |
+| Mod in a fake game | `python .claude/skills/isaac-modding-api/scripts/fake_game.py` |
+| Audit bot runs | `python .claude/skills/isaac-agent-debugging/scripts/audit_run.py <session>...` |
+
+The Python environment: if `uv` isn't on PATH in the shell, a plain venv with `numpy pytest ruff lupa` works. Shells here are Git Bash and PowerShell on Windows: use forward slashes and quote paths with spaces (the game is under `Program Files (x86)`). Git warns about LF→CRLF on every commit; that's harmless.
+
+## How work gets done here
+
+1. **Read before deciding.** Check `docs/SPEC.md` for the milestone's exit criteria, and `docs/spikes.md` for what's already been measured.
+2. **Verify game facts.** API names come from `enums.lua` or IsaacDocs; game behavior from the logs (see `isaac-game-knowledge`). Write down new findings: verified API in the modding skill's references, measurements in `docs/spikes.md` and the game-knowledge skill.
+3. **Build in small, testable layers.** For the agent that meant world → physics → A* → navigation → combat → room controller → strategy → controller, each with unit tests built on `tests/fixtures.py` (`raw_obs`, `npc`, `projectile`, `grid_1x1`, `tile_center`; G0 = (60, 140), 15×9 room).
+4. **Make tests discriminate.** For a bug fix, check that the new test **fails on the old code**: `git show HEAD:path > path`, run the test, restore. Several tests written in this project passed on both old and new code until they were rebuilt from the real logged situation.
+5. **Test without the game first:**
+   - pytest and ruff
+   - `fake_game.py` for Lua changes
+   - replay the agent over real recorded sessions to catch field mismatches and measure ms/step: the budget is about 33 ms per decision; the current agent takes about 2 ms on average and about 11 ms at worst
+6. **Hand off for in-game testing with exact steps.** Say whether a `luamod isaac_agent` reload is needed (Lua changed) or only a Python restart, what to run, what they should see, and what to report back (the on-screen/terminal status line is most useful). The user tests in the real game and reports what they see; treat those reports as the ground truth.
+7. **Audit after real runs.** Run `audit_run.py` over the new sessions before guessing (see `isaac-agent-debugging`).
+
+## Git
+
+- Commit only when asked or when the user said "commit as you go". End messages with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- The user works on `main`. For a milestone, branch (e.g. `m2-scripted-bot`), commit, then fast-forward `main` and push when they ask. For follow-up fixes they've asked for, commit to `main` and push.
+- Never commit `data/`, `runs/`, `eval/results/` or `.claude/settings.local.json`; `.claude/skills/` is committed on purpose.
+
+## The user
+
+They direct the project at a high level and say the spec is mostly AI-written. Explain decisions plainly, with a recommendation, not a menu. They run things in the game and report back tersely ("it's saying F8 is unbound"). Investigate from the logs before asking them for more.
