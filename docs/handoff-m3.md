@@ -49,7 +49,12 @@ We're starting **M3: demos and behavior cloning** for tboi-agent, an agent that 
   - `train/`, `sim/`, `agent/policy_numpy.py`
   - the room suite (SPEC §14.1; only the floor suite exists)
   - `takeover` mode (that's M5)
-- **WSL:** an `Ubuntu` WSL2 distro exists (it was stopped). Nobody has checked yet whether it has the GPU, `uv` or a checkout of this repo. The `train` uv group in `pyproject.toml` lists jax[cuda12], flax and optax.
+- **WSL (checked 2026-12-17):** the `Ubuntu` WSL2 distro sees the GPU: `nvidia-smi` shows an RTX 3080 Laptop GPU with 16 GB and driver 596.47. What's missing:
+  - `uv` isn't installed
+  - the system Python is 3.10.12, but `pyproject.toml` needs 3.11 or newer. `uv` can provide 3.11+ itself: `uv python install`.
+  - there's no checkout in the WSL home. Clone the repo to `~` rather than working from `/mnt/c`, which is slow for training I/O. Copy or symlink the demo data across.
+
+  The `train` uv group lists jax[cuda12], flax and optax. Ask the user before installing anything.
 - **Python on Windows:** if `uv` isn't on PATH, use a plain venv with `numpy pytest ruff lupa`. Tests: 95, all pass. `ruff check .` also flags the skill scripts under `.claude/` (old, harmless); the project code is clean.
 - **Lag:** the game blocks until the agent replies. When the laptop is throttled (on battery), agent steps take about 15 ms instead of about 3 ms and the game stutters. Results are unaffected. The main cost is `distance_field` in pure Python, so a BC policy must keep its forward pass to a few ms.
 
