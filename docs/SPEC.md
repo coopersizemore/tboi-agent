@@ -150,6 +150,19 @@ Names and signatures confirmed against the game's `resources/scripts/enums.lua` 
 ### 5.3 State extraction
 Each decision step, build the raw observation (§7.1) from the vanilla API: player properties and stats, `Isaac.GetRoomEntities()` (filtering enemies with `IsActiveEnemy`/`IsVulnerableEnemy`, enemy projectiles, lasers, creep), room grid entities, room shape, clear and ambush state (`Room:IsClear`, `Room:IsAmbushActive`, `Room:GetAliveEnemiesCount`), doors, active item and charge. Fireplaces are **entities** (`EntityType.ENTITY_FIREPLACE = 33`), not grid entities (`GRID_FIREPLACE` is marked unused in `enums.lua`), so extraction must add them to the tile grid itself.
 
+**Raw fields added in mod 0.2 (2026-12-16), before collecting BC demos** (raw data can be re-encoded later; data never extracted can't):
+- NPCs: `state`/`state_frame` (`NpcState`), sprite `anim`/`anim_frame` (attack telegraphs), `off_y` (`PositionOffset.Y`: leapers, jumping bosses), `champion` (`GetChampionColorIdx`, -1 = none), `eflags` (`GetEntityFlags`: charmed, friendly, feared, frozen), `proj_cd` (`ProjectileCooldown`), `segment` (has a `Parent`: Larry Jr. and similar), `age`.
+- Projectiles: `flags` (`ProjectileFlags`, a plain 64-bit int: explode, homing, acid, ...), `homing`, `curving`, `dmg`, `spawner`.
+- `effects`: hazard/telegraph `EntityEffect`s (shockwaves, crackwaves, Mom's foot and hand, landing `TARGET`s, fire jets/waves, enemy brimstone swirls, rockets, bomb explosions); player-spawned ones are skipped except explosions.
+- `slots` (`ENTITY_SLOT`: machines, beggars): solid, and blood donation machines cost health. Seen in the bot's first floor run.
+- Player: `spectral`/`piercing`/`homing` (`TearFlags` is a `BitSet128`: tested with `&` against `TEAR_NORMAL`), `luck`, `player_type`, `n_items`, `can_shoot`, `holding`.
+- Pickups: `options` (`OptionsPickupIndex`: taking one removes the others), `wait`, `shop`.
+- Room: `variant`/`subtype` (layout id, usable with `goto`), `curses`, `bosses_alive`, `difficulty`.
+
+Why (from the 37 hits in the M1 demos plus the bot's first floor run): every projectile and contact hit had its source visible, but an exploding projectile (no flag info), a Boom Fly's death explosion (needs identity), leaping enemies (no airborne/attack state) and a blood donation machine (not extracted) were not explained by the observation. Devil-deal payments arrive as `SPIKES | NO_PENALTIES` in a devil room and are classified intentional.
+
+These are raw only: the encoded schema (v4) doesn't use them yet. Which of them enter the policy input is decided in the M3 schema review.
+
 **Keep the Lua side thin:** extract raw values, put them in a table and JSON-encode them. All normalization, slot assignment and windowing happens in Python (`bridge/encode.py`) so that one encoder is shared with the sim and the logs.
 
 ### 5.4 Lockstep and timing

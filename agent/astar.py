@@ -11,7 +11,7 @@ import math
 
 import numpy as np
 
-from agent.world import Grid
+from agent.world import Grid, World
 from bridge.encode import CH
 
 INF = math.inf
@@ -33,6 +33,21 @@ def cost_map(grid: Grid, can_fly: bool = False, through_shootable: bool = True) 
     shoot = c[..., CH["shootable"]] > 0
     cost[shoot] = COST_SHOOTABLE if through_shootable else INF
     cost[blocked] = INF
+    return cost
+
+
+def room_cost(world: World) -> np.ndarray:
+    """cost_map plus entity obstacles: fireplaces (shootable) and machines/beggars (solid)."""
+    grid = world.grid
+    cost = cost_map(grid, can_fly=bool(world.stats.get("can_fly")))
+    for f in world.fires:
+        c, r = grid.tile_of(f.x, f.y)
+        if grid.inside(c, r) and cost[r, c] < INF:
+            cost[r, c] = COST_SHOOTABLE
+    for sl in world.slots:
+        c, r = grid.tile_of(sl.x, sl.y)
+        if grid.inside(c, r):
+            cost[r, c] = INF
     return cost
 
 

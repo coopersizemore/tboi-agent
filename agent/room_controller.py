@@ -25,7 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
-from agent.astar import COST_SHOOTABLE, INF, cost_map
+from agent.astar import room_cost
 from agent.baseline_combat import BaselineCombat
 from agent.navigation import Navigator, direction_to_move, direction_to_shoot
 from agent.world import (
@@ -301,9 +301,4 @@ class RoomController:
 
     @staticmethod
     def _cost(world: World) -> np.ndarray:
-        cost = cost_map(world.grid, can_fly=bool(world.stats.get("can_fly")))
-        for f in world.fires:          # fireplaces are entities, not grid tiles
-            c, r = world.grid.tile_of(f.x, f.y)
-            if world.grid.inside(c, r) and cost[r, c] < INF:
-                cost[r, c] = COST_SHOOTABLE
-        return cost
+        return room_cost(world)

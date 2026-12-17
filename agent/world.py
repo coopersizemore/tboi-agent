@@ -273,6 +273,12 @@ class World:
                 if n.get("type") == ENTITY_FIREPLACE and n.get("coll", 0) != 0]
 
     @property
+    def slots(self) -> list[Body]:
+        """Machines and beggars: solid, and some (blood donation) cost health on contact."""
+        return [Body(sl["x"], sl["y"], 0, 0, sl.get("size", 13)) for sl in self.raw.get("slots", [])
+                if sl.get("coll", 1) != 0]
+
+    @property
     def projectiles(self) -> list[Body]:
         return [Body(p["x"], p["y"], p["vx"], p["vy"], p["size"])
                 for p in self.raw.get("projectiles", [])]

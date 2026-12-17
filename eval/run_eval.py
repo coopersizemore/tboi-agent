@@ -209,6 +209,7 @@ class EvalController(Controller):
             "hits_total": a.damage.total,
             "hits_per_room": round(a.damage.total / rooms, 3),
             "intentional_hits": a.damage.intentional,
+            "machine_hits": a.damage.machine,
             "half_hearts_lost": a.damage.half_hearts,
             "counts": {k: v for k, v in a.room.counts.items() if v},
         }

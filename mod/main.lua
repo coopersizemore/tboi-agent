@@ -26,7 +26,7 @@ local bridge = load_module("bridge_client")
 local extract = load_module("extract")
 local input = load_module("input")
 
-local MOD_VERSION = "0.1.0"
+local MOD_VERSION = "0.2.0"   -- 0.2: enemy state/animation, projectile flags, hazard effects, slots
 local SCHEMA_VERSION = 4       -- must match bridge/schema.py
 local DECISION_INTERVAL = 2    -- game updates per decision step
 local ACT_TIMEOUT = 1.0        -- seconds to wait for an action in control mode

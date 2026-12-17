@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from agent.astar import cost_map, distance_field
+from agent.astar import distance_field, room_cost
 from agent.navigation import direction_to_shoot
 from agent.physics import predict, step_disp
 from agent.world import Body, Enemy, World
@@ -51,7 +51,7 @@ class BaselineCombat:
     def act(self, world: World) -> tuple[int, int]:
         p, grid = world.player, world.grid
         can_fly = bool(world.stats.get("can_fly"))
-        cost = cost_map(grid, can_fly=can_fly)
+        cost = room_cost(world)
         from_player = distance_field(cost, grid.tile_of(p.x, p.y))
 
         # Shoot the nearest target with a clear line of fire; walk toward the one
@@ -180,7 +180,8 @@ class _Threats:
         self.grid = world.grid
         self.can_fly = can_fly
         self.projectiles = world.projectiles
-        self.enemies = [e for e in world.enemies if e.active and e.tangible] + world.fires
+        self.enemies = ([e for e in world.enemies if e.active and e.tangible] + world.fires
+                        + world.slots)
         raw = world.raw
         self.creep = [] if can_fly else [(c["x"], c["y"], c["size"]) for c in raw.get("creep", [])]
         self.bombs = [(b["x"], b["y"], BOMB_BLAST * (b.get("radius_mult") or 1.0),

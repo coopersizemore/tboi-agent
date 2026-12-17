@@ -137,3 +137,11 @@ Several commands return an empty string even when they work, so success has to b
 - The game's `json.lua` (JSON4Lua) writes numbers with `tostring`, so NaN or inf produce invalid JSON. The bridge reports such lines as `bad_json`. The extractor should guard against NaN. The encoder is also slow (recursive `table.insert`); profile it once full observations exist.
 - LuaSocket's `receive("*l", prefix)` keeps partial lines across timeouts. The mod relies on this.
 - `Isaac.RenderText` draws the status line in `MC_POST_RENDER`; console commands also run there, outside `MC_POST_UPDATE`.
+
+## M3 prep: raw-data audit (2026-12-16)
+
+Damage sources in the recordings so far (2 human sessions + the bot's first floor run, 37 hits): projectiles 17, enemy contact 14, grid spikes and curse doors (self-inflicted, `NO_PENALTIES`) 9, creep 1, spiked chest 1, blood donation machine 1 (the bot walked into it).
+
+- **Spike states [VERIFY].** `GRID_SPIKES_ONOFF` (9) showed `State` 0 and 1 while the room was uncleared, and only 1 once cleared. So 1 is probably "retracted" (timed spikes go down when the room is cleared). Regular spikes (8) also show 0 and 1, but grid snapshots are only sent on change, so the counts aren't time-weighted. Check in game: stand next to on/off spikes and watch `State` against the sprite.
+- **Devil-deal payments** arrive as `DAMAGE_SPIKES | DAMAGE_NO_PENALTIES` with source grid variant 28, in room type 14. They are classified intentional.
+- Grid type 28 appeared in a devil room. It isn't in `GridEntityType` in enums.lua [VERIFY what it is].

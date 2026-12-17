@@ -6,7 +6,8 @@ local M = {}
 
 -- Caps on list lengths, so one crowded room can't make a huge message.
 -- Python logs when a cap is hit (`truncated`).
-local MAX = { npcs = 64, projectiles = 96, tears = 32, lasers = 16, creep = 96, pickups = 32, bombs = 16 }
+local MAX = { npcs = 64, projectiles = 96, tears = 32, lasers = 16, creep = 96, pickups = 32, bombs = 16,
+              effects = 24, slots = 16 }
 
 local T_PLAYER = EntityType.ENTITY_PLAYER
 local T_TEAR = EntityType.ENTITY_TEAR
@@ -16,6 +17,7 @@ local T_PICKUP = EntityType.ENTITY_PICKUP
 local T_LASER = EntityType.ENTITY_LASER
 local T_PROJECTILE = EntityType.ENTITY_PROJECTILE
 local T_EFFECT = EntityType.ENTITY_EFFECT
+local T_SLOT = EntityType.ENTITY_SLOT   -- machines and beggars: solid, some cost health
 
 -- Enemy creep variants (the PLAYER_CREEP_* ones are left out on purpose).
 local CREEP = {}
@@ -28,6 +30,28 @@ end
 
 -- Round to 2 decimals and turn NaN/inf into 0: the game's json.lua writes
 -- numbers with tostring(), which would produce invalid JSON for those.
+-- Non-creep effects that hurt or telegraph something that will (shockwaves,
+-- stomp shadows, landing targets, fire jets, ...). Explosions hurt the player
+-- whoever made them; the rest are skipped when the player spawned them.
+local HAZARD_FX = {}
+for _, name in ipairs({ "BOMB_EXPLOSION", "CRACK_THE_SKY", "MOM_FOOT_STOMP", "TARGET", "SPIKE",
+                        "SHOCKWAVE", "SHOCKWAVE_DIRECTIONAL", "SHOCKWAVE_RANDOM", "CRACKWAVE",
+                        "BIG_CRACKWAVE", "BRIMSTONE_SWIRL", "ENEMY_BRIMSTONE_SWIRL", "MOMS_HAND",
+                        "BIG_HORN_HAND", "HUSH_LASER", "HUSH_LASER_UP", "FIRE_JET", "FIRE_WAVE",
+                        "MOTHER_SHOCKWAVE", "ROCKET", "SMALL_ROCKET" }) do
+  local v = EffectVariant[name]
+  if v then HAZARD_FX[v] = true end
+end
+local FX_BOMB_EXPLOSION = EffectVariant.BOMB_EXPLOSION
+
+-- TearFlags are BitSet128 objects in Repentance, not numbers: test with & and
+-- compare against TEAR_NORMAL. pcall in case a build differs.
+local function has_tear_flag(p, flag)
+  if not flag then return false end
+  local ok, v = pcall(function() return (p.TearFlags & flag) ~= TearFlags.TEAR_NORMAL end)
+  return ok and v or false
+end
+
 local function r2(x)
   if x ~= x or x == math.huge or x == -math.huge then return 0 end
   return math.floor(x * 100 + 0.5) / 100
@@ -65,6 +89,11 @@ local function player_obs(p)
     can_fly = p.CanFly, weapons = weapons,
     active = active, active_charge = p:GetActiveCharge(), active_max = active_max,
     keys = p:GetNumKeys(), bombs = p:GetNumBombs(), coins = p:GetNumCoins(),
+    luck = r2(p.Luck), player_type = p:GetPlayerType(), n_items = p:GetCollectibleCount(),
+    can_shoot = p:CanShoot(), holding = p:IsHoldingItem(),
+    spectral = has_tear_flag(p, TearFlags.TEAR_SPECTRAL),
+    piercing = has_tear_flag(p, TearFlags.TEAR_PIERCING),
+    homing = has_tear_flag(p, TearFlags.TEAR_HOMING),
   }
 end
 
@@ -83,7 +112,8 @@ local function laser_end(l)
 end
 
 local function entities_obs()
-  local out = { npcs = {}, projectiles = {}, tears = {}, lasers = {}, creep = {}, pickups = {}, bombs = {} }
+  local out = { npcs = {}, projectiles = {}, tears = {}, lasers = {}, creep = {}, pickups = {}, bombs = {},
+                effects = {}, slots = {} }
   local truncated = {}
   local list = Isaac.GetRoomEntities()
   for i = 1, #list do
@@ -94,6 +124,10 @@ local function entities_obs()
       local o = base(e)
       o.height, o.fall_speed, o.fall_accel = r2(p.Height), r2(p.FallingSpeed), r2(p.FallingAccel)
       o.var = e.Variant
+      o.flags = p.ProjectileFlags                 -- plain int (ProjectileFlags enum, up to 1<<57)
+      o.homing, o.curving = r2(p.HomingStrength), r2(p.CurvingStrength)
+      o.dmg = r2(p.Damage)
+      o.spawner = e.SpawnerType
       push(out.projectiles, MAX.projectiles, o, truncated, "projectiles")
     elseif t == T_TEAR then
       if e.SpawnerType == T_PLAYER then   -- for tear-physics calibration (SPEC §11.7)
@@ -118,11 +152,20 @@ local function entities_obs()
         local o = { x = r2(e.Position.X), y = r2(e.Position.Y), size = r2(e.Size),
                     scale = r2(fx.Scale), timeout = fx.Timeout, var = e.Variant }
         push(out.creep, MAX.creep, o, truncated, "creep")
+      elseif HAZARD_FX[e.Variant] and (e.Variant == FX_BOMB_EXPLOSION
+          or (e.SpawnerType ~= T_PLAYER and e.SpawnerType ~= T_FAMILIAR)) then
+        local fx = e:ToEffect()
+        local o = { x = r2(e.Position.X), y = r2(e.Position.Y), vx = r2(e.Velocity.X),
+                    vy = r2(e.Velocity.Y), size = r2(e.Size), var = e.Variant,
+                    scale = r2(fx.Scale), timeout = fx.Timeout, state = fx.State,
+                    age = e.FrameCount, rot = r2(fx.Rotation), spawner = e.SpawnerType }
+        push(out.effects, MAX.effects, o, truncated, "effects")
       end
     elseif t == T_PICKUP then
       local pk = e:ToPickup()
       local o = { x = r2(e.Position.X), y = r2(e.Position.Y), var = e.Variant, sub = e.SubType,
-                  price = pk.Price }
+                  price = pk.Price, options = pk.OptionsPickupIndex, wait = pk.Wait,
+                  shop = pk:IsShopItem() }
       push(out.pickups, MAX.pickups, o, truncated, "pickups")
     elseif t == T_BOMB then
       -- All bombs: troll bombs and the player's own both hurt the player.
@@ -132,6 +175,11 @@ local function entities_obs()
       o.age = e.FrameCount
       o.radius_mult = r2(e:ToBomb().RadiusMultiplier)
       push(out.bombs, MAX.bombs, o, truncated, "bombs")
+    elseif t == T_SLOT then
+      local o = base(e)
+      o.var, o.sub = e.Variant, e.SubType
+      o.coll = e.EntityCollisionClass
+      push(out.slots, MAX.slots, o, truncated, "slots")
     elseif t ~= T_PLAYER and t ~= T_FAMILIAR then
       local npc = e:ToNPC()
       if npc then
@@ -145,6 +193,18 @@ local function entities_obs()
         o.invinc = e:IsInvincible()
         o.coll = e.EntityCollisionClass   -- 0 = intangible (burrowed, submerged, ...)
         o.visible = e.Visible
+        -- Attack telegraphs and enemy-specific behavior (SPEC §5.3): the
+        -- generic AI state, the animation the sprite is playing, and height
+        -- above the floor (leapers, jumping bosses).
+        o.state, o.state_frame = npc.State, npc.StateFrame
+        local spr = e:GetSprite()
+        o.anim, o.anim_frame = spr:GetAnimation(), spr:GetFrame()
+        o.off_y = r2(e.PositionOffset.Y)
+        o.champion = npc:GetChampionColorIdx()   -- -1 if not a champion
+        o.eflags = e:GetEntityFlags()            -- charm/friendly/fear/freeze/...
+        o.proj_cd = npc.ProjectileCooldown
+        o.segment = e.Parent ~= nil              -- part of a multi-entity NPC (Larry Jr.)
+        o.age = e.FrameCount
         push(out.npcs, MAX.npcs, o, truncated, "npcs")
       end
     end
@@ -219,8 +279,14 @@ function M.room_obs()
     stage = level:GetStage(), stage_type = level:GetStageType(),
     idx = level:GetCurrentRoomIndex(),
     list_idx = level:GetCurrentRoomDesc().ListIndex,
+    curses = level:GetCurses(), bosses_alive = room:GetAliveBossesCount(),
+    difficulty = game.Difficulty,
     doors = doors_obs(room, level),
   }
+  local desc = level:GetCurrentRoomDesc()
+  if desc and desc.Data then
+    o.variant, o.subtype = desc.Data.Variant, desc.Data.Subtype   -- layout id, for `goto`
+  end
   local types, states, colls = grid_strings(room)
   local key = o.idx .. "|" .. types .. "|" .. states .. "|" .. colls
   if key ~= last_grid_key then

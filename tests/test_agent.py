@@ -310,3 +310,20 @@ def test_agent_waits_for_grid():
     del obs["room"]["grid"]
     assert agent.act(obs, 1) == (0, 0)
     assert math.isfinite(agent.world.room_id)
+
+
+def test_damage_devil_payment_and_machines():
+    from agent.damage import DAMAGE_RED_HEARTS
+    assert classify(DAMAGE_SPIKES | DAMAGE_NO_PENALTIES, 14) == "intentional"   # devil deal
+    assert classify(DAMAGE_RED_HEARTS, 1, source_type=6) == "machine"          # blood donation
+    log = DamageLog()
+    log.record({"flags": DAMAGE_RED_HEARTS, "amount": 1, "source_type": 6}, "mid", 1)
+    assert log.machine == 1 and log.total == 0
+
+
+def test_machines_are_solid_for_pathing():
+    from agent.astar import room_cost
+    x, y = tile_center(7, 2)
+    w = world_of(**clear_room(slots=[{"x": x, "y": y, "vx": 0, "vy": 0, "size": 13,
+                                      "var": 2, "sub": 0, "coll": 4}]))
+    assert room_cost(w)[2, 7] == INF
