@@ -37,7 +37,7 @@ def test_output_matches_obs_spec():
 def test_player_features():
     obs, _ = enc(raw_obs(), prev=(S.MOVE.index("E"), S.SHOOT.index("N")))
     p = obs["player"]
-    assert p[PF["vx"]] == pytest.approx(2.0 / 40)
+    assert p[PF["vx"]] == pytest.approx(2.0 * 2 / 40)
     assert p[PF["red"]] == pytest.approx(6 / 24)
     assert p[PF["soul"]] == pytest.approx(2 / 24)
     assert p[PF["range"]] == pytest.approx(260 / 40 / 10)
@@ -64,7 +64,7 @@ def test_enemies_relative_sorted_masked_and_flags():
     assert (first[EF["dx"]], first[EF["dy"]]) == pytest.approx((0, -2))
     assert first[EF["is_boss"]] == 1 and first[EF["is_intangible"]] == 1
     assert (second[EF["dx"]], second[EF["dy"]]) == pytest.approx((3, 0))
-    assert second[EF["vx"]] == pytest.approx((4.0 - 2.0) / 40)   # relative to player velocity
+    assert second[EF["vx"]] == pytest.approx((4.0 - 2.0) * 2 / 40)   # relative, per update
     assert second[EF["hp_frac"]] == 1
 
 
@@ -89,7 +89,7 @@ def test_projectiles_threats_first():
     assert pr[1][PRF["dx"]] == pytest.approx(2)          # then the rest by distance
     assert pr[2][PRF["dy"]] == pytest.approx(-3)
     assert pr[0][PRF["dca"]] == pytest.approx(0, abs=1e-6)
-    assert pr[0][PRF["tca"]] == pytest.approx((5 / (10 / 40)) / S.TCA_HORIZON)
+    assert pr[0][PRF["tca"]] == pytest.approx((5 / (10 * 2 / 40)) / S.TCA_HORIZON)
     assert pr[0][PRF["height"]] == pytest.approx(-23 / 40)
     assert obs["projectiles_mask"].sum() == 3
 

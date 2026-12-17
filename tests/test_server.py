@@ -71,7 +71,7 @@ def test_typos_are_not_sent_to_the_game():
 def test_patterns_stay_in_range(pattern):
     c = PatternController(pattern)
     for step in range(200):
-        m, s = c.act(step)
+        m, s = c.act({}, step)
         assert 0 <= m < S.N_MOVE and 0 <= s < S.N_SHOOT
 
 
@@ -141,3 +141,17 @@ def test_lockstep_round_trip_over_tcp(tmp_path):
     data = load_session(tmp_path / "tcp")
     assert len(data["meta/frame"]) == 30 and data["meta/control"].all()
     assert np.all(data["obs/tiles"][:, 0, 0, 0] == 1)   # grid carried across steps
+
+
+def test_hotkeys_toggle_mode_and_run_controller_commands():
+    b = Bridge(mode="control", controller=PatternController("square"))
+    b.handle({"v": S.SCHEMA_VERSION, "t": "hello"})
+    replies, notes = b.handle({"v": S.SCHEMA_VERSION, "t": "event", "name": "hotkey", "key": "F5"})
+    assert b.mode == "record"
+    assert {"name": "mode", "args": {"mode": "record"}}.items() <= replies[0].items()
+    shows = [r for r in replies if r.get("name") == "show"]
+    assert shows and shows[0]["args"]["text"].startswith("[record]")
+    b.handle({"v": S.SCHEMA_VERSION, "t": "event", "name": "hotkey", "key": "F7"})
+    assert b.controller.pattern == "random"
+    _, notes = b.handle({"v": S.SCHEMA_VERSION, "t": "event", "name": "hotkey", "key": "F9"})
+    assert "unbound" in notes[0]

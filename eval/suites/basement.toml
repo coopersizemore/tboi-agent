@@ -1,0 +1,10 @@
+# Floor suite for M2: start a fresh Isaac run on each seed and play until the
+# bot leaves Basement 2 (reaches stage 3, Caves/Catacombs/Downpour/...).
+name = "basement"
+character = 0          # `restart 0` = Isaac
+stop_stage = 3         # success: a new_level event with stage >= this
+max_steps = 27000      # decision steps per seed (30 min of game time)
+room_steps = 3600      # steps in one room before the seed counts as stuck (4 min)
+
+# Fill with: python -m eval.run_eval --harvest 10
+seeds = []

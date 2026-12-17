@@ -1,0 +1,111 @@
+"""The scripted agent: world model + strategy + room controller + combat (SPEC §2).
+
+Tasks, for testing one layer at a time in the real game:
+    walk   wander between random floor tiles of the current room (navigation only)
+    fight  stay in the room and fight whatever is there (combat only)
+    play   the full stack: explore the floor, fight, collect, take the trapdoor
+"""
+
+from __future__ import annotations
+
+import random
+from collections import Counter
+
+from agent.damage import DamageLog
+from agent.room_controller import Goal, ItemPolicy, RoomController
+from agent.strategy.scripted import ScriptedStrategy
+from agent.world import World
+from bridge.server import Controller
+
+TASKS = ("walk", "fight", "play")
+
+
+class AgentController(Controller):
+    HOTKEYS = {"F6": "task walk", "F7": "task fight", "F8": "task play"}
+
+    def __init__(self, task: str = "play", policy: ItemPolicy | None = None, seed: int = 0):
+        if task not in TASKS:
+            raise ValueError(task)
+        self.task = task
+        self.policy = policy or ItemPolicy.load()
+        self.rng = random.Random(seed)
+        self.world = World()
+        self.room = RoomController(self.policy, seed)
+        self.strategy = ScriptedStrategy(self.policy.allowed_rooms)
+        self.reset()
+
+    def reset(self) -> None:
+        self.world.reset()
+        self.room.reset_run()
+        self.strategy.reset()
+        self.damage = DamageLog()
+        self.events: Counter = Counter()
+        self.rooms_entered = 0
+        self.mode = "idle"
+        self.tier = "mid"
+        self.goal = Goal()
+        self._walk_tile: tuple[int, int] | None = None
+
+    # ------------------------------------------------------------------ Controller
+
+    def act(self, msg: dict, step: int) -> tuple[int, int]:
+        w = self.world
+        w.update(msg)
+        if not w.grid_ok:
+            return 0, 0
+        self.goal = self._goal(step)
+        out = self.room.act(w, self.goal, step)
+        if out.event:
+            self.events[out.event] += 1
+            self.strategy.report(out.event, w, self.goal)
+            if out.event in ("arrived", "no_path") and self.task == "walk":
+                self._walk_tile = None
+        self.mode, self.tier = out.mode, out.tier
+        return out.move, out.shoot
+
+    def on_event(self, msg: dict) -> None:
+        name = msg.get("name")
+        if name == "damage":
+            self.damage.record(msg, self.tier, self.world.room_type)
+        elif name == "game_started" and not msg.get("continued"):
+            self.reset()
+        elif name == "new_room":
+            self.rooms_entered += 1
+
+    def user_command(self, line: str) -> bool:
+        head, _, rest = line.partition(" ")
+        if head != "task":
+            return False
+        if rest in TASKS:
+            self.task = rest
+            self._walk_tile = None
+            print(f"task -> {rest}")
+        else:
+            print(f"usage: task {'|'.join(TASKS)}")
+        return True
+
+    def status(self) -> str:
+        hits = ",".join(f"{k}:{v}" for k, v in sorted(self.damage.hits.items())) or "0"
+        s = f"{self.task}/{self.mode} room {self.world.room_id} hits {hits}"
+        if self.goal.kind == "door":
+            s += f" -> door {self.goal.slot} (room {self.goal.target_room})"
+        elif self.goal.kind != "idle":
+            s += f" -> {self.goal.kind}"
+        notable = {k: v for k, v in self.room.counts.items() if v}
+        if notable:
+            s += " | " + ",".join(f"{k}:{v}" for k, v in sorted(notable.items()))
+        return s
+
+    # ------------------------------------------------------------------ goals
+
+    def _goal(self, step: int) -> Goal:
+        if self.task == "play":
+            return self.strategy.goal(self.world, step)
+        if self.task == "fight":
+            return Goal()
+        g = self.world.grid
+        if self._walk_tile is None or not g.walkable(*self._walk_tile):
+            tiles = [(c, r) for r in range(g.h) for c in range(g.w) if g.walkable(c, r)
+                     and not g.has(c, r, "door_open")]
+            self._walk_tile = self.rng.choice(tiles) if tiles else None
+        return Goal("tile", tile=self._walk_tile) if self._walk_tile else Goal()

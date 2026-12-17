@@ -25,8 +25,10 @@ An AI agent that plays The Binding of Isaac: Repentance+ through a Lua mod. **Re
 - Replay a session: `python -m tools.replay data/demos/<timestamp>` → open `replay.html`
 - Regenerate golden files after an intended encoder change: `python -m tests.golden.regen`
 - Convert an old session to the current schema: `python -m tools.reencode data/demos/<timestamp>` (writes `<timestamp>-v<N>`; the original is untouched)
+- Scripted agent in the game: `python -m agent.run --task walk|fight|play` (type `task <name>` to switch, `mode record` to take over)
+- Floor eval: `python -m eval.run_eval --harvest 10` once to fill `eval/suites/basement.toml`, then `python -m eval.run_eval` → `eval/results/<ts>/summary.md`
 - Tests: `uv run pytest` · Lint: `uv run ruff check .`
-- (Still to come: run eval, train BC, train PPO, export policy.)
+- (Still to come: train BC, train PPO, export policy.)
 
 ## Reference
 - The installed game's `resources/scripts/enums.lua` is the most authoritative source for callback, enum and flag names and values. `tools/LuaDocs/` lists class members offline. Game dir: `C:\Program Files (x86)\Steam\steamapps\common\The Binding of Isaac Rebirth`.

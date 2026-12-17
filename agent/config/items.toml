@@ -1,0 +1,43 @@
+# Pickup and item policy for the scripted agent (M2). Values are enum numbers
+# from the game's resources/scripts/enums.lua; names are in the comments.
+
+[rooms]
+# Room types the bot enters (RoomType): DEFAULT 1, TREASURE 4, BOSS 5.
+# M2 skips shops, secret, curse, sacrifice, devil/angel and challenge rooms.
+allowed = [1, 4, 5]
+
+[pickups]
+# PickupVariant values worth walking over once the room is clear.
+# COIN 20, KEY 30, BOMB 40, CHEST 50 (plain, opens on touch), PILL 70,
+# GRAB_BAG 69, LIL_BATTERY 90, TAROTCARD 300, TRINKET 350.
+# Hearts (10) are handled separately: red ones only when missing health.
+take = [20, 30, 40, 50, 69, 70, 90, 300, 350]
+# HeartSubType values that heal red health: FULL 1, HALF 2, DOUBLEPACK 5, SCARED 9.
+red_hearts = [1, 2, 5, 9]
+# Other hearts (soul, black, eternal, golden, bone, ...) are always taken,
+# except these: ROTTEN 12 (spawns flies, harmless but pointless).
+skip_hearts = [12]
+
+[collectibles]
+# Pedestal items (PickupVariant 100) are taken unless listed here. These change
+# how firing works in ways the scripted fighter can't use: it holds a direction
+# and never releases, and only aims along the four axes.
+blocklist = [
+  52,   # DR_FETUS: bombs instead of tears [VERIFY whether they hurt the player]
+  69,   # CHOCOLATE_MILK: charge shot
+  114,  # MOMS_KNIFE: charge and release
+  118,  # BRIMSTONE: charge and release
+  168,  # EPIC_FETUS: target reticle
+  222,  # ANTI_GRAVITY: tears hang while fire is held
+  229,  # MONSTROS_LUNG: charge shot
+  233,  # TINY_PLANET: orbiting tears
+  316,  # CURSED_EYE: charge shot, teleports when hit mid-charge
+  329,  # LUDOVICO_TECHNIQUE: steered tear
+  358,  # THE_WIZ: diagonal tears
+  394,  # MARKED: target reticle
+  395,  # TECH_X: charge shot
+  579,  # SPIRIT_SWORD: melee charge
+  597,  # NEPTUNUS: charge shot
+  643,  # REVELATION: charge beam
+  678,  # C_SECTION: charge shot
+]

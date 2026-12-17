@@ -27,7 +27,7 @@ local extract = load_module("extract")
 local input = load_module("input")
 
 local MOD_VERSION = "0.1.0"
-local SCHEMA_VERSION = 3       -- must match bridge/schema.py
+local SCHEMA_VERSION = 4       -- must match bridge/schema.py
 local DECISION_INTERVAL = 2    -- game updates per decision step
 local ACT_TIMEOUT = 1.0        -- seconds to wait for an action in control mode
 local RECONNECT_EVERY = 60     -- game updates between connection attempts
@@ -39,6 +39,7 @@ local timed_out = false
 local last_wait_ms = 0
 local stale_acts = 0
 local pending_cmds = {}        -- console commands to run outside MC_POST_UPDATE
+local shown_text = ""          -- one status line from the bridge (cmd "show")
 
 local function send(msg)
   return bridge.send(msg, SCHEMA_VERSION)
@@ -92,6 +93,22 @@ local function handle(msg)
     set_mode(args.mode)
   elseif msg.name == "exec" and type(args.command) == "string" then
     pending_cmds[#pending_cmds + 1] = args.command
+  elseif msg.name == "show" and type(args.text) == "string" then
+    shown_text = args.text
+  end
+end
+
+-- In-game hotkeys: F5-F8 are sent to the bridge, which decides what they do
+-- (mode toggle, task switch). Edge-detected here so a held key fires once.
+local HOTKEYS = { F5 = Keyboard.KEY_F5, F6 = Keyboard.KEY_F6, F7 = Keyboard.KEY_F7,
+                  F8 = Keyboard.KEY_F8 }
+local hotkey_down = {}
+
+local function poll_hotkeys()
+  for name, key in pairs(HOTKEYS) do
+    local down = Input.IsButtonPressed(key, 0)
+    if down and not hotkey_down[name] then event("hotkey", { key = name }) end
+    hotkey_down[name] = down
   end
 end
 
@@ -197,12 +214,14 @@ function mod:OnNewRoom()
 end
 
 function mod:OnNewLevel()
+  if extract then extract.reset() end   -- the bridge drops its grid on new_level; resend even if unchanged
   local level = Game():GetLevel()
   event("new_level", { stage = level:GetStage(), stage_type = level:GetStageType() })
 end
 
 function mod:OnGameStarted(continued)
   if not bridge or not bridge.connected() then return end
+  if extract then extract.reset() end   -- same: a restart into an identical start room must resend the grid
   send_hello()
   event("game_started", { continued = continued, seed = Game():GetSeeds():GetStartSeedString() })
 end
@@ -212,6 +231,14 @@ function mod:OnGameEnd(gameover)
 end
 
 function mod:OnRender()
+  -- Read commands here too: MC_POST_UPDATE doesn't run while the game is paused
+  -- or on the death screen, and the eval harness restarts runs from there.
+  -- Safe in control mode: acts only arrive while OnUpdate is blocked waiting.
+  if bridge and bridge.connected() then
+    drain()
+    poll_hotkeys()
+  end
+
   -- Console commands run here, outside the update callback.
   while #pending_cmds > 0 do
     local cmd = table.remove(pending_cmds, 1)
@@ -229,6 +256,9 @@ function mod:OnRender()
     if timed_out then text = text .. " | TIMEOUT" end
   end
   Isaac.RenderText(text, 40, 250, 1, 1, 1, 0.8)
+  if shown_text ~= "" and bridge.connected() then
+    Isaac.RenderText(shown_text, 40, 262, 1, 1, 0.6, 0.8)
+  end
 end
 
 function mod:OnUnload(unloaded)

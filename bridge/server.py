@@ -3,8 +3,11 @@
     python -m bridge.server --mode record                 # you play; demos are logged
     python -m bridge.server --mode control --pattern square
 
+In-game: F5 toggles record/control; F6-F8 are set by the controller
+(patterns here, tasks for the agent). The state is drawn on screen.
+
 Type into this terminal while it runs:
-    mode record | mode control
+    mode [record|control]   (no argument toggles)
     pattern still|square|spin|random
     quit
     <anything else>    run it as a game console command (e.g. `goto s.boss.1010`)
@@ -49,15 +52,58 @@ def event_effects(msg: dict) -> tuple[bool, bool]:
     return new_episode, reset_encoder
 
 
-class PatternController:
+class Controller:
+    """What the bridge asks of whatever drives the player in control mode.
+
+    The scripted agent (agent/controller.py) and the eval harness implement it;
+    PatternController is the minimal one.
+    """
+
+    # In-game hotkeys (F6-F8; F5 always toggles record/control) -> a terminal command.
+    HOTKEYS: dict[str, str] = {}
+
+    def act(self, msg: dict, step: int) -> tuple[int, int]:
+        """(move, shoot) for one raw `obs` message."""
+        return 0, 0
+
+    def on_event(self, msg: dict) -> None:
+        """Called for every `event` message (damage, new_room, game_started, ...)."""
+
+    def take_commands(self) -> list[str]:
+        """Console commands to run in the game (sent with the next reply)."""
+        return []
+
+    def user_command(self, line: str) -> bool:
+        """Handle a line typed into the terminal; False if it isn't ours."""
+        return False
+
+    def status(self) -> str | None:
+        """Short text for the once-a-second report line."""
+        return None
+
+
+class PatternController(Controller):
     """Fixed movement patterns for testing input injection (no learning)."""
+
+    HOTKEYS = {"F6": "pattern square", "F7": "pattern random", "F8": "pattern still"}
 
     def __init__(self, pattern: str = "square", seed: int = 0):
         self.pattern = pattern
         self.rng = random.Random(seed)
         self._held = (0, 0)
 
-    def act(self, step: int) -> tuple[int, int]:
+    def user_command(self, line: str) -> bool:
+        head, _, rest = line.partition(" ")
+        if head != "pattern":
+            return False
+        if rest in PATTERNS:
+            self.pattern = rest
+            print(f"pattern -> {rest}")
+        else:
+            print(f"usage: pattern {'|'.join(PATTERNS)}")
+        return True
+
+    def act(self, msg: dict, step: int) -> tuple[int, int]:
         if self.pattern == "still":
             return 0, 0
         if self.pattern == "square":
@@ -120,7 +166,7 @@ def _p95(xs: list[float]) -> float:
 class Bridge:
     """Protocol handling without sockets, so tests can drive it directly."""
 
-    def __init__(self, mode: str = "record", controller: PatternController | None = None,
+    def __init__(self, mode: str = "record", controller: Controller | None = None,
                  logger: DemoLogger | None = None, delay_ms: float = 0.0):
         self.mode = mode
         self.controller = controller or PatternController()
@@ -132,6 +178,29 @@ class Bridge:
         self.episode = 0
         self.prev_action = (0, 0)
         self.hello: dict | None = None
+        self.shown = ""
+
+    def toggle_mode(self) -> None:
+        self.mode = "record" if self.mode == "control" else "control"
+        self.queue_cmd("mode", mode=self.mode)
+
+    def hotkey(self, key: str) -> str:
+        """Run an in-game hotkey; returns what it did."""
+        if key == "F5":
+            self.toggle_mode()
+            return f"mode -> {self.mode}"
+        line = self.controller.HOTKEYS.get(key)
+        if line and self.controller.user_command(line):
+            return line
+        return "unbound"
+
+    def show_status(self) -> None:
+        """Send a one-line status for the mod to draw in-game (only when it changed)."""
+        keys = " ".join(f"{k}:{v.split()[-1]}" for k, v in self.controller.HOTKEYS.items())
+        text = f"[{self.mode}] {self.controller.status() or ''}  (F5:mode {keys})".strip()
+        if text != self.shown:
+            self.shown = text
+            self.queue_cmd("show", text=text)
 
     def queue_cmd(self, name: str, **args) -> None:
         self.pending.append({"v": S.SCHEMA_VERSION, "t": "cmd", "name": name, "args": args})
@@ -166,11 +235,17 @@ class Bridge:
                 self.prev_action = (0, 0)
             if reset_encoder:
                 self.encoder.reset()
-            if name != "mode":
+            self.controller.on_event(msg)
+            if name == "hotkey":
+                notes.append(f"hotkey {msg.get('key')}: {self.hotkey(str(msg.get('key')))}")
+                self.show_status()
+            elif name != "mode":
                 notes.append(f"event {name}: " + ", ".join(
                     f"{k}={v}" for k, v in msg.items() if k not in ("t", "v", "name")))
         elif t == "obs":
             act = self._on_obs(msg)
+            for command in self.controller.take_commands():
+                self.queue_cmd("exec", command=command)
             if act is not None:
                 out.extend(self.take_pending())
                 out.append(act)
@@ -178,6 +253,8 @@ class Bridge:
             notes.append(f"unexpected message: {msg}")
 
         if t != "obs":
+            for command in self.controller.take_commands():
+                self.queue_cmd("exec", command=command)
             out.extend(self.take_pending())
         if self.logger:
             for r in out:
@@ -208,7 +285,7 @@ class Bridge:
         control = msg.get("mode") == "control"
         if control:
             st.wait_ms.append(float(msg.get("wait_ms", 0)))
-            move, shoot = self.controller.act(int(msg.get("step", st.steps)))
+            move, shoot = self.controller.act(msg, int(msg.get("step", st.steps)))
         else:
             move, shoot = S.input_bits_to_action(int(msg.get("human", 0)))
 
@@ -242,14 +319,13 @@ def parse_user_line(bridge: Bridge, line: str) -> bool:
         if rest in ("record", "control"):
             bridge.mode = rest
             bridge.queue_cmd("mode", mode=rest)
+        elif not rest:
+            bridge.toggle_mode()
+            print(f"mode -> {bridge.mode}")
         else:
-            print("usage: mode record|control")
-    elif head == "pattern":
-        if rest in PATTERNS:
-            bridge.controller.pattern = rest
-            print(f"pattern -> {rest}")
-        else:
-            print(f"usage: pattern {'|'.join(PATTERNS)}")
+            print("usage: mode [record|control]")
+    elif bridge.controller.user_command(line):
+        pass
     else:
         bridge.queue_cmd("exec", command=line)
     return True
@@ -287,6 +363,10 @@ def run_session(conn: LineConn, bridge: Bridge, user_lines: queue.Queue) -> bool
             conn.send(reply)
         if now - last_report >= 1.0:
             line = bridge.stats.report(now)
+            status = bridge.controller.status()
+            if status:
+                line += " | " + status
+            bridge.show_status()
             if bridge.logger:
                 line += f" | logged {bridge.logger.steps}"
             print(line)
@@ -311,11 +391,15 @@ def _read_stdin(q: queue.Queue) -> None:
     q.put("quit")
 
 
-def serve(args: argparse.Namespace) -> None:
+def serve(args: argparse.Namespace, controller: Controller | None = None) -> None:
+    """Listen for the mod and serve sessions until the user quits.
+
+    `args` needs: port, mode, out, no_log, delay_ms (and pattern if no controller).
+    """
     logger = None if args.no_log else DemoLogger(args.out)
     if logger:
         print(f"logging to {logger.dir}")
-    bridge = Bridge(mode=args.mode, controller=PatternController(args.pattern),
+    bridge = Bridge(mode=args.mode, controller=controller or PatternController(args.pattern),
                     logger=logger, delay_ms=args.delay_ms)
 
     user_lines: queue.Queue[str] = queue.Queue()

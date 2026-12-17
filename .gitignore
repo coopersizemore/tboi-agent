@@ -17,3 +17,6 @@ Thumbs.db
 
 # Local Claude Code settings
 .claude/settings.local.json
+
+# Eval reports
+eval/results/

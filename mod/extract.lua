@@ -64,6 +64,7 @@ local function player_obs(p)
     shot_speed = r2(p.ShotSpeed), range = r2(p.TearRange), damage = r2(p.Damage),
     can_fly = p.CanFly, weapons = weapons,
     active = active, active_charge = p:GetActiveCharge(), active_max = active_max,
+    keys = p:GetNumKeys(), bombs = p:GetNumBombs(), coins = p:GetNumCoins(),
   }
 end
 
@@ -170,14 +171,26 @@ local function grid_strings(room)
   return table.concat(types, ","), table.concat(states, ","), table.concat(colls, ",")
 end
 
-local function doors_obs(room)
+-- Floor-map info for a door's target room. ListIndex is a stable room id
+-- (a large room covers several grid indices but has one ListIndex).
+local function target_info(level, idx)
+  local ok, desc = pcall(function() return level:GetRoomByIdx(idx) end)
+  if ok and desc and desc.Data then
+    return desc.ListIndex, desc.Clear, desc.VisitedCount
+  end
+  return -1, false, 0
+end
+
+local function doors_obs(room, level)
   local doors = {}
   for slot = 0, 7 do
     local d = room:GetDoor(slot)
     if d then
+      local list_idx, clear, visited = target_info(level, d.TargetRoomIndex)
       doors[#doors + 1] = {
         slot = slot, idx = d:GetGridIndex(), open = d:IsOpen(), locked = d:IsLocked(),
         target_type = d.TargetRoomType, target_idx = d.TargetRoomIndex,
+        target_list = list_idx, target_clear = clear, target_visited = visited,
       }
     end
   end
@@ -205,7 +218,8 @@ function M.room_obs()
     alive = room:GetAliveEnemiesCount(),
     stage = level:GetStage(), stage_type = level:GetStageType(),
     idx = level:GetCurrentRoomIndex(),
-    doors = doors_obs(room),
+    list_idx = level:GetCurrentRoomDesc().ListIndex,
+    doors = doors_obs(room, level),
   }
   local types, states, colls = grid_strings(room)
   local key = o.idx .. "|" .. types .. "|" .. states .. "|" .. colls

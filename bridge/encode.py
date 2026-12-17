@@ -28,6 +28,7 @@ COLL_NONE, COLL_PIT, COLL_OBJECT, COLL_SOLID, COLL_WALL, COLL_WALL_EXCEPT_PLAYER
 ENTITY_FIREPLACE = 33
 
 CH = {name: i for i, name in enumerate(S.TILE_CHANNELS)}
+V = S.VELOCITY_PER_UPDATE / S.TILE   # raw Velocity -> tiles per game update
 PLAYER_TILE_DX = S.PLAYER_FEATURES.index("tile_dx")
 PLAYER_TILE_DY = S.PLAYER_FEATURES.index("tile_dy")
 
@@ -156,7 +157,7 @@ class Encoder:
 
 def _player(p: dict, prev_action: tuple[int, int]) -> np.ndarray:
     f = dict.fromkeys(S.PLAYER_FEATURES, 0.0)
-    f["vx"], f["vy"] = p["vx"] / S.TILE, p["vy"] / S.TILE
+    f["vx"], f["vy"] = p["vx"] * V, p["vy"] * V
     f["red"] = p.get("hearts", 0) / S.HEART_SCALE
     f["max_red"] = p.get("max_hearts", 0) / S.HEART_SCALE
     f["soul"] = p.get("soul", 0) / S.HEART_SCALE
@@ -203,7 +204,7 @@ def _enemies(npcs, px, py, pvx, pvy, obs, info):
         dx, dy = (n["x"] - px) / S.TILE, (n["y"] - py) / S.TILE
         max_hp = n.get("max_hp") or 0
         rows.append((dx * dx + dy * dy, (
-            dx, dy, (n["vx"] - pvx) / S.TILE, (n["vy"] - pvy) / S.TILE, n["size"] / S.TILE,
+            dx, dy, (n["vx"] - pvx) * V, (n["vy"] - pvy) * V, n["size"] / S.TILE,
             (n.get("hp", 0) / max_hp) if max_hp > 0 else 0.0,
             float(bool(n.get("boss"))), float(bool(n.get("flying"))),
             float(bool(n.get("invinc")) or not n.get("vuln", True)),
@@ -216,7 +217,7 @@ def _projectiles(projs, px, py, pvx, pvy, obs, info):
     rows = []
     for pr in projs:
         dx, dy = (pr["x"] - px) / S.TILE, (pr["y"] - py) / S.TILE
-        vx, vy = (pr["vx"] - pvx) / S.TILE, (pr["vy"] - pvy) / S.TILE
+        vx, vy = (pr["vx"] - pvx) * V, (pr["vy"] - pvy) * V
         vv = vx * vx + vy * vy
         t = 0.0 if vv < 1e-9 else min(max(-(dx * vx + dy * vy) / vv, 0.0), S.TCA_HORIZON)
         cx, cy = dx + vx * t, dy + vy * t

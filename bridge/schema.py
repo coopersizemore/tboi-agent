@@ -9,13 +9,16 @@ Pure Python on purpose: no NumPy or JAX import, so both the `windows` and the
 
 Units: positions are in tiles (1 tile = 40 world units) relative to the player,
 x to the right and y down (screen axes). Velocities are tiles per game update.
+The game's `Velocity` is per half-update (a game update moves an entity by
+2 x Velocity, measured in M2), so the encoder scales it by VELOCITY_PER_UPDATE.
 """
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 DEFAULT_PORT = 8123
 DECISION_INTERVAL = 2  # game updates per decision step [DEFAULT]
 TILE = 40.0            # world units per tile (spike 6)
+VELOCITY_PER_UPDATE = 2.0  # world units moved per game update per unit of Velocity
 
 # --------------------------------------------------------------------------- actions (§7.2)
 

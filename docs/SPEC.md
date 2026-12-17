@@ -194,7 +194,7 @@ In `MC_ENTITY_TAKE_DMG`, emit an event with the frame, amount, flags, source typ
 **Single source of truth:** `bridge/schema.py` defines constants, field layout and `SCHEMA_VERSION`. The sim (`sim/`) imports the same constants and produces arrays in exactly the same layout. Golden-file tests (§15) enforce parity.
 
 ### 7.1 Observation
-Coordinates are in **tile units** (1 tile = 40 world units, measured in spike 6; a 1×1 room's grid is 15×9 including walls), **relative to the player**, with velocities in tiles per update.
+Coordinates are in **tile units** (1 tile = 40 world units, measured in spike 6; a 1×1 room's grid is 15×9 including walls), **relative to the player**, with velocities in tiles per update. The game's `Velocity` is per **half** update: an entity moves 2 × `Velocity` world units per game update (M2 measurement from recordings, correlation 0.998), so the encoder scales by 2 (schema v4).
 
 | Group | Contents | Shape |
 |---|---|---|
@@ -205,7 +205,7 @@ Coordinates are in **tile units** (1 tile = 40 world units, measured in spike 6;
 | `tiles` | egocentric 15×9 window centered on the player, one-hot channels: out-of-bounds or wall, rock (bomb-only), shootable obstacle (poop, fireplace), pit, spikes, door (open), door (closed), pressure plate (unpressed) | (9, 15, C) |
 | `room` | room shape one-hot, `is_clear`, `ambush_active`, time in room (normalized) | vector |
 
-Exact feature lists, slot counts and normalization constants live in `bridge/schema.py` (schema v3). Beyond the table above, it adds:
+Exact feature lists, slot counts and normalization constants live in `bridge/schema.py` (schema v4). Beyond the table above, it adds:
 - player: `tile_dx`, `tile_dy`, the player's position inside its tile in [−0.5, 0.5] (v2). The tile window snaps to whole tiles while the player moves smoothly, so without this the policy can't line up with gaps.
 - enemies: `is_intangible` (`EntityCollisionClass` 0: burrowed, submerged, and similar).
 - projectiles: `tca` (time to closest approach, normalized by a 30-update horizon) and `dca` (distance at closest approach). Sorting puts projectiles that will pass within 2 tiles first, by `tca`, then the rest by distance.
@@ -237,7 +237,7 @@ Active item ID and charge are already in the observation, so enabling `use_activ
 
 ---
 
-## 8. Weapon handling and blocklist (`agent/config/items.yaml`)
+## 8. Weapon handling and blocklist (`agent/config/items.toml`)
 
 | Class | Examples | Handling |
 |---|---|---|
@@ -247,7 +247,7 @@ Active item ID and charge are already in the observation, so enabling `use_activ
 
 If Isaac starts with **the D6** (unlocked on the save), the high level may reroll blocklisted pedestals.
 
-The weapon-type classification lives in the YAML config, checked through the adapter (`player:HasWeaponType(WeaponType.X)`, which exists in vanilla, or REPENTOGON's `Weapon:GetWeaponType()`).
+The weapon-type classification lives in the TOML config (stdlib `tomllib`, no extra dependency), checked through the adapter (`player:HasWeaponType(WeaponType.X)`, which exists in vanilla, or REPENTOGON's `Weapon:GetWeaponType()`).
 
 ---
 
@@ -444,7 +444,9 @@ tboi-agent/
 │   ├── damage.py
 │   ├── strategy/{base.py, scripted.py}
 │   ├── baseline_combat.py        # scripted combat bot (M2)
-│   └── config/items.yaml
+│   ├── world.py, physics.py, navigation.py   # world model, fitted movement model, path following
+│   ├── controller.py, run.py     # AgentController (walk/fight/play tasks) and its CLI
+│   └── config/items.toml         # allowed room types, pickup policy, collectible blocklist
 ├── sim/                          # JAX, Linux/WSL2
 │   ├── state.py, step.py, archetypes.py, emitters.py, physics.py, rooms.py
 │   ├── render.py
@@ -453,8 +455,9 @@ tboi-agent/
 │   ├── bc.py, ppo.py, calibrate.py, export.py
 │   └── configs/
 ├── eval/
-│   ├── suites/                   # room and floor suite definitions
-│   └── run_eval.py
+│   ├── suites/                   # room and floor suite definitions (basement.toml)
+│   ├── run_eval.py
+│   └── results/                  # gitignored: one dir per eval run
 ├── tools/
 │   └── replay.py                 # session -> self-contained HTML replay (raw vs. encoded view)
 ├── data/                         # gitignored: demos, logs
@@ -496,6 +499,14 @@ No time estimates: each milestone is done when its exit criteria pass.
 - Room controller modes (§9), A*, scripted strategy v0, damage classification, room and floor suites.
 
 **Exit:** the bot completes full floors on its own in the floor suite (any quality); eval reports generate.
+
+**M2 scope decisions (2026-12-16):**
+- "Done" = the bot leaves Basement 2 (a `new_level` with stage ≥ 3). Later milestones go deeper; this is only to get floor clearing working on the simplest floors.
+- Room types entered: normal, treasure, boss (`agent/config/items.toml` `[rooms] allowed`). Shops, secret, curse, sacrifice, devil/angel and challenge rooms are skipped, and walls are never bombed (`NEEDS_BOMB` not built).
+- Floor suite: 10 fixed seeds, harvested from real `game_started` events (`python -m eval.run_eval --harvest 10`), character Isaac, normal difficulty, the user's current save.
+- A seed fails on death, timeout (`max_steps`) or stuck (`room_steps` in one room).
+- Built as: `agent/world.py` (raw obs → objects plus a floor map from door info), `physics.py` (movement model fitted to M1 recordings), `astar.py` and `navigation.py`, `baseline_combat.py` (9 candidate moves rolled forward 10 updates and scored against projectiles, enemies, creep, bombs, lasers, walls; shoots the nearest target along its aligned or dominant axis), `room_controller.py` (§9 modes except `NEEDS_BOMB`), `strategy/scripted.py`, `damage.py`, `controller.py`.
+- The bridge takes any `bridge.server.Controller` (`act`, `on_event`, `take_commands`, `user_command`, `status`); `PatternController`, `AgentController` and the eval's `EvalController` implement it.
 
 ### M3 — Demos and behavior cloning
 - Collect keyboard demos with Isaac. Train BC (in WSL2), export to `.npz`, run in the real game.

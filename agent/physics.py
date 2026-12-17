@@ -1,0 +1,44 @@
+"""Approximate player movement, fitted to M1 recordings (SPEC §11.5, §11.7).
+
+Measured from 5,700 steps of keyboard play at speed stats 1.0 and 1.2:
+- An entity moves 2 x Velocity world units per game update.
+- Holding a direction, |Velocity| settles near 4.2 x MoveSpeed.
+- Releasing, |Velocity| decays by about 0.775 per update (0.6 per 2 updates).
+The same model is a starting point for the JAX sim; calibrate it properly in M4.
+"""
+
+from __future__ import annotations
+
+import math
+
+from bridge import schema as S
+
+VEL_TO_DISP = S.VELOCITY_PER_UPDATE   # world units per update per unit of Velocity
+MAX_VEL_PER_SPEED = 4.2
+FRICTION = 0.775                      # per update
+
+
+def move_dir(move: int) -> tuple[float, float]:
+    dx, dy = S.MOVE_VEC[move]
+    n = math.hypot(dx, dy)
+    return (dx / n, dy / n) if n else (0.0, 0.0)
+
+
+def predict(x: float, y: float, vx: float, vy: float, move: int, speed: float,
+            updates: int) -> list[tuple[float, float]]:
+    """Player positions after each of the next `updates` game updates, holding `move`."""
+    ux, uy = move_dir(move)
+    accel = MAX_VEL_PER_SPEED * max(speed, 0.1) * (1 - FRICTION)
+    out = []
+    for _ in range(updates):
+        vx = vx * FRICTION + ux * accel
+        vy = vy * FRICTION + uy * accel
+        x += vx * VEL_TO_DISP
+        y += vy * VEL_TO_DISP
+        out.append((x, y))
+    return out
+
+
+def step_disp(vx: float, vy: float, updates: float) -> tuple[float, float]:
+    """Displacement of a constant-velocity entity over `updates` game updates."""
+    return vx * VEL_TO_DISP * updates, vy * VEL_TO_DISP * updates
