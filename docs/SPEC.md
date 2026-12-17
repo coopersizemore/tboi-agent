@@ -537,6 +537,13 @@ No time estimates: each milestone is done when its exit criteria pass.
 ### M3 — Demos and behavior cloning
 - Collect keyboard demos with Isaac. Train BC (in WSL2), export to `.npz`, run in the real game.
 
+**Decisions (2026-12-17):**
+- **Demos:** about 3 hours of human play first (Isaac, normal, Basement 1–2 plus Caves, random seeds), then more where the policy is weak. Never on eval seeds: `bridge.server` warns in the terminal and on screen when a run starts on one. Recording starts on mod 0.3; sessions are re-encoded after the schema review.
+- **Scope:** BC learns only the low level: frames where the room controller is in COMBAT (§2.1). `PolicyCombat` replaces `BaselineCombat`; the scripted mid and high levels are shared.
+- **Data:** human demos only. Scripted-bot logs are for eval and debugging, not training (copying the bot would copy its weaknesses).
+- **Room suite:** built in M3 (§14.1): fixed fights against common Basement enemies plus the Basement bosses, with the scripted bot recorded as its baseline.
+- **Scripted fixes:** room-controller and strategy bugs are still fixed; the scripted fighter's dodging is frozen. Re-run the baseline after any change to the shared levels.
+
 **Exit:** BC policy evaluated on both suites vs. the scripted baseline (§14.3). Floor suite: 3 runs, compared with `eval.aggregate`.
 
 ### M4 — JAX simulator v1 and PPO

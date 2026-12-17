@@ -155,3 +155,18 @@ def test_hotkeys_toggle_mode_and_run_controller_commands():
     assert b.controller.pattern == "random"
     _, notes = b.handle({"v": S.SCHEMA_VERSION, "t": "event", "name": "hotkey", "key": "F9"})
     assert "not bound" in notes[0]
+
+
+def test_eval_seed_guard_warns_on_suite_seeds():
+    from bridge.server import eval_seeds
+    seeds = eval_seeds()
+    assert seeds.get("J7ZG 8CXZ") == "basement"     # from eval/suites/basement.toml
+    b = Bridge(mode="record", guard_seeds=seeds)
+    start = {"v": S.SCHEMA_VERSION, "t": "event", "name": "game_started", "continued": False}
+    replies, notes = b.handle({**start, "seed": "J7ZG 8CXZ"})
+    assert any("EVAL seed" in n for n in notes)
+    shown = [r["args"]["text"] for r in replies if r.get("name") == "show"]
+    assert shown and shown[-1].startswith("EVAL SEED J7ZG 8CXZ")
+    # A fresh run on another seed clears it.
+    _, notes = b.handle({**start, "seed": "ABCD EFGH"})
+    assert not any("EVAL" in n for n in notes) and b.eval_seed_hit is None

@@ -25,8 +25,10 @@ import socket
 import sys
 import threading
 import time
+import tomllib
 from collections import Counter
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from bridge import schema as S
 from bridge.encode import Encoder
@@ -167,12 +169,30 @@ def _p95(xs: list[float]) -> float:
     return s[min(len(s) - 1, int(0.95 * len(s)))]
 
 
+SUITES_DIR = Path(__file__).resolve().parents[1] / "eval" / "suites"
+
+
+def eval_seeds(suites_dir: Path | str = SUITES_DIR) -> dict[str, str]:
+    """Seed string -> suite name, for every eval suite (to keep demos off them)."""
+    out: dict[str, str] = {}
+    for path in sorted(Path(suites_dir).glob("*.toml")):
+        with open(path, "rb") as f:
+            suite = tomllib.load(f)
+        for seed in suite.get("seeds", []):
+            out[str(seed).upper()] = str(suite.get("name", path.stem))
+    return out
+
+
 class Bridge:
     """Protocol handling without sockets, so tests can drive it directly."""
 
     def __init__(self, mode: str = "record", controller: Controller | None = None,
-                 logger: DemoLogger | None = None, delay_ms: float = 0.0):
+                 logger: DemoLogger | None = None, delay_ms: float = 0.0,
+                 guard_seeds: dict[str, str] | None = None):
         self.mode = mode
+        # Eval seeds that demos must not be recorded on (no train/eval leakage).
+        self.guard_seeds = guard_seeds or {}
+        self.eval_seed_hit: str | None = None
         self.controller = controller or PatternController()
         self.logger = logger
         self.delay_ms = delay_ms
@@ -205,6 +225,8 @@ class Bridge:
         """Send a one-line status for the mod to draw in-game (only when it changed)."""
         keys = " ".join(f"{k}:{v.split()[-1]}" for k, v in self.controller.HOTKEYS.items())
         text = f"[{self.mode}] {self.controller.status() or ''}  (F5:mode {keys})".strip()
+        if self.eval_seed_hit:
+            text = f"EVAL SEED {self.eval_seed_hit}: restart on a random seed! {text}"
         if text != self.shown:
             self.shown = text
             self.queue_cmd("show", text=text)
@@ -240,6 +262,13 @@ class Bridge:
             if new_episode:
                 self.episode += 1
                 self.prev_action = (0, 0)
+            if name == "game_started":
+                suite = self.guard_seeds.get(str(msg.get("seed", "")).upper())
+                self.eval_seed_hit = f"{msg.get('seed')} ({suite})" if suite else None
+                if suite:
+                    notes.append(f"WARNING: seed {self.eval_seed_hit} is an EVAL seed. "
+                                 "Don't record demos on it: restart with a random seed.")
+                    self.show_status()
             if reset_encoder:
                 self.encoder.reset()
             self.controller.on_event(msg)
@@ -402,16 +431,18 @@ def _read_stdin(q: queue.Queue) -> None:
     q.put("quit")
 
 
-def serve(args: argparse.Namespace, controller: Controller | None = None) -> None:
+def serve(args: argparse.Namespace, controller: Controller | None = None,
+          guard_seeds: dict[str, str] | None = None) -> None:
     """Listen for the mod and serve sessions until the user quits.
 
     `args` needs: port, mode, out, no_log, delay_ms (and pattern if no controller).
+    `guard_seeds`: eval seeds to warn about (human demo recording).
     """
     logger = None if args.no_log else DemoLogger(args.out)
     if logger:
         print(f"logging to {logger.dir}")
     bridge = Bridge(mode=args.mode, controller=controller or PatternController(args.pattern),
-                    logger=logger, delay_ms=args.delay_ms)
+                    logger=logger, delay_ms=args.delay_ms, guard_seeds=guard_seeds)
 
     user_lines: queue.Queue[str] = queue.Queue()
     threading.Thread(target=_read_stdin, args=(user_lines,), daemon=True).start()
@@ -452,7 +483,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--no-log", action="store_true", help="don't write a session")
     p.add_argument("--delay-ms", type=float, default=0.0,
                    help="sleep before each action, to test the mod's timeout")
-    serve(p.parse_args(argv))
+    serve(p.parse_args(argv), guard_seeds=eval_seeds())
 
 
 if __name__ == "__main__":
