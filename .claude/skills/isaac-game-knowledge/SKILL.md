@@ -46,6 +46,8 @@ Facts here come from this project's measurements and logs (M0–M2, December 202
 ## Enemies: what the bot needs to know
 
 Details are in `references/enemies-and-damage.md`. In short:
+- **`NpcState` telegraphs attacks.** Shooters are in STOMP/ATTACK..ATTACK5 (7–12) at 83% of projectile spawns, against an 8% base rate. The state usually begins at least 5 decision steps (about 0.3 s) before the shot. Encoded as the enemy feature `attacking` (schema v5).
+- **Enemy projectile `Damage` reads 0.0** and `HomingStrength` is always above 0, so neither field means anything. Use `ProjectileFlags` (SMART = homing, EXPLODE/BURST*, orbit/curve flags). `CANT_HIT_PLAYER` shots are harmless to the player.
 - **Intangible ≠ harmless.** `EntityCollisionClass == 0` while Monstro is mid-jump and while leapers (Spider, Trite) are airborne; they land where they are. Treat active intangible enemies as a landing zone to avoid.
 - **Invulnerable chasers** (Stoney 302) are active but never targets: dodge only.
 - **Stationary shooters** (Horf 12) need a lined-up firing spot; standing off-axis and shooting does nothing.

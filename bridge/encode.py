@@ -147,9 +147,10 @@ class Encoder:
         _enemies(raw.get("npcs", []), px, py, pvx, pvy, obs, info)
         _projectiles(raw.get("projectiles", []), px, py, pvx, pvy, obs, info)
         _hazards(raw.get("creep", []), raw.get("lasers", []), raw.get("bombs", []),
-                 px, py, obs, info)
+                 px, py, obs, info, raw.get("effects", []))
         if self.grid is not None and not info.grid_missing:
-            obs["tiles"][:] = _window(self.grid, raw.get("npcs", []), px, py)
+            obs["tiles"][:] = _window(self.grid, raw.get("npcs", []), px, py,
+                                      raw.get("slots", []))
         return obs, info
 
 
@@ -182,6 +183,11 @@ def _player(p: dict, prev_action: tuple[int, int]) -> np.ndarray:
     move, shoot = prev_action
     f[f"prev_move_{S.MOVE[move]}"] = 1.0
     f[f"prev_shoot_{S.SHOOT[shoot]}"] = 1.0
+    f["radius"] = p.get("size", 0) / S.TILE
+    f["fire_cooldown"] = min(max(p.get("fire_delay", 0), 0) / S.FIRE_DELAY_SCALE, 1.0)
+    f["spectral"] = float(bool(p.get("spectral")))
+    f["piercing"] = float(bool(p.get("piercing")))
+    f["homing_tears"] = float(bool(p.get("homing")))
     return np.array([f[k] for k in S.PLAYER_FEATURES], np.float32)
 
 
@@ -201,14 +207,22 @@ def _enemies(npcs, px, py, pvx, pvy, obs, info):
     for n in npcs:
         if not n.get("active") or n.get("type") == ENTITY_FIREPLACE:
             continue
+        if int(n.get("eflags", 0)) & (S.ENTITY_FLAG_CHARM | S.ENTITY_FLAG_FRIENDLY):
+            continue   # on the player's side
         dx, dy = (n["x"] - px) / S.TILE, (n["y"] - py) / S.TILE
         max_hp = n.get("max_hp") or 0
+        state = n.get("state")
         rows.append((dx * dx + dy * dy, (
             dx, dy, (n["vx"] - pvx) * V, (n["vy"] - pvy) * V, n["size"] / S.TILE,
             (n.get("hp", 0) / max_hp) if max_hp > 0 else 0.0,
             float(bool(n.get("boss"))), float(bool(n.get("flying"))),
             float(bool(n.get("invinc")) or not n.get("vuln", True)),
             float(n.get("coll", 1) == 0),
+            float(state in S.NPC_STATES_ATTACKING),
+            float(state == S.NPC_STATE_JUMP),
+            min(max(-n.get("off_y", 0) / S.TILE, 0.0), S.HEIGHT_CLIP),
+            float(n.get("champion", -1) not in (-1, None)),
+            float(n.get("type") in S.EXPLODING_ENEMIES),
         )))
     _fill(rows, obs, "enemies", S.K_ENEMIES, info)
 
@@ -216,6 +230,9 @@ def _enemies(npcs, px, py, pvx, pvy, obs, info):
 def _projectiles(projs, px, py, pvx, pvy, obs, info):
     rows = []
     for pr in projs:
+        flags = int(pr.get("flags", 0))
+        if flags & S.PROJ_CANT_HIT_PLAYER:
+            continue
         dx, dy = (pr["x"] - px) / S.TILE, (pr["y"] - py) / S.TILE
         vx, vy = (pr["vx"] - pvx) * V, (pr["vy"] - pvy) * V
         vv = vx * vx + vy * vy
@@ -230,30 +247,43 @@ def _projectiles(projs, px, py, pvx, pvy, obs, info):
             dx, dy, vx, vy, pr["size"] / S.TILE,
             pr.get("height", 0) / S.TILE, pr.get("fall_speed", 0) / S.TILE,
             t / S.TCA_HORIZON, dca,
+            pr.get("fall_accel", 0) / S.TILE,
+            float(bool(flags & S.PROJ_HOMING)),
+            float(bool(flags & S.PROJ_EXPLODES)),
+            # Flags only: CurvingStrength is 0.01 on many unflagged shots (Monstro)
+            # with no clear turning in the logs [VERIFY].
+            float(bool(flags & S.PROJ_CURVED)),
         )))
     _fill(rows, obs, "projectiles", S.M_PROJECTILES, info)
 
 
-def _hazards(creep, lasers, bombs, px, py, obs, info):
+def _hazards(creep, lasers, bombs, px, py, obs, info, effects=()):
     # Rows follow S.HAZARD_FEATURES:
-    # is_creep, is_laser, is_bomb, dx, dy, cos, sin, length, radius, age
+    # is_creep, is_laser, is_bomb, dx, dy, cos, sin, length, radius, age, is_effect
     rows = []
     for c in creep:
         dx, dy = (c["x"] - px) / S.TILE, (c["y"] - py) / S.TILE
         r = c["size"] / S.TILE
-        rows.append((math.hypot(dx, dy) - r, (1.0, 0.0, 0.0, dx, dy, 0.0, 0.0, 0.0, r, 0.0)))
+        rows.append((math.hypot(dx, dy) - r,
+                     (1.0, 0.0, 0.0, dx, dy, 0.0, 0.0, 0.0, r, 0.0, 0.0)))
     for b in bombs:
         dx, dy = (b["x"] - px) / S.TILE, (b["y"] - py) / S.TILE
         r = S.BOMB_BLAST_RADIUS * (b.get("radius_mult") or 1.0) / S.TILE
         age = min(b.get("age", 0) / S.BOMB_AGE_SCALE, 1.0)
-        rows.append((math.hypot(dx, dy) - r, (0.0, 0.0, 1.0, dx, dy, 0.0, 0.0, 0.0, r, age)))
+        rows.append((math.hypot(dx, dy) - r,
+                     (0.0, 0.0, 1.0, dx, dy, 0.0, 0.0, 0.0, r, age, 0.0)))
+    for e in effects:
+        dx, dy = (e["x"] - px) / S.TILE, (e["y"] - py) / S.TILE
+        r = e.get("size", 0) / S.TILE
+        rows.append((math.hypot(dx, dy) - r,
+                     (0.0, 0.0, 0.0, dx, dy, 0.0, 0.0, 0.0, r, 0.0, 1.0)))
     for las in lasers:
         dx, dy = (las["x"] - px) / S.TILE, (las["y"] - py) / S.TILE
         half_w = las.get("size", 0) / S.TILE
         if las.get("circle"):
             r = las.get("radius", 0) / S.TILE
             rows.append((abs(math.hypot(dx, dy) - r),
-                         (0.0, 1.0, 0.0, dx, dy, 0.0, 0.0, 0.0, r, 0.0)))
+                         (0.0, 1.0, 0.0, dx, dy, 0.0, 0.0, 0.0, r, 0.0, 0.0)))
             continue
         a = math.radians(las.get("angle", 0.0))
         cos, sin = math.cos(a), math.sin(a)
@@ -263,7 +293,7 @@ def _hazards(creep, lasers, bombs, px, py, obs, info):
         # Distance from the player (origin) to the segment.
         t = min(max(-(dx * cos + dy * sin), 0.0), length)
         d = math.hypot(dx + cos * t, dy + sin * t) - half_w
-        rows.append((d, (0.0, 1.0, 0.0, dx, dy, cos, sin, length, half_w, 0.0)))
+        rows.append((d, (0.0, 1.0, 0.0, dx, dy, cos, sin, length, half_w, 0.0, 0.0)))
     _fill(rows, obs, "hazards", S.H_HAZARDS, info)
 
 
@@ -276,13 +306,18 @@ def _fill(rows, obs, name, k, info):
         obs[f"{name}_mask"][i] = True
 
 
-def _window(grid: RoomGrid, npcs, px, py) -> np.ndarray:
+def _window(grid: RoomGrid, npcs, px, py, slots=()) -> np.ndarray:
     classes = grid.classes.copy()
     for n in npcs:   # fireplaces are entities, not grid cells (SPEC §5.3)
         if n.get("type") == ENTITY_FIREPLACE and n.get("coll", 0) != 0:
             c, r = grid.tile_of(n["x"], n["y"])
             if 0 <= r < grid.h and 0 <= c < grid.w:
                 classes[r, c, CH["shootable"]] = 1
+    for s in slots:  # machines and beggars: solid entities that tears don't clear
+        if s.get("coll", 0) != 0:
+            c, r = grid.tile_of(s["x"], s["y"])
+            if 0 <= r < grid.h and 0 <= c < grid.w:
+                classes[r, c, CH["rock"]] = 1
     pc, pr = grid.tile_of(px, py)
     win = np.zeros((S.WINDOW_H, S.WINDOW_W, len(S.TILE_CHANNELS)), np.float32)
     win[..., CH["wall"]] = 1      # outside the room counts as wall

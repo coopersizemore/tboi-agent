@@ -57,11 +57,12 @@ function drawEgo(fr){
   // Entity slots are relative to the player; the player sits fr.off tiles from the center tile's center.
   const off=fr.off||[0,0], cx=(Math.floor(W/2)+.5+off[0])*PX, cy=(Math.floor(H/2)+.5+off[1])*PX;
   ec.strokeStyle="rgba(0,0,0,.15)";for(let c=0;c<=W;c++){ec.beginPath();ec.moveTo(c*PX,0);ec.lineTo(c*PX,H*PX);ec.stroke()}for(let r=0;r<=H;r++){ec.beginPath();ec.moveTo(0,r*PX);ec.lineTo(W*PX,r*PX);ec.stroke()}
-  fr.eh.forEach(h=>{const [isC,isL,isB,dx,dy,co,si,len,rad,age]=h;
-    if(isB){circle(ec,cx+dx*PX,cy+dy*PX,rad*PX,`rgba(243,156,18,${.12+.4*age})`,"#f39c12");circle(ec,cx+dx*PX,cy+dy*PX,7,"#111");}
+  fr.eh.forEach(h=>{const [isC,isL,isB,dx,dy,co,si,len,rad,age,isE]=h;
+    if(isE)circle(ec,cx+dx*PX,cy+dy*PX,Math.max(rad,.2)*PX,"rgba(230,126,34,.35)","#d35400");
+    else if(isB){circle(ec,cx+dx*PX,cy+dy*PX,rad*PX,`rgba(243,156,18,${.12+.4*age})`,"#f39c12");circle(ec,cx+dx*PX,cy+dy*PX,7,"#111");}
     else if(isC)circle(ec,cx+dx*PX,cy+dy*PX,rad*PX,"rgba(39,174,96,.35)");
     else{ec.strokeStyle="rgba(39,174,96,.8)";ec.lineWidth=Math.max(2,rad*2*PX);ec.beginPath();ec.moveTo(cx+dx*PX,cy+dy*PX);ec.lineTo(cx+(dx+co*len)*PX,cy+(dy+si*len)*PX);ec.stroke();ec.lineWidth=1}});
-  fr.e.forEach((e,k)=>{circle(ec,cx+e[0]*PX,cy+e[1]*PX,e[2]*PX,e[4]?"rgba(231,76,60,.3)":"#e74c3c",e[3]?"#000":"#600");ec.fillStyle="#fff";ec.font="9px sans-serif";ec.fillText(k,cx+e[0]*PX-3,cy+e[1]*PX+3)});
+  fr.e.forEach((e,k)=>{circle(ec,cx+e[0]*PX,cy+e[1]*PX,e[2]*PX,e[4]?"rgba(231,76,60,.3)":"#e74c3c",e[5]?"#f1c40f":e[3]?"#000":"#600");ec.fillStyle="#fff";ec.font="9px sans-serif";ec.fillText(k,cx+e[0]*PX-3,cy+e[1]*PX+3)});
   fr.ep.forEach(p=>{circle(ec,cx+p[0]*PX,cy+p[1]*PX,p[4]*PX,"#8e44ad");arrow(ec,cx+p[0]*PX,cy+p[1]*PX,p[2],p[3],10,"#8e44ad")});
   circle(ec,cx,cy,PX*.3,"#2e86de","#123");
 }

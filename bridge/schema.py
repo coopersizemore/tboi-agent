@@ -13,7 +13,7 @@ The game's `Velocity` is per half-update (a game update moves an entity by
 2 x Velocity, measured in M2), so the encoder scales it by VELOCITY_PER_UPDATE.
 """
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 DEFAULT_PORT = 8123
 DECISION_INTERVAL = 2  # game updates per decision step [DEFAULT]
@@ -83,6 +83,10 @@ PLAYER_FEATURES = (
     "has_active", "active_charge",               # active_charge: fraction of max
     *(f"prev_move_{m}" for m in MOVE),
     *(f"prev_shoot_{s}" for s in SHOOT),
+    # v5
+    "radius",                                    # hitbox radius, tiles
+    "fire_cooldown",                             # updates until the next tear / FIRE_DELAY_SCALE
+    "spectral", "piercing", "homing_tears",      # tear flags that change line of fire
 )
 
 K_ENEMIES = 16
@@ -90,6 +94,12 @@ ENEMY_FEATURES = (
     "dx", "dy", "vx", "vy", "radius",
     "hp_frac", "is_boss", "is_flying", "is_invulnerable",
     "is_intangible",                            # EntityCollisionClass 0: burrowed, submerged, ...
+    # v5
+    "attacking",          # NpcState STOMP or ATTACK..ATTACK5: starts ~0.3 s before most shots
+    "jumping",            # NpcState JUMP
+    "height",             # tiles above the floor (-PositionOffset.Y), clipped to HEIGHT_CLIP
+    "is_champion",
+    "explodes_on_death",  # EXPLODING_ENEMIES below
 )
 
 M_PROJECTILES = 32
@@ -98,6 +108,11 @@ PROJECTILE_FEATURES = (
     "height", "fall_speed",                     # height in tiles (negative = above ground)
     "tca",                                      # time to closest approach / TCA_HORIZON, in [0,1]
     "dca",                                      # distance at closest approach, tiles
+    # v5
+    "fall_accel",                               # tiles per update^2
+    "homing",                                   # ProjectileFlags SMART / SMART_PERFECT
+    "explodes",                                 # EXPLODE or a BURST* flag
+    "curved",             # path isn't straight (curving, orbit, wiggle): tca/dca are rough
 )
 
 H_HAZARDS = 8
@@ -107,6 +122,9 @@ HAZARD_FEATURES = (
     "cos", "sin", "length",                     # laser direction and length (tiles); 0 otherwise
     "radius",            # creep radius / laser half-width / bomb blast radius, in tiles
     "age",               # bomb: frames since spawned / BOMB_AGE_SCALE; 0 otherwise
+    # v5 (appended so the type flags above keep their positions)
+    "is_effect",         # damaging/telegraph effect (explosion, shockwave, landing target, ...):
+                         # center and radius (Size) only
 )
 
 WINDOW_W, WINDOW_H = 15, 9                      # egocentric tile window (a 1x1 room incl. walls)
@@ -140,6 +158,29 @@ TCA_HORIZON = 30.0        # game updates
 BOMB_BLAST_RADIUS = 75.0  # world units at RadiusMultiplier 1 [DEFAULT] [VERIFY from damage events]
 BOMB_AGE_SCALE = 90.0     # game updates; vanilla can't read the fuse, so the policy learns from age
 THREAT_DCA = 2.0          # tiles: projectiles passing closer than this sort first
+HEIGHT_CLIP = 4.0         # tiles: enemy height above the floor is clipped here
+
+# --- v5 raw-field interpretation (values from the game's enums.lua) ---
+NPC_STATE_JUMP = 6
+NPC_STATES_ATTACKING = (7, 8, 9, 10, 11, 12)   # STOMP, ATTACK..ATTACK5
+
+# EntityFlag bits: charmed/friendly NPCs don't hurt the player and are left out of `enemies`.
+ENTITY_FLAG_CHARM = 1 << 8
+ENTITY_FLAG_FRIENDLY = 1 << 29
+
+# ProjectileFlags bits.
+PROJ_CANT_HIT_PLAYER = 1 << 31                 # left out of `projectiles`
+PROJ_HOMING = (1 << 0) | (1 << 48)             # SMART, SMART_PERFECT
+# EXPLODE, BURST, BURST3, BURST8, BURSTSPLIT
+PROJ_EXPLODES = (1 << 1) | (1 << 16) | (1 << 29) | (1 << 38) | (1 << 49)
+# WIGGLE, BOOMERANG, ORBIT_CW/CCW, CURVE_LEFT/RIGHT, TURN_HORIZONTAL, SINE_VELOCITY,
+# MEGA_WIGGLE, SAWTOOTH_WIGGLE, WIGGLE_ROTGUT, ORBIT_PARENT
+PROJ_CURVED = ((1 << 5) | (1 << 6) | (1 << 11) | (1 << 12) | (1 << 18) | (1 << 19) | (1 << 20)
+               | (1 << 21) | (1 << 22) | (1 << 23) | (1 << 50) | (1 << 56))
+
+# EntityType values whose death explosion hurts the player (isaac-game-knowledge):
+# Boom Fly (25, all variants). Extend as new ones are seen in damage logs.
+EXPLODING_ENEMIES = (25,)
 
 # Charge weapons (SPEC §8), WeaponType enum values from enums.lua.
 CHARGE_WEAPON_TYPES = (2, 4, 7, 9, 13)  # BRIMSTONE, KNIFE, MONSTROS_LUNGS, TECH_X, SPIRIT_SWORD

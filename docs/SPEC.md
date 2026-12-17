@@ -161,7 +161,7 @@ Each decision step, build the raw observation (§7.1) from the vanilla API: play
 
 Why (from the 37 hits in the M1 demos plus the bot's first floor run): every projectile and contact hit had its source visible, but an exploding projectile (no flag info), a Boom Fly's death explosion (needs identity), leaping enemies (no airborne/attack state) and a blood donation machine (not extracted) were not explained by the observation. Devil-deal payments arrive as `SPIKES | NO_PENALTIES` in a devil room and are classified intentional.
 
-These are raw only: the encoded schema (v4) doesn't use them yet. Which of them enter the policy input is decided in the M3 schema review.
+The M3 schema review (v5, 2026-12-17) decided which of them enter the policy input; see §7.1. The rest stay raw-only.
 
 **Keep the Lua side thin:** extract raw values, put them in a table and JSON-encode them. All normalization, slot assignment and windowing happens in Python (`bridge/encode.py`) so that one encoder is shared with the sim and the logs.
 
@@ -218,12 +218,40 @@ Coordinates are in **tile units** (1 tile = 40 world units, measured in spike 6;
 | `tiles` | egocentric 15×9 window centered on the player, one-hot channels: out-of-bounds or wall, rock (bomb-only), shootable obstacle (poop, fireplace), pit, spikes, door (open), door (closed), pressure plate (unpressed) | (9, 15, C) |
 | `room` | room shape one-hot, `is_clear`, `ambush_active`, time in room (normalized) | vector |
 
-Exact feature lists, slot counts and normalization constants live in `bridge/schema.py` (schema v4). Beyond the table above, it adds:
+Exact feature lists, slot counts and normalization constants live in `bridge/schema.py` (schema v5). Beyond the table above, it adds:
 - player: `tile_dx`, `tile_dy`, the player's position inside its tile in [−0.5, 0.5] (v2). The tile window snaps to whole tiles while the player moves smoothly, so without this the policy can't line up with gaps.
 - enemies: `is_intangible` (`EntityCollisionClass` 0: burrowed, submerged, and similar).
 - projectiles: `tca` (time to closest approach, normalized by a 30-update horizon) and `dca` (distance at closest approach). Sorting puts projectiles that will pass within 2 tiles first, by `tca`, then the rest by distance.
 - hazards: `is_creep`/`is_laser`/`is_bomb`, position, direction (cos, sin), length, radius and `age` (v3). Bombs include troll bombs and the player's own (both hurt the player). Vanilla has no fuse getter, so a bomb carries its age (`Entity.FrameCount`) and an assumed blast radius (`BOMB_BLAST_RADIUS` × `RadiusMultiplier`; [VERIFY] the 75-unit default against explosion damage events).
 - `active_item`: the raw item id, as a separate int for an embedding.
+
+**v5 (M3 schema review, 2026-12-17).** These are the mod 0.2/0.3 raw fields that the policy uses. Each one is generic, so the M4 sim can produce it from its building blocks. Measured on about 250k observations from mod 0.3 sessions (`docs/spikes.md`, schema v5 review):
+- player: `radius` (hitbox), `fire_cooldown` (`FireDelay`, clipped at 0), `spectral`, `piercing`, `homing_tears`.
+- enemies:
+  - `attacking`: `NpcState` STOMP or ATTACK..ATTACK5. Shooters are in it at 83% of projectile spawns, against an 8% base rate, and it begins at least 5 decision steps before the shot 82% of the time. In the sim, it maps onto the emitters' telegraph timers.
+  - `jumping`: `NpcState` JUMP.
+  - `height`: −`PositionOffset.Y`, in tiles, clipped at 4.
+  - `is_champion`.
+  - `explodes_on_death`: a type table in `schema.py`, Boom Fly for now.
+  - Charmed or friendly NPCs (`EntityFlag` CHARM or FRIENDLY) are left out.
+- projectiles:
+  - `fall_accel`.
+  - `homing`: SMART or SMART_PERFECT.
+  - `explodes`: EXPLODE or one of the BURST flags.
+  - `curved`: orbit, curve, wiggle, boomerang or sine flags. For these shots `tca`/`dca` are only rough.
+  - Shots flagged `CANT_HIT_PLAYER` are left out.
+- hazards: `is_effect` (appended last), for the extracted hazard effects (explosions, shockwaves, landing targets...). It carries position and radius (`Size`).
+- tiles: solid `ENTITY_SLOT`s (machines, beggars) are marked as `rock`.
+
+Kept raw-only on purpose:
+- enemy type id: the sim can't produce it, and the BC data is too small to embed about 100 types. Revisit in M5.
+- animation names: the vocabulary differs per enemy.
+- `proj_cd`: its meaning differs per enemy.
+- status-effect `eflags`.
+- projectile `dmg`: always 0 in the logs.
+- `HomingStrength`: always above 0.
+- `CurvingStrength`: 0.01 on many unflagged Monstro shots, with no clear turning [VERIFY].
+- pocket items, trinkets, pickups and money: these belong to the high level.
 
 Raw-message details the encoder relies on:
 - `Room:GetGridPosition(0)` is the **center** of tile 0: in the first M1 recording `GetTopLeftPos()` was exactly `g0 + (20, 20)` in every room (1×1, 2×2, L-shaped).

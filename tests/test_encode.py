@@ -178,3 +178,75 @@ def test_bombs_are_hazards_with_blast_radius_and_age():
     assert h[HF["dx"]] == pytest.approx(1)
     assert h[HF["radius"]] == pytest.approx(S.BOMB_BLAST_RADIUS / 40)
     assert h[HF["age"]] == pytest.approx(45 / S.BOMB_AGE_SCALE)
+
+
+# --------------------------------------------------------------------------- schema v5
+
+
+def test_v5_player_tear_flags_radius_and_cooldown():
+    obs, _ = enc(raw_obs(player={"fire_delay": 6.0, "spectral": True, "homing": True}))
+    p = obs["player"]
+    assert p[PF["radius"]] == pytest.approx(10 / 40)
+    assert p[PF["fire_cooldown"]] == pytest.approx(6 / S.FIRE_DELAY_SCALE)
+    assert p[PF["spectral"]] == 1 and p[PF["homing_tears"]] == 1 and p[PF["piercing"]] == 0
+    # FireDelay goes negative while a tear is ready: clipped to 0.
+    obs, _ = enc(raw_obs(player={"fire_delay": -3.0}))
+    assert obs["player"][PF["fire_cooldown"]] == 0
+
+
+def test_v5_enemy_attack_state_height_champion_and_exploders():
+    raw = raw_obs(npcs=[
+        npc(8, 4, state=8, champion=2),               # 1 tile right: ATTACK, champion
+        npc(7, 2, state=6, off_y=-60.0),              # 2 up: JUMP, 1.5 tiles in the air
+        npc(3, 4, type=25, state=4, champion=-1),     # 4 left: Boom Fly, moving
+    ])
+    e = enc(raw)[0]["enemies"]
+    assert e[0][EF["attacking"]] == 1 and e[0][EF["is_champion"]] == 1
+    assert e[0][EF["jumping"]] == 0 and e[0][EF["height"]] == 0
+    assert e[1][EF["jumping"]] == 1 and e[1][EF["height"]] == pytest.approx(1.5)
+    assert e[1][EF["attacking"]] == 0
+    assert e[2][EF["explodes_on_death"]] == 1 and e[2][EF["is_champion"]] == 0
+
+
+def test_v5_charmed_and_friendly_npcs_are_not_enemies():
+    raw = raw_obs(npcs=[npc(8, 4, eflags=S.ENTITY_FLAG_FRIENDLY | 4),
+                        npc(9, 4, eflags=S.ENTITY_FLAG_CHARM),
+                        npc(10, 4, eflags=4)])            # FLAG_APPEAR only: still an enemy
+    obs, _ = enc(raw)
+    assert obs["enemies_mask"].sum() == 1
+    assert obs["enemies"][0][EF["dx"]] == pytest.approx(3)
+
+
+def test_v5_projectile_flags_and_harmless_shots_dropped():
+    raw = raw_obs(player={"vx": 0.0}, projectiles=[
+        projectile(12, 4, -10, 0, flags=1 | 2, fall_accel=0.8),   # SMART | EXPLODE
+        projectile(7, 1, 0, -10, flags=(1 << 11) | (1 << 13)),    # ORBIT_CW | NO_WALL_COLLIDE
+        projectile(9, 4, 0, 0, flags=(1 << 31) | (1 << 7)),       # CANT_HIT_PLAYER: dropped
+    ])
+    obs, _ = enc(raw)
+    assert obs["projectiles_mask"].sum() == 2
+    first, second = obs["projectiles"][0], obs["projectiles"][1]
+    assert first[PRF["homing"]] == 1 and first[PRF["explodes"]] == 1 and first[PRF["curved"]] == 0
+    assert first[PRF["fall_accel"]] == pytest.approx(0.8 / 40)
+    assert second[PRF["curved"]] == 1 and second[PRF["homing"]] == 0
+
+
+def test_v5_effects_are_hazards_and_slots_are_rocks():
+    from tests.fixtures import tile_center
+    sx, sy = tile_center(9, 4)
+    raw = raw_obs(
+        effects=[{"x": 340, "y": 340, "vx": 0, "vy": 0, "size": 30, "var": 1, "scale": 1,
+                  "timeout": 0, "state": 0, "age": 2, "rot": 0, "spawner": 0}],
+        slots=[{"x": sx, "y": sy, "vx": 0, "vy": 0, "size": 16, "var": 2, "sub": 0, "coll": 4},
+               {"x": sx, "y": sy + 40, "vx": 0, "vy": 0, "size": 16, "var": 2, "sub": 0,
+                "coll": 0}],                                       # broken machine: passable
+    )
+    obs, _ = enc(raw)
+    HF = {n: i for i, n in enumerate(S.HAZARD_FEATURES)}
+    h = obs["hazards"][0]
+    assert obs["hazards_mask"].sum() == 1
+    assert h[HF["is_effect"]] == 1 and h[HF["is_bomb"]] == 0
+    assert (h[HF["dx"]], h[HF["dy"]]) == pytest.approx((0, 1))
+    assert h[HF["radius"]] == pytest.approx(30 / 40)
+    t = obs["tiles"]
+    assert t[4, 9, CH["rock"]] == 1 and t[5, 9, CH["rock"]] == 0

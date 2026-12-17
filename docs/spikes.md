@@ -145,3 +145,33 @@ Damage sources in the recordings so far (2 human sessions + the bot's first floo
 - **Spike states [VERIFY].** `GRID_SPIKES_ONOFF` (9) showed `State` 0 and 1 while the room was uncleared, and only 1 once cleared. So 1 is probably "retracted" (timed spikes go down when the room is cleared). Regular spikes (8) also show 0 and 1, but grid snapshots are only sent on change, so the counts aren't time-weighted. Check in game: stand next to on/off spikes and watch `State` against the sprite.
 - **Devil-deal payments** arrive as `DAMAGE_SPIKES | DAMAGE_NO_PENALTIES` with source grid variant 28, in room type 14. They are classified intentional.
 - Grid type 28 appeared in a devil room. It isn't in `GridEntityType` in enums.lua [VERIFY what it is].
+
+## M3: schema v5 review (2026-12-17)
+
+Measured over about 250k observations from mod 0.3 sessions: the 18k-step human demo `20261216-234922` plus 4 of the M2 baseline eval runs. Scripts were one-off.
+
+- **NpcState telegraphs shots.** Matching each new projectile to the nearest NPC of its `SpawnerType`:
+  - the shooter is in STOMP/ATTACK..ATTACK5 (7–12) at **83%** of 6,511 spawns, against an **8%** base rate over all active NPC-frames
+  - the state began at least 3 decision steps before the shot 91% of the time, at least 5 steps 82%, at least 8 steps 52%
+  - it went into v5 as `attacking`
+- **States seen:** MOVE 4 dominates, then IDLE 3, INIT 0, APPEAR 1, ATTACK 8, JUMP 6, SPECIAL 16, ATTACK2/3, SUMMON 13/14, DEATH 18.
+- **Height:** `PositionOffset.Y` < −2 in only 1% of NPC-frames (leapers, jumping bosses).
+- **Projectile flags:**
+  - 93% of projectiles have no flags
+  - the rest:
+    - `NO_WALL_COLLIDE` (8192)
+    - `NO_WALL_COLLIDE | ORBIT_CW` (10240)
+    - `SLOWED`
+    - `SMART` (homing)
+    - `GREED`
+    - `EXPLODE | ACID_GREEN`
+    - `EXPLODE`
+    - `CANT_HIT_PLAYER | HIT_ENEMIES` (2147483776): harmless to the player, so the encoder now drops these
+- **Projectile fields:**
+  - `Damage` is **0.0 for every enemy projectile**, so it carries no information
+  - `HomingStrength` is above 0 on all of them, so it isn't a homing signal (use the `SMART` flag)
+  - `CurvingStrength` is 0.01 on about 11% of shots, mostly Monstro (type 20) and type 305. A rough trajectory match showed no clear turning [VERIFY]
+- **Hazard effects:** only `BOMB_EXPLOSION` (EffectVariant 1) appeared, in 1,339 rows. Basement content has no shockwaves or targets.
+- **Status-effect `eflags`:** charm, fear, freeze and the like are rare. The common values are APPEAR (4), NO_DEATH_TRIGGER (1<<18) and similar bookkeeping flags.
+- **Player:** `Size` is 10 in every frame. No spectral, piercing or homing tears appeared in these runs.
+- **Rates in the re-encoded v5 demo (enemy-slots / projectile-slots):** attacking 13%, jumping 1.4%, champion 3.4%, explodes_on_death 3.1%, height>0 4.2%; projectiles homing 3.2%, explodes 2.6%, curved 1.1%.

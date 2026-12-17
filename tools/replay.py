@@ -52,7 +52,8 @@ def build(session: Path, start: int, steps: int) -> dict:
 
     end = min(start + steps, n)
     frames = []
-    ef = {k: S.ENEMY_FEATURES.index(k) for k in ("dx", "dy", "radius", "is_boss", "is_intangible")}
+    ef = {k: S.ENEMY_FEATURES.index(k)
+          for k in ("dx", "dy", "radius", "is_boss", "is_intangible", "attacking")}
     pf = {k: S.PROJECTILE_FEATURES.index(k) for k in ("dx", "dy", "vx", "vy", "radius")}
     hf = {k: S.HAZARD_FEATURES.index(k) for k in S.HAZARD_FEATURES}
     plf = {k: S.PLAYER_FEATURES.index(k)
@@ -84,7 +85,8 @@ def build(session: Path, start: int, steps: int) -> dict:
             "ctl": bool(data["meta/control"][i]),
             "win": _dominant(data["obs/tiles"][i]).tolist(),
             "e": [[_r(r[ef["dx"]]), _r(r[ef["dy"]]), _r(r[ef["radius"]]), int(r[ef["is_boss"]]),
-                   int(r[ef["is_intangible"]])] for r in data["obs/enemies"][i][em]],
+                   int(r[ef["is_intangible"]]), int(r[ef["attacking"]])]
+                  for r in data["obs/enemies"][i][em]],
             "ep": [[_r(r[pf[k]]) for k in ("dx", "dy", "vx", "vy", "radius")]
                    for r in data["obs/projectiles"][i][pm]],
             "eh": [[_r(r[hf[k]]) for k in S.HAZARD_FEATURES] for r in data["obs/hazards"][i][hm]],
