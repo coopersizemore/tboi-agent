@@ -347,3 +347,50 @@ def test_combat_does_not_dither_in_front_of_a_rock():
     changes = sum(a != b for a, b in zip(moves, moves[1:], strict=False))
     assert changes <= 2, moves
     assert moves[-1] != 0
+
+
+def test_combat_scores_danger_after_being_blocked():
+    # Flush against the west wall with an enemy on top of us: pushing west goes
+    # nowhere, so it must cost at least as much as standing still. (Cutting a
+    # blocked trajectory short used to drop its remaining danger, so pushing
+    # into walls looked safest: seen pinning the bot in a corner during a boss.)
+    from agent.baseline_combat import _Threats
+    from agent.physics import predict
+    x0 = tile_center(0, 0)[0] + 20 + 10.5                         # wall edge + radius
+    w = world_of(player={"x": x0, "y": tile_center(1, 4)[1], "vx": 0.0, "vy": 0.0},
+                 npcs=[npc(1.4, 4)])
+    th, p = _Threats(w, False), w.player
+    cost = {m: th.cost(predict(p.x, p.y, 0, 0, m, 1.0, 10), p.r)[0] for m in range(S.N_MOVE)}
+    assert cost[MOVE["W"]] > 0.8 * cost[MOVE["none"]]    # old code: ~0.1x
+
+
+def test_combat_moves_out_of_bomb_blast():
+    x, y = tile_center(7, 4)
+    w = world_of(player=at(7, 4), bombs=[{"x": x + 15, "y": y, "vx": 0, "vy": 0, "size": 10,
+                                          "var": 3, "age": 30, "radius_mult": 1.0}])
+    move, _ = BaselineCombat().act(w)
+    assert S.MOVE_VEC[move][0] < 0                                  # away from the bomb (west)
+
+
+def test_combat_avoids_jumping_boss_landing_zone():
+    x, y = tile_center(7, 4)
+    w = world_of(player=at(7, 4), npcs=[npc(7.6, 4, coll=0, boss=True, size=30)])
+    move, _ = BaselineCombat().act(w)
+    assert S.MOVE_VEC[move][0] < 0                                  # moves away, west
+
+
+def test_paths_keep_away_from_fires():
+    from agent.astar import COST_NEAR_FIRE, room_cost
+    x, y = tile_center(7, 4)
+    w = world_of(npcs=[npc(7, 4, type=33, var=1, coll=4)])
+    cost = room_cost(w)
+    assert cost[4, 8] == 1.0 + COST_NEAR_FIRE and cost[4, 10] == 1.0
+
+
+def test_act_messages_carry_agent_debug():
+    agent = AgentController("fight")
+    b = Bridge(mode="control", controller=agent)
+    b.handle({"v": S.SCHEMA_VERSION, "t": "hello"})
+    replies, _ = b.handle(raw_obs(mode="control", npcs=[npc(10, 4)]))
+    dbg = replies[-1]["dbg"]
+    assert dbg["mode"] == "combat" and dbg["tier"] == "low" and dbg["target"][0] == 10

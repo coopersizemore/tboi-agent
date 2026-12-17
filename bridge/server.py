@@ -81,6 +81,10 @@ class Controller:
         """Short text for the once-a-second report line."""
         return None
 
+    def debug(self) -> dict | None:
+        """What the controller was doing for the last act (logged with it, for audits)."""
+        return None
+
 
 class PatternController(Controller):
     """Fixed movement patterns for testing input injection (no learning)."""
@@ -304,8 +308,12 @@ class Bridge:
             return None
         if self.delay_ms:
             time.sleep(self.delay_ms / 1000)   # simulate a slow policy
-        return {"v": S.SCHEMA_VERSION, "t": "act", "frame": frame,
-                "move": move, "shoot": shoot, "use_active": 0}
+        act = {"v": S.SCHEMA_VERSION, "t": "act", "frame": frame,
+               "move": move, "shoot": shoot, "use_active": 0}
+        dbg = self.controller.debug()
+        if dbg:
+            act["dbg"] = dbg      # ignored by the mod; kept in raw.jsonl.gz
+        return act
 
 
 # --------------------------------------------------------------------------- serving

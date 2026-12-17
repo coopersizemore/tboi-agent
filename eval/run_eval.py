@@ -141,7 +141,8 @@ class EvalController(Controller):
             if self.state == "running":
                 self._finish("skipped")
             else:
-                print(f"skip: no seed is playing right now (state: {self.state})")
+                print(f"skip: no seed is playing right now (state: {self.state})"
+                      + (": the eval is finished, type `quit`" if self.state == "done" else ""))
             return True
         return self.agent.user_command(line)
 
@@ -149,9 +150,15 @@ class EvalController(Controller):
         if self.state == "running":
             return f"seed {self.index + 1}/{len(self.suite.seeds)} {self.seed} | " \
                    + self.agent.status()
+        if self.state == "done":
+            return (f"EVAL FINISHED ({len(self.results)} seeds): the agent is idle. "
+                    "Type `quit` in the terminal. F5 lets you play.")
         if self.harvest:
             return f"harvesting {len(self.harvested)}/{self.harvest}"
         return self.state
+
+    def debug(self) -> dict | None:
+        return self.agent.debug() if self.state == "running" else {"eval": self.state}
 
     # ------------------------------------------------------------------ flow
 

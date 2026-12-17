@@ -31,6 +31,7 @@ blocklist = [
   222,  # ANTI_GRAVITY: tears hang while fire is held
   229,  # MONSTROS_LUNG: charge shot
   233,  # TINY_PLANET: orbiting tears
+  276,  # ISAACS_HEART: only the trailing heart takes damage; the fighter ignores it
   316,  # CURSED_EYE: charge shot, teleports when hit mid-charge
   329,  # LUDOVICO_TECHNIQUE: steered tear
   358,  # THE_WIZ: diagonal tears

@@ -29,6 +29,7 @@ from bridge.encode import CH
 HORIZON = 10                 # game updates simulated per candidate move
 PROJ_MARGIN = 10.0           # world units of clearance wanted from projectiles
 ENEMY_MARGIN = 24.0          # ... from enemy bodies
+AIRBORNE_MARGIN = 48.0       # ... from where a jumping (intangible) enemy will come down
 BOMB_BLAST = S.BOMB_BLAST_RADIUS
 
 
@@ -212,11 +213,16 @@ class _Threats:
     """Everything that can hurt, pre-extracted once per decision step."""
 
     def __init__(self, world: World, can_fly: bool):
+        p = world.player
+        self.start = (p.x, p.y)
         self.grid = world.grid
         self.can_fly = can_fly
         self.projectiles = world.projectiles
         self.enemies = ([e for e in world.enemies if e.active and e.tangible] + world.fires
                         + world.slots)
+        # Intangible but active: mid-jump (Monstro, leaping spiders) or burrowed.
+        # They come back down roughly where they are now, so keep clear.
+        self.airborne = [e for e in world.enemies if e.active and not e.tangible]
         raw = world.raw
         self.creep = [] if can_fly else [(c["x"], c["y"], c["size"]) for c in raw.get("creep", [])]
         self.bombs = [(b["x"], b["y"], BOMB_BLAST * (b.get("radius_mult") or 1.0),
@@ -231,13 +237,20 @@ class _Threats:
         total = 0.0
         k = 0.7 * pr                              # hitbox corners, not just the center
         reach = len(traj)
+        stop = None                               # where the player stops on hitting something
         for t, (x, y) in enumerate(traj, start=1):
             w = 1.0 if t <= 4 else 0.6
-            if not all(g.walkable(*g.tile_of(x + ox, y + oy), self.can_fly)
-                       for ox, oy in ((0, 0), (-k, -k), (k, -k), (-k, k), (k, k))):
+            if stop is None and not all(
+                    g.walkable(*g.tile_of(x + ox, y + oy), self.can_fly)
+                    for ox, oy in ((0, 0), (-k, -k), (k, -k), (-k, k), (k, k))):
                 total += 2.0 * w                  # pressing into a wall or obstacle
                 reach = t - 1
-                break
+                stop = traj[t - 2] if t > 1 else self.start
+            if stop is not None:
+                # Blocked: the player stays put for the rest of the horizon and
+                # is still exposed there. (Cutting the trajectory short instead
+                # made "push into the wall" look safer than walking away.)
+                x, y = stop
             c, r = g.tile_of(x, y)
             if g.classes[r, c, CH["spikes"]]:
                 total += 6.0 * w
@@ -254,9 +267,16 @@ class _Threats:
             for cx, cy, cs in self.creep:
                 if math.hypot(cx - x, cy - y) < cs + pr:
                     total += 1.5 * w
+            for e in self.airborne:
+                d = math.hypot(e.x - x, e.y - y) - e.r - pr
+                if d < AIRBORNE_MARGIN:
+                    total += 6.0 * w * (AIRBORNE_MARGIN - d) / AIRBORNE_MARGIN
             for bx, by, rad, _age in self.bombs:
-                if math.hypot(bx - x, by - y) < rad + pr:
-                    total += 6.0 * w
+                d = math.hypot(bx - x, by - y)
+                if d < rad + pr:
+                    # Graded, so every spot in the blast has a way out (flat cost
+                    # left the bot sitting in a corner while bombs went off).
+                    total += 10.0 * w * (1.0 + (rad + pr - d) / (rad + pr))
             for sx, sy, ex, ey, size in self.lasers:
                 if _seg_dist(x, y, sx, sy, ex, ey) < size + pr + 6:
                     total += 12.0 * w

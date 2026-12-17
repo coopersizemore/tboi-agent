@@ -96,6 +96,18 @@ class AgentController(Controller):
             s += " | " + ",".join(f"{k}:{v}" for k, v in sorted(notable.items()))
         return s
 
+    def debug(self) -> dict:
+        d = {"task": self.task, "mode": self.mode, "tier": self.tier, "goal": self.goal.kind,
+             "room": self.world.room_id}
+        if self.goal.kind == "door":
+            d["slot"], d["to"] = self.goal.slot, self.goal.target_room
+        cd = self.room.combat.debug
+        if self.mode in ("combat", "wait") and cd.goal is not None:
+            d["spot"] = [round(cd.goal[0]), round(cd.goal[1])]
+            if cd.target is not None:
+                d["target"] = [cd.target.type, round(cd.target.x), round(cd.target.y)]
+        return d
+
     # ------------------------------------------------------------------ goals
 
     def _goal(self, step: int) -> Goal:

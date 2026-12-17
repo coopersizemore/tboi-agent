@@ -7,4 +7,4 @@ max_steps = 27000      # decision steps per seed (30 min of game time)
 room_steps = 3600      # steps in one room before the seed counts as stuck (4 min)
 
 # Fill with: python -m eval.run_eval --harvest 10
-seeds = ["XTMH 711Z", "ASSR 7W04", "HV3D E8J2", "SEGW RCSJ", "MKH6 RW68", "RWKA ZRHQ", "D8CK GWMJ", "6YKR 1NW7", "B0V0 4JEC", "BSVP PSTN"]
+seeds = ["J7ZG 8CXZ", "AGCL 77HQ", "A7YQ 8DRK", "NTD0 NQLA", "7QFD GSBK", "QXMN K4AA", "93AA WKYZ", "Q160 KBVD", "CDYY M1SN", "D2YC 3Y9J"]

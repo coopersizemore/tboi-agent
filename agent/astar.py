@@ -20,6 +20,7 @@ INF = math.inf
 COST_FLOOR = 1.0
 COST_SPIKES = 25.0
 COST_SHOOTABLE = 6.0     # passable for planning: the controller shoots it first (BLOCKED)
+COST_NEAR_FIRE = 3.0     # tiles next to a fireplace
 
 
 def cost_map(grid: Grid, can_fly: bool = False, through_shootable: bool = True) -> np.ndarray:
@@ -44,6 +45,13 @@ def room_cost(world: World) -> np.ndarray:
         c, r = grid.tile_of(f.x, f.y)
         if grid.inside(c, r) and cost[r, c] < INF:
             cost[r, c] = COST_SHOOTABLE
+        # Fires hurt on contact and their hitbox spills over: keep a tile away
+        # when there's room (seen: walked past a red fire to reach a plate).
+        for dc in (-1, 0, 1):
+            for dr in (-1, 0, 1):
+                nc, nr = c + dc, r + dr
+                if (dc or dr) and grid.inside(nc, nr) and cost[nr, nc] < COST_SHOOTABLE:
+                    cost[nr, nc] += COST_NEAR_FIRE
     for sl in world.slots:
         c, r = grid.tile_of(sl.x, sl.y)
         if grid.inside(c, r):
