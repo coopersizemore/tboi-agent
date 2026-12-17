@@ -394,3 +394,17 @@ def test_act_messages_carry_agent_debug():
     replies, _ = b.handle(raw_obs(mode="control", npcs=[npc(10, 4)]))
     dbg = replies[-1]["dbg"]
     assert dbg["mode"] == "combat" and dbg["tier"] == "low" and dbg["target"][0] == 10
+
+
+def test_waits_on_fresh_pedestal_instead_of_writing_it_off():
+    # Boss items spawn with Wait=20: touching one then does nothing. The bot used
+    # to mark it "touched" on arrival and never come back for it.
+    rc = RoomController()
+    p = at(7, 4)
+    item = {"x": p["x"] + 4, "y": p["y"], "var": 100, "sub": 1, "price": 0, "wait": 15}
+    w = world_of(**clear_room(player=p, pickups=[item]))
+    out = rc.act(w, Goal("trapdoor"), step=1)
+    assert out.mode == "cleanup" and 1 not in rc.touched_items
+    w.update(raw_obs(**clear_room(player=p, pickups=[{**item, "wait": 0}])))
+    rc.act(w, Goal("trapdoor"), step=2)
+    assert 1 in rc.touched_items                    # now it counts as taken

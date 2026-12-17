@@ -212,6 +212,11 @@ class RoomController:
         st.cleanup += 1
         dist, pk, tile = min(wanted, key=lambda w: w[0])
         if dist < PICKUP_REACH and pk.var == PICKUP_COLLECTIBLE:
+            if pk.wait > 0:
+                # Fresh pedestal (boss items): it can't be taken for ~20 frames.
+                # Stand on it until it can; don't write it off as touched yet.
+                move = 0 if dist < 6 else direction_to_move(pk.x - p.x, pk.y - p.y)
+                return RoomOutput(move, 0, "cleanup", "mid")
             self.touched_items.add(pk.sub)
             active = world.stats.get("active")
             if active:

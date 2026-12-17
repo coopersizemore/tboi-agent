@@ -80,6 +80,7 @@ class Pickup:
     var: int
     sub: int
     price: int
+    wait: int = 0         # frames until it can be picked up (fresh pedestals start at 20)
 
 
 @dataclass
@@ -285,5 +286,6 @@ class World:
 
     @property
     def pickups(self) -> list[Pickup]:
-        return [Pickup(p["x"], p["y"], p["var"], p.get("sub", 0), p.get("price", 0))
+        return [Pickup(p["x"], p["y"], p["var"], p.get("sub", 0), p.get("price", 0),
+                       int(p.get("wait") or 0))
                 for p in self.raw.get("pickups", [])]
