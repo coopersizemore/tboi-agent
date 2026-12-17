@@ -152,7 +152,7 @@ class BaselineCombat:
         """
         if not targets:
             return None
-        dist = {id(e): _walk_dist(grid, from_player, e) for e in targets}
+        dist = {id(e): walk_dist(grid, from_player, e) for e in targets}
         best = min(targets, key=lambda e: dist[id(e)])
         if self.chase_xy is not None:
             px, py = self.chase_xy
@@ -234,7 +234,7 @@ class BaselineCombat:
         return best, best_cost
 
 
-def _walk_dist(grid, field: np.ndarray, e: Enemy) -> float:
+def walk_dist(grid, field: np.ndarray, e: Enemy) -> float:
     c, r = grid.tile_of(e.x, e.y)
     d = field[r, c] if grid.inside(c, r) else math.inf
     # Enemies often stand on (or fly over) tiles we can't enter: fall back to

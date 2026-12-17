@@ -26,7 +26,7 @@ from pathlib import Path
 import numpy as np
 
 from agent.astar import COST_SHOOTABLE, INF, distance_field, room_cost
-from agent.baseline_combat import BaselineCombat
+from agent.baseline_combat import BaselineCombat, walk_dist
 from agent.navigation import (
     Navigator,
     avoid_spikes,
@@ -57,6 +57,8 @@ CLEAR_FIGHT_LIMIT = 600   # steps spent fighting leftovers in an already clear r
 CLEANUP_LIMIT = 450       # steps spent collecting pickups per room
 PUSH_LIMIT = 40           # steps pushing into a door before calling it failed
 WANDER_STEPS = 30         # length of a STUCK random walk
+COMBAT_STALL = 60         # steps (4 s) of combat without moving a tile or hurting anything
+APPROACH_STEPS = 150      # steps (10 s) at most walking the A* path to the nearest enemy
 PICKUP_REACH = 24.0       # world units: close enough that the pickup was collected
 CHEST_OPENED = 0          # ChestSubType
 COLLECTIBLE_NULL = 0      # empty pedestal
@@ -170,6 +172,9 @@ class _RoomState:
     push_since: int = 0
     wander_until: int = -1
     wander_move: tuple[int, int] = (0, 0)
+    stall: tuple[int, float, float, float] | None = None   # combat watchdog (step, x, y, hp)
+    approach_until: int = -1
+    approach_hp: float = 0.0
     ignored: set[tuple[int, int, int]] = field(default_factory=set)   # pickups (var, col, row)
 
 
@@ -231,8 +236,7 @@ class RoomController:
             if world.room_clear:
                 st.clear_fight += 1
             st.wait_since = None
-            move, shoot = self.combat.act(world)
-            return RoomOutput(move, shoot, "combat", "low")
+            return self._combat(world, step)
         if world.room_clear or st.wait_timed_out:
             return None
         if self._unpressed_plates(world) and not any(e.active for e in world.enemies):
@@ -245,6 +249,53 @@ class RoomController:
         st.wait_timed_out = True
         self.counts["wait_timeout"] += 1
         return RoomOutput(0, 0, "wait", "mid", "wait_timeout")
+
+    def _combat(self, world: World, step: int) -> RoomOutput:
+        """The combat bot, with a watchdog that walks it to the enemies when it stalls.
+
+        The combat bot only looks 10 updates ahead, so it can't follow a long or
+        winding route: in a room of 1-tile corridors every move hit a wall within
+        that window and it stood still for 2300 steps; behind a poop-sealed
+        pocket it stood still for 1800. When it neither moves a tile nor hurts
+        anything for COMBAT_STALL steps, APPROACH: follow the A* path (shooting
+        poop in the way) to the nearest enemy, ignoring danger, until something
+        takes damage or APPROACH_STEPS pass. A slow, hit-taking baseline is fine;
+        a stuck one isn't.
+        """
+        st = self.state
+        move, shoot = self.combat.act(world)
+        p, targets = world.player, world.targets
+        hp = sum(e.hp for e in targets)
+        if step < st.approach_until:
+            if hp < st.approach_hp - 0.5:
+                st.approach_until = -1               # hurting something again: done
+            else:
+                return self._approach(world, step, move, shoot)
+        s = st.stall
+        if (s is None or math.hypot(p.x - s[1], p.y - s[2]) > S.TILE or hp < s[3] - 0.5):
+            st.stall = (step, p.x, p.y, hp)
+        elif step - s[0] > COMBAT_STALL:
+            self.counts["combat_stall"] += 1
+            st.stall = (step + APPROACH_STEPS, p.x, p.y, hp)
+            st.approach_until, st.approach_hp = step + APPROACH_STEPS, hp
+            return self._approach(world, step, move, shoot)
+        return RoomOutput(move, shoot, "combat", "low")
+
+    def _approach(self, world: World, step: int, move: int, shoot: int) -> RoomOutput:
+        grid, p = world.grid, world.player
+        cost = self._cost(world)
+        field = distance_field(avoid_spikes(grid, cost), grid.tile_of(p.x, p.y))
+        target = min(world.targets, key=lambda e: walk_dist(grid, field, e))
+        c, r = grid.tile_of(target.x, target.y)
+        tile = (min(max(c, 0), grid.w - 1), min(max(r, 0), grid.h - 1))
+        out = self._navigate(world, cost, tile, step, "approach", arrive=S.TILE)
+        if out.mode == "blocked":
+            return RoomOutput(out.move, out.shoot, "approach", "low")
+        if out.event == "arrived":                   # next to it: the combat bot's move
+            return RoomOutput(move, shoot, "approach", "low")
+        if out.event == "no_path":
+            self.state.wander_until = step + WANDER_STEPS     # nowhere to go: shake loose
+        return RoomOutput(out.move, shoot, out.mode, "low", out.event)
 
     def _puzzle(self, world: World, cost: np.ndarray, step: int) -> RoomOutput | None:
         if world.room_clear:

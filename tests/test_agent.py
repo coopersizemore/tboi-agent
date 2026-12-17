@@ -617,3 +617,41 @@ def test_cursed_penny_is_blocklisted():
     assert not pol.wants(Pickup(0, 0, 350, 172, 0), empty)
     assert not pol.wants(Pickup(0, 0, 350, 172 | 0x8000, 0), empty)   # golden
     assert pol.wants(Pickup(0, 0, 350, 5, 0), empty)
+
+
+# ------------------------------------------- never stuck in combat (2026-12-17 eval)
+
+def _walk_sim(rc: RoomController, room: dict, player: tuple[float, float],
+              npcs: list[dict], steps: int) -> list[tuple[float, float]]:
+    """Crude kinematics: 9 units per step along the chosen move, sliding along obstacles."""
+    x, y = player
+    trail = []
+    for step in range(1, steps + 1):
+        w = world_of(player={"x": x, "y": y, "vx": 0.0, "vy": 0.0}, npcs=npcs, room=room)
+        out = rc.act(w, Goal(), step)
+        vx, vy = S.MOVE_VEC[out.move]
+        n = math.hypot(vx, vy) or 1.0
+
+        g = w.grid
+        for nx, ny in ((x + 9 * vx / n, y + 9 * vy / n), (x + 9 * vx / n, y), (x, y + 9 * vy / n)):
+            if all(g.walkable(*g.tile_of(nx + ox, ny + oy)) for ox in (-7, 7) for oy in (-7, 7)):
+                x, y = nx, ny
+                break
+        trail.append((x, y))
+    return trail
+
+
+def test_combat_never_stands_still_in_winding_corridors():
+    # From a real run: a room of 1-tile corridors, spiders far away along them.
+    # The combat bot's 10-update rollouts hit a wall whichever way, so it stood
+    # still for 2300 steps. The watchdog walks the A* path instead.
+    rocks = []
+    for i, c in enumerate((2, 4, 6, 8, 10, 12)):
+        rows = range(2, 8) if i % 2 == 0 else range(1, 7)
+        rocks += [(c, r) for r in rows]
+    room = {"grid": grid_1x1(_cells(rocks=rocks))}
+    enemy = npc(5, 4)
+    trail = _walk_sim(RoomController(), room, tile_center(13, 6), [enemy], 500)
+    w = world_of(player=at(13, 6), room=room)
+    cols = {w.grid.tile_of(x, y)[0] for x, y in trail}
+    assert min(cols) <= 5, sorted(cols)              # reached the enemy's corridor

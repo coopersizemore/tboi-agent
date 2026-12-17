@@ -139,17 +139,26 @@ def crosses_spikes(grid, start: tuple[float, float], end: tuple[float, float]) -
     return False
 
 
+HITBOX = 8.0               # world units: half-width of the corridor the player sweeps
+
+
 def _straight_clear(grid, cost, start: tuple[float, float], tile: tuple[int, int]) -> bool:
-    """True if every tile sampled on the straight line to `tile` is plain floor."""
+    """True if the player's hitbox, moved straight to `tile`, stays on plain floor.
+
+    Checking only the center line steered the player along a 1-tile corridor
+    while its hitbox still overlapped the rock at the corner, so it caught there.
+    """
     tx, ty = grid.center(*tile)
     sx, sy = start
     n = max(2, int(math.hypot(tx - sx, ty - sy) / 4))   # fine enough not to skip a tile corner
     for i in range(1, n + 1):
         x = sx + (tx - sx) * i / n
         y = sy + (ty - sy) * i / n
-        c, r = grid.tile_of(x, y)
-        if not grid.inside(c, r) or cost[r, c] != 1.0:
-            return False
-        if grid.classes[r, c, CH["spikes"]]:
-            return False
+        for ox, oy in ((0, 0), (-HITBOX, -HITBOX), (HITBOX, -HITBOX),
+                       (-HITBOX, HITBOX), (HITBOX, HITBOX)):
+            c, r = grid.tile_of(x + ox, y + oy)
+            if not grid.inside(c, r) or cost[r, c] != 1.0:
+                return False
+            if grid.classes[r, c, CH["spikes"]]:
+                return False
     return True

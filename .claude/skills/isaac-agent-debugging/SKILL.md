@@ -49,6 +49,8 @@ Rebuild the situation with `tests/fixtures.py` (a room grid with the obstacle, N
 - Combat plans with spikes impassable (`avoid_spikes`). A 25-per-tile A* spike cost still lost to the walk term, so the bot walked over spikes to a firing spot.
 - Judge a move's **walk term at the best point it passes through** (plus a quarter of the end point's). By end point alone, every move past the mouth of a 1-tile gap overshot it or hit the rock beside it, and standing still won: 3600 steps next to a Horf.
 - **Stall fallback**: 6 s of neither moving a tile nor lowering target HP bans the current firing spot for the room (`BaselineCombat.banned`).
+- **Combat watchdog (room controller)**: 4 s of combat without moving a tile or lowering target HP switches to `approach` mode for up to 10 s. It follows the A* path to the nearest enemy (shooting blockers) and ignores danger. The 10-update rollout can't follow winding routes: in a room of 1-tile corridors it stood still for 2300 steps, and behind a poop-sealed pocket for 1800. The user's priority for the baseline is **never stuck**, even at the cost of hits.
+- The navigator's straight-line look-ahead checks the **hitbox corners**, not just the center line. Otherwise it steers along a corridor while the hitbox still overlaps the corner rock.
 
 **Room controller**
 - A fresh pedestal has `Wait > 0`: stand on it. Mark a collectible "touched" (the guard against active-item swap loops) only when it was actually pickable.
