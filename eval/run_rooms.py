@@ -34,6 +34,7 @@ from agent.controller import AgentController
 from agent.damage import DamageLog
 from bridge import schema as S
 from bridge.server import Controller, serve
+from eval.aggregate import UNSCORED
 from eval.run_eval import RESULTS, _count, _git_rev, same_seed
 
 SUITES = Path(__file__).parent / "suites"
@@ -307,7 +308,7 @@ class RoomEvalController(Controller):
 
 
 def summarize(results: list[dict], suite: RoomSuite, player: str, rev: str | None = None) -> str:
-    scored = [r for r in results if r["outcome"] not in ("empty", "setup_failed", "retried")]
+    scored = [r for r in results if r["outcome"] not in UNSCORED]
     normal = [r for r in scored if not r["boss"]]
     boss = [r for r in scored if r["boss"]]
     lines = [

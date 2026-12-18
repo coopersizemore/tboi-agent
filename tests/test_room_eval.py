@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from bridge.server import Bridge, Controller
 from eval.catalog import ITEM_ACTIVE, Catalog, CatalogController
 from eval.room_suite import draw_items, generate, load_holdout, write_suite
@@ -261,3 +263,16 @@ def test_perf_table_skips_restarts():
     t = table(rows, bucket_s=2.0)
     assert round(t[0]["fps"]) == 30 and round(t[1]["fps"]) == 15
     assert t[1]["slow_per_obs"] == 4
+
+
+def test_aggregate_skips_unscored_room_outcomes(tmp_path):
+    from eval.aggregate import load_run, report
+    base = {"hits": {}, "hits_total": 0, "hits_per_room": 0, "rooms_entered": 1,
+            "floors_cleared": 0, "stage_reached": 1, "counts": {}}
+    rows = [base | {"seed": "r001", "outcome": "success"},
+            base | {"seed": "r002", "outcome": "empty"},
+            base | {"seed": "r003", "outcome": "death"}]
+    (tmp_path / "results.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+    run = load_run(str(tmp_path))
+    text = report([run])
+    assert "**1/2 = 50%**" in text and "not scored: empty 1" in text and "r002" not in text

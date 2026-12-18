@@ -23,12 +23,17 @@ from pathlib import Path
 
 from eval.run_eval import RESULTS, _p90
 
+# Room-eval outcomes that say nothing about the player (no enemies in the room,
+# the setup failed, the human retried): left out of success and hit rates.
+UNSCORED = ("empty", "setup_failed", "retried")
+
 
 @dataclass
 class Run:
     name: str
     commit: str
     results: list[dict]
+    unscored: dict[str, int] | None = None
 
 
 def load_run(arg: str) -> Run:
@@ -43,7 +48,11 @@ def load_run(arg: str) -> Run:
         m = re.search(r"commit `([^`]+)`", summary.read_text(encoding="utf-8"))
         if m:
             commit = m.group(1)
-    return Run(path.name, commit, results)
+    unscored: dict[str, int] = {}
+    for r in results:
+        if r["outcome"] in UNSCORED:
+            unscored[r["outcome"]] = unscored.get(r["outcome"], 0) + 1
+    return Run(path.name, commit, [r for r in results if r["outcome"] not in UNSCORED], unscored)
 
 
 def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
@@ -154,9 +163,14 @@ def _block(title: str, runs: list[Run]) -> list[str]:
         f"- hits by tier: {', '.join(f'{k} {v}' for k, v in sorted(s['tiers'].items()))}",
         f"- stuck {s['counts'].get('stuck', 0)}, door fails {s['counts'].get('door_failed', 0)}, "
         f"timeouts {s['outcomes'].get('timeout', 0)}",
-        "",
     ]
-    return lines
+    unscored: dict[str, int] = {}
+    for run in runs:
+        for k, v in (run.unscored or {}).items():
+            unscored[k] = unscored.get(k, 0) + v
+    if unscored:
+        lines.append("- not scored: " + ", ".join(f"{k} {v}" for k, v in sorted(unscored.items())))
+    return lines + [""]
 
 
 def report(base: list[Run], vs: list[Run] | None = None) -> str:
