@@ -53,7 +53,8 @@ BS.__band = function(a, b) return BitSet128(a.l & b.l, a.h & b.h) end
 BS.__eq = function(a, b) return a.l == b.l and a.h == b.h end
 TearFlags = {TEAR_NORMAL=BitSet128(0,0), TEAR_SPECTRAL=BitSet128(1,0), TEAR_PIERCING=BitSet128(2,0), TEAR_HOMING=BitSet128(4,0)}
 REGISTERED = {}
-function RegisterMod() return {AddCallback=function(self, id, fn) REGISTERED[id]=function(...) return fn(self, ...) end end} end
+function RegisterMod() return {AddCallback=function(self, id, fn) REGISTERED[id]=function(...) return fn(self, ...) end end,
+  RemoveCallback=function(self, id, fn) REGISTERED[id]=nil end} end
 function include(name) return dofile("mod/" .. name .. ".lua") end
 FRAME = 0
 local function V(x,y) return {X=x,Y=y} end
@@ -92,7 +93,12 @@ local room = {
   GetGridCollision=function(_, i) return colls[i] end,
   GetDoor=function(_, slot) if slot == 1 then return {TargetRoomType=1, TargetRoomIndex=60, GetGridIndex=function() return 7 end, IsOpen=function() return false end, IsLocked=function() return false end} end end,
 }
-local level = {GetStage=function() return 1 end, GetStageType=function() return 0 end, GetCurrentRoomIndex=function() return 84 end, GetCurrentRoomDesc=function() return {ListIndex=3, Data={Variant=1012, Subtype=0}} end, GetCurses=function() return 2 end, GetRoomByIdx=function(self, i) return {ListIndex=i, Clear=false, VisitedCount=0, Data={}} end}
+local level = {GetStage=function() return 1 end, GetStageType=function() return 0 end, GetCurrentRoomIndex=function() return 84 end, GetCurrentRoomDesc=function() return {ListIndex=3, Data={Variant=1012, Subtype=0}} end, GetCurses=function() return 2 end, GetRoomByIdx=function(self, i) return {ListIndex=i, Clear=false, VisitedCount=0, Data={}} end,
+  GetRooms=function() return {Size=2, Get=function(_, i)
+    local spawns = {Size=2, Get=function(_, j) return {PickEntry=function(_, r) return {Type=(j == 0) and 10 or 1000, Variant=0, Subtype=0} end} end}
+    return {Data={Type=(i == 0) and 1 or 5, Variant=100 + i, Subtype=0, Shape=1, StageID=1, Difficulty=5, Name="room " .. i, Spawns=spawns}} end} end}
+ItemConfig = {TAG_QUEST = 1 << 15}
+CollectibleType = {NUM_COLLECTIBLES = 205}
 PLAYER = {Position=V(340,300), Velocity=V(0.5,0), Size=10, ControllerIndex=4294967294, MoveSpeed=1, MaxFireDelay=10, FireDelay=3,
   ShotSpeed=1, TearRange=260, Damage=3.5, CanFly=false, Luck=1, TearFlags=BitSet128(1,0)}
 function PLAYER:GetPlayerType() return 0 end
@@ -121,7 +127,10 @@ function Game() return {Difficulty=0, GetFrameCount=function() return FRAME end,
   GetSeeds=function() return {GetStartSeedString=function() return "GGGG GGGG" end} end} end
 Isaac = {GetPlayer=function() return PLAYER end, GetFrameCount=function() return FRAME*2 end, RenderText=function(t) LAST_TEXT = t end,
   ExecuteCommand=function(c) return "ran " .. c end, GetRoomEntities=function() return ENTS end, GetTime=function() return 0 end,
-  GetItemConfig=function() return {GetCollectible=function() return {MaxCharges=6} end} end}
+  GetItemConfig=function() return {GetCollectible=function(_, id)
+    if id == 150 then return nil end   -- an unused id
+    return {MaxCharges=6, Type=(id %% 7 == 0) and 3 or 1, Hidden=false, Quality=2, Name="#ITEM_" .. tostring(id),
+            HasTags=function(_, t) return id == 3 end} end} end}
 Input = {IsActionPressed=function(a, i) return a == 2 end, IsButtonPressed=function(k, i) return k == 294 and FRAME >= 10 and FRAME < 14 end}
 Keyboard = {KEY_F5=294, KEY_F6=295, KEY_F7=296, KEY_F8=297}
 dofile("mod/main.lua")
@@ -147,12 +156,30 @@ for ver in ("lua53", "lua54"):
         L.globals().py_recv = lambda: inbox.pop(0) if inbox else None
         L.execute(FAKE)
         G = L.globals(); reg = G.REGISTERED
+        assert reg[13] is None, "MC_INPUT_ACTION registered before control mode"
         reg[15](False)                                    # MC_POST_GAME_STARTED
         for f in range(0, 40):
             G.FRAME = f
             reg[1](); reg[2]()                             # POST_UPDATE, POST_RENDER
+            if f == 5:   # control mode: the input hook is registered and answers
+                assert reg[13] is not None, "MC_INPUT_ACTION not registered in control mode"
+                reg[13](G.PLAYER, 0, 2); reg[13](G.PLAYER, 0, 9)  # INPUT_ACTION
         reg[11](G.PLAYER, 1, 1 << 16, None, 30)            # ENTITY_TAKE_DMG
-        reg[13](G.PLAYER, 0, 2); reg[13](G.PLAYER, 0, 9)  # INPUT_ACTION
+        # Room eval catalog dumps (eval/catalog.py): commands read in POST_RENDER.
+        for what in ("rooms", "items"):
+            inbox.append(json.dumps({"v": 5, "t": "cmd", "name": "catalog", "args": {"what": what}}))
+        reg[2]()
+        rooms = [m for m in sent if m.get("name") == "catalog_rooms"]
+        assert rooms and "error" not in rooms[-1], f"room dump failed: {rooms}"
+        assert [(r["type"], r["variant"], list(r["ents"])) for r in rooms[-1]["rooms"]] == [(1, 100, [10, 1000]), (5, 101, [10, 1000])], rooms[-1]
+        chunks = [m for m in sent if m.get("name") == "catalog_items"]
+        assert [(c["first"], c["last"], c["done"]) for c in chunks] == [(1, 100, False), (101, 200, False), (201, 204, True)], chunks
+        items = [it for c in chunks for it in c["items"]]
+        assert len(items) == 203 and all(it["id"] != 150 for it in items)
+        assert next(it for it in items if it["id"] == 3)["quest"] is True
+        assert next(it for it in items if it["id"] == 7)["type"] == 3
+        # F5 (frames 10-13) toggled the bridge to record mode: the hook must be gone.
+        assert br.mode == "record" and reg[13] is None, "MC_INPUT_ACTION still registered in record mode"
         log.close()
         obs = [m for m in sent if m["t"] == "obs"]
         o = obs[-1]
@@ -161,6 +188,7 @@ for ver in ("lua53", "lua54"):
         assert sum(m["timeout"] for m in obs) == 0, "lockstep timeouts"
         assert any("grid" in m["room"] for m in obs), "grid never sent"
         assert len(d["meta/frame"]) == len(obs), "logged steps != observations"
+        assert all("lua_ms" in m and "render_max_ms" in m for m in obs[1:]), "timing fields missing"
         print(f"{ver}: OK  obs {len(obs)}  events {[m.get('name') for m in sent if m['t'] == 'event']}")
         print("  lists", {k: len(v) for k, v in o.items() if isinstance(v, list)})
         print("  status text:", G.LAST_TEXT)

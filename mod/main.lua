@@ -25,12 +25,14 @@ end
 local bridge = load_module("bridge_client")
 local extract = load_module("extract")
 local input = load_module("input")
+local catalog = load_module("catalog")
 
-local MOD_VERSION = "0.3.0"   -- 0.3: held trinkets/pocket items; input override answers entity-less queries
+local MOD_VERSION = "0.3.2"   -- 0.3.2: catalog dumps for the room eval; 0.3.1: input hook only in control, timing fields
 local SCHEMA_VERSION = 5       -- must match bridge/schema.py
 local DECISION_INTERVAL = 2    -- game updates per decision step
 local ACT_TIMEOUT = 1.0        -- seconds to wait for an action in control mode
 local RECONNECT_EVERY = 60     -- game updates between connection attempts
+local SLOW_FRAME_MS = 25       -- a render frame longer than this missed vsync (16.7 ms at 60 Hz)
 
 local mode = "record"
 local step = 0
@@ -40,6 +42,29 @@ local last_wait_ms = 0
 local stale_acts = 0
 local pending_cmds = {}        -- console commands to run outside MC_POST_UPDATE
 local shown_text = ""          -- one status line from the bridge (cmd "show")
+
+-- Timing, reported with each obs (raw fields; the encoder ignores them):
+-- the longest render frame and the count of slow ones since the last obs,
+-- time spent in our own callbacks, and the last obs's JSON encode + send.
+local last_render_t = nil
+local render_max_ms, slow_frames, lua_ms, last_send_ms = 0, 0, 0, 0
+
+-- MC_INPUT_ACTION is registered only while the agent drives the player.
+-- The engine asks it about every action many times a frame, and the game's
+-- main.lua only switches the engine->Lua hook on while some mod has it
+-- registered (SetBuiltInCallbackState), so in record mode it is pure overhead.
+local input_hooked = false
+local function set_override(on)
+  if not input then return end
+  input.override = on
+  if on == input_hooked then return end
+  if on then
+    mod:AddCallback(ModCallbacks.MC_INPUT_ACTION, mod.OnInputAction)
+  else
+    mod:RemoveCallback(ModCallbacks.MC_INPUT_ACTION, mod.OnInputAction)
+  end
+  input_hooked = on
+end
 
 local function send(msg)
   return bridge.send(msg, SCHEMA_VERSION)
@@ -72,7 +97,7 @@ end
 local function set_mode(m)
   mode = m
   input.clear()
-  input.override = (mode == "control")
+  set_override(mode == "control")
   event("mode", { mode = mode })
 end
 
@@ -86,6 +111,24 @@ end
 
 ---------------------------------------------------------------------------- messages
 
+-- Room eval catalog (eval/catalog.py): the current floor's rooms, or the item
+-- config table in chunks (one event per 100 ids keeps each line small).
+local ITEM_CHUNK = 100
+local function send_catalog(what)
+  if what == "rooms" then
+    local ok, dump = pcall(catalog.level_rooms)
+    event("catalog_rooms", ok and dump or { error = tostring(dump) })
+  elseif what == "items" then
+    local last = catalog.num_collectibles() - 1
+    for first = 1, last, ITEM_CHUNK do
+      local hi = math.min(first + ITEM_CHUNK - 1, last)
+      local ok, items = pcall(catalog.items, first, hi)
+      event("catalog_items", { first = first, last = hi, done = hi >= last,
+                               items = ok and items or nil, error = (not ok) and tostring(items) or nil })
+    end
+  end
+end
+
 local function handle(msg)
   if msg.t ~= "cmd" then return end
   local args = msg.args or {}
@@ -95,6 +138,8 @@ local function handle(msg)
     pending_cmds[#pending_cmds + 1] = args.command
   elseif msg.name == "show" and type(args.text) == "string" then
     shown_text = args.text
+  elseif msg.name == "catalog" and catalog then
+    send_catalog(args.what)
   end
 end
 
@@ -160,13 +205,13 @@ function mod:OnUpdate()
   if #load_errors > 0 then return end
   local frame = frame_now()
   if not bridge.connected() then
-    input.override = false
+    set_override(false)
     if frame - last_connect_try >= RECONNECT_EVERY or frame < last_connect_try then
       last_connect_try = frame
       try_connect()
     end
     if not bridge.connected() then return end
-    input.override = (mode == "control")
+    set_override(mode == "control")
   end
   if frame % DECISION_INTERVAL ~= 0 then return end
 
@@ -182,14 +227,24 @@ function mod:OnUpdate()
   obs.stale_acts = stale_acts
   obs.human = input.human_bits(player)
   obs.build_ms = bridge.now_ms() - t0   -- extraction cost (JSON encoding not included)
+  obs.send_ms = last_send_ms           -- previous obs: JSON encode + socket send
+  obs.render_max_ms = render_max_ms
+  obs.slow_frames = slow_frames
+  obs.lua_ms = lua_ms                  -- our callbacks since the last obs (lockstep wait excluded)
   stale_acts = 0
+  render_max_ms, slow_frames = 0, 0
+  local t_send = bridge.now_ms()
   if not send(obs) then return end
+  local t_sent = bridge.now_ms()
+  last_send_ms = t_sent - t_send
+  lua_ms = t_sent - t0
 
   if mode == "control" then
     wait_for_action(frame)
   else
     drain()
   end
+  lua_ms = lua_ms + (bridge.now_ms() - t_sent) - (mode == "control" and last_wait_ms or 0)
 end
 
 function mod:OnInputAction(entity, hook, action)
@@ -231,6 +286,13 @@ function mod:OnGameEnd(gameover)
 end
 
 function mod:OnRender()
+  local now = bridge and bridge.now_ms() or 0
+  if last_render_t then
+    local dt = now - last_render_t
+    if dt > render_max_ms then render_max_ms = dt end
+    if dt > SLOW_FRAME_MS then slow_frames = slow_frames + 1 end
+  end
+  last_render_t = now
   -- Read commands here too: MC_POST_UPDATE doesn't run while the game is paused
   -- or on the death screen, and the eval harness restarts runs from there.
   -- Safe in control mode: acts only arrive while OnUpdate is blocked waiting.
@@ -263,6 +325,7 @@ function mod:OnRender()
   if shown_text ~= "" and bridge.connected() then
     Isaac.RenderText(shown_text, 40, y + 12, 1, 1, 0.6, 0.8)
   end
+  if bridge then lua_ms = lua_ms + (bridge.now_ms() - now) end
 end
 
 function mod:OnUnload(unloaded)
@@ -271,7 +334,7 @@ function mod:OnUnload(unloaded)
 end
 
 mod:AddCallback(ModCallbacks.MC_POST_UPDATE, mod.OnUpdate)
-mod:AddCallback(ModCallbacks.MC_INPUT_ACTION, mod.OnInputAction)
+-- MC_INPUT_ACTION: added and removed by set_override (control mode only).
 mod:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, mod.OnTakeDamage, EntityType.ENTITY_PLAYER)
 mod:AddCallback(ModCallbacks.MC_POST_NEW_ROOM, mod.OnNewRoom)
 mod:AddCallback(ModCallbacks.MC_POST_NEW_LEVEL, mod.OnNewLevel)

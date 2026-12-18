@@ -18,6 +18,9 @@ Checked against IsaacDocs (rep) and the installed `enums.lua` on 2026-12-16 unle
 | RoomDescriptor | `Data` (RoomConfigRoom: `Variant`, `Subtype`, `Type`, `Name`, `Difficulty`, `Shape`), `ListIndex` (stable unique room id: use it as the room key), `Clear` (field, not method), `VisitedCount` | |
 | Room | `GetAliveBossesCount()`, `GetAliveEnemiesCount()`, `IsClear()`, `IsAmbushActive()`, `GetGridEntity(i)`, `GetGridCollision(i)`, `GetGridPosition(i)`, `GetGridWidth/Height/Size()`, `GetDoor(slot)`, `GetType()`, `GetRoomShape()`, `IsCurrentRoomLastBoss()`, `GetBossID()` | |
 | Game | `Difficulty`, `IsGreedMode()`, `TimeCounter`, `GetFrameCount()`, `GetSeeds():GetStartSeedString()` ("XXXX XXXX") | |
+| Level (room eval, 2026-12-18) | `GetRooms()` → list with `.Size` and `:Get(i)` (0-based) of RoomDescriptor | IsaacDocs; fake game only, not yet seen in game |
+| RoomConfigRoom (2026-12-18) | also `StageID` (stages.xml id: 0 special rooms, 1 basement, 4 caves, 7 depths...), `Spawns` (`.Size`, `:Get(i)` 0-based → RoomConfigSpawn: `X`, `Y`, `EntryCount`, `PickEntry(r)` → RoomConfigEntry `Type`/`Variant`/`Subtype`/`Weight`), `Width`, `Height`, `Weight`, `SpawnCount`, `OriginalVariant`. `Mode` is broken (userdata) | IsaacDocs |
+| ItemConfig (2026-12-18) | `Isaac.GetItemConfig():GetCollectible(id)` → ItemConfigItem or nil: `ID`, `Type` (ItemType), `Name` (a `#..._NAME` key in Repentance, not the shown name), `Hidden`, `Quality` 0-4, `Tags`, `HasTags(ItemConfig.TAG_QUEST)` (TAG_QUEST = 1<<15). `GetCollectibles()` is broken (userdata): loop ids up to `CollectibleType.NUM_COLLECTIBLES - 1` (733 in enums.lua) | IsaacDocs |
 | Isaac | `GetScreenWidth()`, `GetScreenHeight()` (floats, no unit notes), `RenderText`, `WorldToScreen`, `GetScreenPointScale()` (1 or 2), `ExecuteCommand`, `GetRoomEntities()`, `GetPlayer(0)` | |
 
 ## Enum values used in code
@@ -34,6 +37,8 @@ Checked against IsaacDocs (rep) and the installed `enums.lua` on 2026-12-16 unle
 - LevelCurse: DARKNESS 1, LABYRINTH 2, LOST 4, UNKNOWN 8, CURSED 16, MAZE 32, BLIND 64.
 - DoorSlot: `slot % 4` gives the direction: 0 LEFT, 1 UP, 2 RIGHT, 3 DOWN (slots 4–7 are the second door on each side of big rooms).
 - Keyboard: KEY_F1..F12 = 290..301.
+- ItemType: PASSIVE 1, TRINKET 2, ACTIVE 3, FAMILIAR 4.
+- GridRooms: ROOM_DEBUG_IDX -3 (where `goto` puts its room), ROOM_ERROR_IDX -2, ROOM_DEVIL_IDX -1.
 - Collectibles referenced: MY_REFLECTION 5, DR_FETUS 52, CHOCOLATE_MILK 69, D6 105, MOMS_KNIFE 114, BRIMSTONE 118, EPIC_FETUS 168, ANTI_GRAVITY 222, MONSTROS_LUNG 229, TINY_PLANET 233, ISAACS_HEART 276, CURSED_EYE 316, LUDOVICO_TECHNIQUE 329, THE_WIZ 358, MARKED 394, TECH_X 395, SPIRIT_SWORD 579, NEPTUNUS 597, REVELATION 643, C_SECTION 678.
 
 ## Still unverified

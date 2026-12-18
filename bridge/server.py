@@ -68,11 +68,15 @@ class Controller:
         """(move, shoot) for one raw `obs` message."""
         return 0, 0
 
+    def observe(self, msg: dict) -> None:
+        """Called for every `obs` in record mode (the human plays; `act` isn't called)."""
+
     def on_event(self, msg: dict) -> None:
         """Called for every `event` message (damage, new_room, game_started, ...)."""
 
-    def take_commands(self) -> list[str]:
-        """Console commands to run in the game (sent with the next reply)."""
+    def take_commands(self) -> list[str | dict]:
+        """Commands for the game (sent with the next reply): a string is a console
+        command; a dict {"name": ..., "args": {...}} is a mod command (e.g. catalog)."""
         return []
 
     def user_command(self, line: str) -> bool:
@@ -134,6 +138,10 @@ class Stats:
     wait_ms: list[float] = field(default_factory=list)
     build_ms: list[float] = field(default_factory=list)
     encode_ms: list[float] = field(default_factory=list)
+    lua_ms: list[float] = field(default_factory=list)      # mod 0.3.1+: our callbacks per step
+    send_ms: list[float] = field(default_factory=list)     # mod 0.3.1+: JSON encode + send
+    render_max_ms: float = 0.0                             # mod 0.3.1+: longest render frame
+    slow_frames: int = 0                                   # mod 0.3.1+: render frames > 25 ms
     overflow: Counter = field(default_factory=Counter)
     truncated: Counter = field(default_factory=Counter)
     grid_missing: int = 0
@@ -152,6 +160,9 @@ class Stats:
             parts.append(f"encode p95 {_p95(self.encode_ms):4.1f}ms")
         if self.wait_ms:
             parts.append(f"lockstep wait p95 {_p95(self.wait_ms):4.1f}ms")
+        if self.lua_ms:
+            parts.append(f"mod lua p95 {_p95(self.lua_ms):4.1f}ms (send {_p95(self.send_ms):4.1f})"
+                         f" | slow frames {self.slow_frames} max {self.render_max_ms:4.0f}ms")
         parts.append(f"enemies<= {self.max_enemies} proj<= {self.max_projectiles}")
         if self.timeouts:
             parts.append(f"TIMEOUTS {self.timeouts}")
@@ -238,6 +249,13 @@ class Bridge:
         out, self.pending = self.pending, []
         return out
 
+    def _queue_controller_commands(self) -> None:
+        for command in self.controller.take_commands():
+            if isinstance(command, dict):
+                self.queue_cmd(command["name"], **command.get("args", {}))
+            else:
+                self.queue_cmd("exec", command=command)
+
     def handle(self, msg: dict) -> tuple[list[dict], list[str]]:
         """Process one message from the mod. Returns (replies, lines to print)."""
         self._wall = time.time()   # one timestamp for the raw record and the step
@@ -275,22 +293,20 @@ class Bridge:
             if name == "hotkey":
                 notes.append(f"hotkey {msg.get('key')}: {self.hotkey(str(msg.get('key')))}")
                 self.show_status()
-            elif name != "mode":
+            elif name != "mode" and not str(name).startswith("catalog_"):  # dumps: too long
                 notes.append(f"event {name}: " + ", ".join(
                     f"{k}={v}" for k, v in msg.items() if k not in ("t", "v", "name")))
         elif t == "obs":
             act = self._on_obs(msg)
-            for command in self.controller.take_commands():
-                self.queue_cmd("exec", command=command)
+            self._queue_controller_commands()
+            out.extend(self.take_pending())   # record mode too: no act, but commands go out
             if act is not None:
-                out.extend(self.take_pending())
                 out.append(act)
         else:
             notes.append(f"unexpected message: {msg}")
 
         if t != "obs":
-            for command in self.controller.take_commands():
-                self.queue_cmd("exec", command=command)
+            self._queue_controller_commands()
             out.extend(self.take_pending())
         if self.logger:
             for r in out:
@@ -306,6 +322,11 @@ class Bridge:
             st.last_frame = frame
         st.steps += 1
         st.build_ms.append(float(msg.get("build_ms", 0)))
+        if "lua_ms" in msg:
+            st.lua_ms.append(float(msg["lua_ms"]))
+            st.send_ms.append(float(msg.get("send_ms", 0)))
+            st.render_max_ms = max(st.render_max_ms, float(msg.get("render_max_ms", 0)))
+            st.slow_frames += int(msg.get("slow_frames", 0))
         if msg.get("timeout"):
             st.timeouts += 1
 
@@ -324,6 +345,7 @@ class Bridge:
             move, shoot = self.controller.act(msg, int(msg.get("step", st.steps)))
         else:
             move, shoot = S.input_bits_to_action(int(msg.get("human", 0)))
+            self.controller.observe(msg)
 
         if self.logger:
             self.logger.log_step(obs, (move, shoot, 0), {

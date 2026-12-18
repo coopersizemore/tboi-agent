@@ -1,0 +1,263 @@
+"""Room eval: catalog pools, suite generation, and the challenge state machine."""
+
+from __future__ import annotations
+
+from bridge.server import Bridge, Controller
+from eval.catalog import ITEM_ACTIVE, Catalog, CatalogController
+from eval.room_suite import draw_items, generate, load_holdout, write_suite
+from eval.run_rooms import ROOM_DEBUG_IDX, RoomEvalController, RoomSuite
+from tests.fixtures import raw_obs
+
+
+def _room(variant: int, rtype: int = 1, ents=(10,), stage_id: int = 1, **kw) -> dict:
+    return {"type": rtype, "variant": variant, "subtype": 0, "shape": 1, "stage_id": stage_id,
+            "difficulty": 5, "name": f"room {variant}", "ents": list(ents), **kw}
+
+
+def _catalog() -> Catalog:
+    levels = []
+    for i, (stage, stage_id) in enumerate([(1, 1), (3, 4), (5, 7)] * 3):
+        seed = f"SEED {i:04d}"
+        levels.append({"seed": seed, "stage": stage, "stage_type": 0, "curses": 0, "rooms": [
+            _room(100 + 10 * i, stage_id=stage_id),
+            _room(101 + 10 * i, ents=(5, 1000, 33), stage_id=stage_id),     # no enemies
+            _room(1000 + i, rtype=5, ents=(19,), stage_id=0 if i % 2 else stage_id),
+            _room(5, rtype=2, stage_id=0),                                  # shop: ignored
+        ]})
+    levels.append({"seed": "CURS EDXX", "stage": 1, "stage_type": 0, "curses": 1,
+                   "rooms": [_room(999)]})
+    levels.append({"seed": "ALTS TAGE", "stage": 1, "stage_type": 1, "curses": 0,
+                   "rooms": [_room(998, stage_id=2)]})
+    items = [{"id": i, "type": 1, "hidden": False, "quality": 1, "name": f"#I{i}"}
+             for i in range(1, 40)]
+    items += [{"id": 40 + i, "type": ITEM_ACTIVE, "hidden": False, "quality": 1, "name": f"#A{i}"}
+              for i in range(10)]
+    items += [{"id": 44, "type": ITEM_ACTIVE, "hidden": False},              # TELEPORT: excluded
+              {"id": 118, "type": 1, "hidden": False},                       # BRIMSTONE: blocklist
+              {"id": 60, "type": 1, "hidden": True},
+              {"id": 61, "type": 1, "hidden": False, "quest": True},
+              {"id": 62, "type": 2, "hidden": False}]                        # trinket type
+    return Catalog(items, levels)
+
+
+# --------------------------------------------------------------------------- catalog
+
+def test_room_pools_filter_enemies_stage_type_and_build_goto():
+    cat = _catalog()
+    normal = cat.rooms(1, boss=False)
+    assert {r.variant for r in normal} == {100, 130, 160, 999}   # no empty, no alt stage
+    assert all(r.goto == f"d.{r.variant}" for r in normal)
+    bosses = {r.variant: r.goto for r in cat.rooms(1, boss=True)}
+    assert bosses == {1000: "x.boss.1000", 1003: "s.boss.1003", 1006: "x.boss.1006"}
+    assert cat.seeds(1) == ["SEED 0000", "SEED 0003", "SEED 0006"]   # cursed one dropped
+
+
+def test_item_pool_excludes_hidden_quest_blocklisted_and_breaking_items():
+    ids = {int(it["id"]) for it in _catalog().item_pool()}
+    assert not ids & {44, 118, 60, 61, 62}
+    assert {1, 39, 40, 49} <= ids
+    assert 118 in {int(it["id"]) for it in _catalog().item_pool(use_blocklist=False)}
+
+
+def test_draw_items_at_most_one_active():
+    import random
+    pool = _catalog().item_pool()
+    for seed in range(50):
+        items = draw_items(random.Random(seed), pool, 6)
+        assert len({it["id"] for it in items}) == 6
+        assert sum(int(it["type"]) == ITEM_ACTIVE for it in items) <= 1
+
+
+# --------------------------------------------------------------------------- suite
+
+def test_generate_bosses_items_and_determinism(tmp_path):
+    cat = _catalog()
+    a = generate(cat, 20, rng_seed=3)
+    assert a == generate(cat, 20, rng_seed=3)
+    assert a != generate(cat, 20, rng_seed=4)
+    assert [c["boss"] for c in a] == [i % 5 == 0 for i in range(1, 21)]
+    for c in a:
+        assert len(c["items"]) == 2 * c["depth"]
+        assert c["stage"] == {1: 1, 2: 3, 3: 5}[c["depth"]]
+        assert c["goto"].startswith(("s.boss.", "x.boss.") if c["boss"] else "d.")
+    path = tmp_path / "s.toml"
+    write_suite(path, "s", "eval", 3, a, "cat.json")
+    suite = RoomSuite.load(path)
+    assert suite.purpose == "eval" and suite.challenges == a
+
+
+def test_holdout_rooms_and_seeds_are_not_reused(tmp_path):
+    cat = _catalog()
+    ev = generate(cat, 10, rng_seed=0)
+    path = tmp_path / "rooms.toml"
+    write_suite(path, "rooms", "eval", 0, ev, "cat.json")
+    held_rooms, held_seeds = load_holdout([str(path)])
+    try:
+        tr = generate(cat, 10, rng_seed=1, holdout=(held_rooms, held_seeds))
+    except ValueError:
+        return    # the tiny fixture catalog can run out: that is the point of the check
+    assert not {(c["stage"], c["goto"]) for c in tr} & held_rooms
+    assert not {c["seed"] for c in tr} & held_seeds
+
+
+# --------------------------------------------------------------------------- runner
+
+class StubAgent(Controller):
+    def __init__(self):
+        self.acts = 0
+        self.resets = 0
+
+    def act(self, msg, step):
+        self.acts += 1
+        return 3, 2
+
+    def reset(self):
+        self.resets += 1
+
+
+def _suite(n: int = 2) -> RoomSuite:
+    cs = [{"id": f"r{i:03d}", "boss": False, "depth": 2, "stage": 3, "seed": "ABCD EFGH",
+           "goto": "d.123", "room_type": 1, "variant": 123, "shape": 1, "items": [1, 2, 3, 4]}
+          for i in range(1, n + 1)]
+    return RoomSuite(None, "t", "eval", 0, room_steps=100, boss_steps=200, enter_steps=50,
+                     challenges=cs)
+
+
+def _ev(name, **kw):
+    return {"t": "event", "name": name, **kw}
+
+
+def _setup(ctl: RoomEvalController, control: bool = True) -> list:
+    step = ctl.act if control else (lambda m, s=0: ctl.observe(m))
+    step(raw_obs(), 0)
+    cmds = ctl.take_commands()
+    ctl.on_event(_ev("game_started", seed="RAND 0000", continued=False))
+    cmds += ctl.take_commands()
+    ctl.on_event(_ev("new_level", stage=1))             # the seed restart's own floor: ignored
+    ctl.on_event(_ev("game_started", seed="ABCD EFGH", continued=False))
+    cmds += ctl.take_commands()
+    ctl.on_event(_ev("new_level", stage=3))
+    cmds += ctl.take_commands()
+    return cmds
+
+
+def test_challenge_setup_then_success_then_next_starts():
+    agent = StubAgent()
+    ctl = RoomEvalController(_suite(), None, agent=agent)
+    assert _setup(ctl) == ["restart 0", "seed ABCD EFGH", "stage 3",
+                           "giveitem c1", "giveitem c2", "giveitem c3", "giveitem c4", "goto d.123"]
+    assert ctl.state == "entering"
+    assert ctl.act(raw_obs(), 1) == (0, 0)              # still in the start room
+    debug = {"room": {"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": False}}
+    assert ctl.act(raw_obs(**debug), 2) == (3, 2)       # the agent plays
+    assert ctl.state == "running" and agent.resets == 1
+    ctl.on_event(_ev("damage", amount=1, flags=0, tier="low"))
+    ctl.act(raw_obs(room={"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": True}), 3)
+    r = ctl.results[-1]
+    assert r["outcome"] == "success" and r["hits_total"] == 1 and r["variant_ok"]
+    assert r["seed"] == "r001" and r["control_steps"] == 2
+    for _ in range(20):
+        ctl.act(raw_obs(), 4)
+    assert ctl.state == "restarting" and ctl.index == 1
+    assert ctl.take_commands() == ["restart 0"]
+
+
+def test_death_moves_on_at_once_and_suite_finishes(tmp_path):
+    ctl = RoomEvalController(_suite(1), tmp_path, agent=StubAgent())
+    _setup(ctl)
+    ctl.act(raw_obs(room={"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": False}), 1)
+    ctl.on_event(_ev("game_end", gameover=True))
+    assert ctl.results[-1]["outcome"] == "death"
+    assert ctl.state == "done"
+    assert (tmp_path / "summary.md").exists() and (tmp_path / "results.jsonl").exists()
+
+
+def test_empty_room_timeout_and_left():
+    ctl = RoomEvalController(_suite(3), None, agent=StubAgent())
+    _setup(ctl)
+    for _ in range(6):
+        ctl.act(raw_obs(room={"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": True}), 1)
+    assert ctl.results[-1]["outcome"] == "empty"
+    ctl.user_command("skip")                             # don't wait between challenges
+    _setup(ctl)
+    for _ in range(101):
+        ctl.act(raw_obs(room={"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": False}), 1)
+    assert ctl.results[-1]["outcome"] == "timeout"
+    ctl.user_command("skip")
+    _setup(ctl)
+    ctl.act(raw_obs(room={"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": False}), 1)
+    ctl.act(raw_obs(room={"idx": 50, "clear": False}), 2)
+    assert ctl.results[-1]["outcome"] == "left"
+
+
+def test_human_mode_through_the_bridge_records_and_retries():
+    agent = StubAgent()
+    ctl = RoomEvalController(_suite(), None, player="human", agent=agent)
+    bridge = Bridge(mode="record", controller=ctl)
+    replies, _ = bridge.handle(raw_obs())               # record mode: observe(), no act
+    assert ctl.state == "restarting" and agent.acts == 0
+    assert [r["args"] for r in replies if r["name"] == "exec"] == [{"command": "restart 0"}]
+    ctl.on_event(_ev("game_started", seed="X", continued=False))
+    ctl.on_event(_ev("game_started", seed="ABCD EFGH", continued=False))
+    ctl.on_event(_ev("new_level", stage=3))
+    bridge.handle(raw_obs(room={"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": False}))
+    assert ctl.state == "running" and ctl.human_steps == 1 and agent.acts == 0
+    assert "F7" in ctl.HOTKEYS
+    ctl.user_command("retry")
+    assert ctl.results[-1]["outcome"] == "retried" and ctl.index == 0
+    assert ctl.state == "restarting"
+
+
+def test_setup_failed_when_goto_never_lands():
+    ctl = RoomEvalController(_suite(), None, agent=StubAgent())
+    _setup(ctl)
+    for _ in range(51):
+        ctl.act(raw_obs(), 1)
+    assert ctl.results[-1]["outcome"] == "setup_failed" and ctl.index == 1
+
+
+# --------------------------------------------------------------------------- harvest
+
+def test_catalog_controller_harvests_three_floors_per_run(tmp_path):
+    path = tmp_path / "cat.json"
+    ctl = CatalogController(Catalog(), runs=1, path=path)
+    bridge = Bridge(mode="control", controller=ctl)
+    replies, _ = bridge.handle(raw_obs(mode="control"))
+    assert [m["args"] for m in replies if m.get("name") == "exec"] == [{"command": "restart 0"}]
+    ctl.on_event(_ev("game_started", seed="AAAA BBBB", continued=False))
+    cmds = ctl.take_commands()
+    assert cmds == [{"name": "catalog", "args": {"what": "items"}}, "stage 1"]
+    ctl.on_event(_ev("catalog_items", first=1, last=2, done=True,
+                     items=[{"id": 1, "type": 1}, {"id": 2, "type": 3}]))
+    for stage in (1, 3, 5):
+        ctl.on_event(_ev("new_level", stage=stage))
+        assert ctl.take_commands() == [{"name": "catalog", "args": {"what": "rooms"}}]
+        ctl.on_event(_ev("catalog_rooms", seed="AAAA BBBB", stage=stage, stage_type=0, curses=0,
+                         rooms=[_room(7)]))
+        nxt = ctl.take_commands()
+        assert nxt == ([f"stage {stage + 2}"] if stage < 5 else [])
+    assert ctl.state == "done"
+    cat = Catalog.load(path)
+    assert len(cat.items) == 2 and len(cat.levels) == 3
+    assert [r.variant for r in cat.rooms(2, boss=False)] == [7]
+
+
+def test_bridge_sends_dict_commands_as_mod_commands():
+    class C(Controller):
+        def take_commands(self):
+            return [{"name": "catalog", "args": {"what": "rooms"}}, "stage 3"]
+    bridge = Bridge(mode="record", controller=C())
+    msgs, _ = bridge.handle(_ev("hotkey_none"))
+    assert [(m["name"], m["args"]) for m in msgs] == [
+        ("catalog", {"what": "rooms"}), ("exec", {"command": "stage 3"})]
+
+
+def test_perf_table_skips_restarts():
+    from tools.perf import table
+    rows = [{"wall": i / 15, "frame": 2 * i, "render_max_ms": 20.0, "slow": 0, "lua_ms": 1.0,
+             "mode": "record"} for i in range(30)]
+    rows += [{"wall": 2.0 + i / 7.5, "frame": 2 * i, "render_max_ms": 35.0, "slow": 4,
+              "lua_ms": 1.0, "mode": "record"} for i in range(30)]   # restart, half speed
+    t = table(rows, bucket_s=2.0)
+    assert round(t[0]["fps"]) == 30 and round(t[1]["fps"]) == 15
+    assert t[1]["slow_per_obs"] == 4

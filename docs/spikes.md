@@ -175,3 +175,20 @@ Measured over about 250k observations from mod 0.3 sessions: the 18k-step human 
 - **Status-effect `eflags`:** charm, fear, freeze and the like are rare. The common values are APPEAR (4), NO_DEATH_TRIGGER (1<<18) and similar bookkeeping flags.
 - **Player:** `Size` is 10 in every frame. No spectral, piercing or homing tears appeared in these runs.
 - **Rates in the re-encoded v5 demo (enemy-slots / projectile-slots):** attacking 13%, jumping 1.4%, champion 3.4%, explodes_on_death 3.1%, height>0 4.2%; projectiles homing 3.2%, explodes 2.6%, curved 1.1%.
+
+## Room eval: where room and item data come from (2026-12-18)
+
+- The game's `tools/ResourceExtractor/ResourceExtractor.exe` can't unpack the current archives. It wants `<input>/resources/packed` and reads `filelist.txt` from the **working directory** (it found 0 names otherwise). With names it crashes (access violation / heap corruption) on `repentance.a`, and even on `config.a` + `rooms.a` alone. Its file list predates Repentance anyway (no `resources-dlc3` paths). Dead end.
+- Vanilla Lua can't enumerate room configs, but `Level:GetRooms()` gives every generated room's `RoomConfigRoom` (type, variant, shape, `StageID`, spawn entity types). So `eval/catalog.py` harvests rooms from floors the game generates (`restart 0`, `stage 1/3/5`) and the item table from `ItemConfig:GetCollectible(id)`. Every harvested room is loadable again with `goto` on the same stage.
+- Verified in game (2026-12-18, 27 challenges: a 3-room bot run and 24 human rooms, 4 of them bosses): `goto d.<variant>` / `x.boss.<variant>` / `s.boss.<variant>` loaded the requested variant every time, and every replayed curse-free seed came up with `curses` 0 at `stage N`, as harvested.
+
+## Game slowdown during long sessions (2026-12-18)
+
+Report: "the game slowed down as I got further into the room challenge". Measured with `python -m tools.perf <session>` (game updates per wall second; 30 is full speed).
+
+- **It isn't the mod or the bridge.** In the room-eval demo our Lua callbacks take 2.0–4.1 ms per obs (every 2 updates) all session, and Lua memory stays at ~952 KB (the game's `log.txt` prints it on every new room). Each render frame takes ~30–35 ms (16.7 at 60 Hz), so ~28 ms of every frame goes to the game itself, outside our callbacks.
+- **It doesn't follow game content.** fps is the same (17–18) for 0–5 and 40+ entities, cleared or uncleared rooms, 2 or 6 items, many or few tears.
+- **It isn't new, or specific to the room eval or record mode.** The same drift is in older 0.3.0 sessions: the 12-17 bot eval fell from 29 to 20 fps over 50 min; the 12-17 bot eval at 12:24 fell to 22, climbed back to 29, then fell again; the 12-18 morning demo went 28 → 15 → 29 → 15 over 40 min. The 12-16 demo held 25–29. It comes and goes, so it isn't a leak (a leak only grows).
+- **The machine:** a laptop (i9-11950H, RTX 3080 Laptop GPU behind Intel UHD graphics, i.e. Optimus) driving a 3840×2400 59 Hz panel; the game runs fullscreen (borderless) with VSync on and `MaxRenderScale=2`; Chrome, Discord and Spotify running. At the menu the NVIDIA GPU sat at P5 / 600 MHz at 43% load. Likely causes, untested: the GPU or CPU clocking down (power management, heat), the full-resolution frame copy through the Intel GPU, other GPU users.
+- **Why it matters:** the game slows down instead of dropping frames, so a slow game is a slow-motion game, not a harder one. Demos stay valid for BC (each step is still 2 updates). It costs wall time and makes the game feel sluggish to play, and it lowers the bot's eval throughput.
+- **Next:** A/B with `tools.perf`: windowed at ~1080p vs fullscreen; NVIDIA "Prefer maximum performance" for `isaac-ng.exe`; Windows "Best performance" power mode; Chrome/Discord closed. Watch `nvidia-smi --query-gpu=clocks.gr,pstate,temperature.gpu,clocks_throttle_reasons.active --format=csv -l 5` while playing.

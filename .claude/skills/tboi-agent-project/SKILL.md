@@ -21,7 +21,7 @@ game (Windows) ── mod/ (Lua, inside the game) ──TCP JSONL 127.0.0.1:8123
 - **mod/**: `main.lua` (callbacks, lockstep, hotkeys, on-screen status), `extract.lua` (raw state), `input.lua` (`MC_INPUT_ACTION` injection plus human input capture), `bridge_client.lua` (socket). Keep it thin: raw values only. See the `isaac-modding-api` skill.
 - **bridge/**: `schema.py` (**single source of truth** for observation and action layout), `encode.py` (raw → arrays), `server.py` (`Bridge`, `Controller` interface, `serve()`), `logger.py` (sessions), `wire.py`.
 - **agent/**: `world.py` (raw obs → objects plus a floor map), `physics.py` (fitted movement), `astar.py` (A*, distance fields, `room_cost`), `navigation.py`, `baseline_combat.py`, `room_controller.py` (modes, `ItemPolicy`, `Goal`), `strategy/` (`base.py` protocol, `scripted.py`), `damage.py`, `controller.py` (`AgentController`: walk/fight/play), `run.py` (CLI), `config/items.toml`.
-- **eval/**: `run_eval.py` (`EvalController`: harvest seeds, restart → seed → play → score), `suites/basement.toml` (10 seeds, stop at stage 3), `results/` (gitignored), `aggregate.py` (pool runs, compare groups with Fisher/permutation tests), `baselines/m2-scripted/` (the frozen scripted baseline: 3 runs' results, tracked).
+- **eval/**: `run_eval.py` (`EvalController`: harvest seeds, restart → seed → play → score), room eval (`catalog.py` harvests rooms/items from the game, `room_suite.py` generates suites, `run_rooms.py` `RoomEvalController`: restart → seed → stage → giveitem → goto → clear; bot or `--human`), `suites/basement.toml` (10 seeds, stop at stage 3), `results/` (gitignored), `aggregate.py` (pool runs, compare groups with Fisher/permutation tests), `baselines/m2-scripted/` (the frozen scripted baseline: 3 runs' results, tracked).
 - Planned: `agent/policy_numpy.py`, `sim/`, `train/`. JAX never runs on the Windows side.
 
 ### The Controller interface (`bridge/server.py`)
@@ -56,6 +56,9 @@ Anything that drives the player implements `Controller`:
 | Scripted agent | `python -m agent.run --task walk\|fight\|play` → `data/agent/<ts>/`; F5 mode, F6 walk, F7 fight, F8 play |
 | Harvest eval seeds | `python -m eval.run_eval --harvest 10` (writes them into the suite TOML) |
 | Floor eval | `python -m eval.run_eval [--seeds N]` → `eval/results/<ts>/summary.md` + `results.jsonl`; logs to `data/eval/<ts>/`; F8 skips a seed |
+| Room eval catalog | `python -m eval.catalog --runs 30` (game open; `--show` prints it) → `eval/catalog/catalog.json` |
+| Room eval suites | `python -m eval.room_suite --name rooms --rng 0`; train: `--name rooms-train --purpose train --rng 1 --holdout eval/suites/rooms.toml` |
+| Room eval | `python -m eval.run_rooms [--suite ...] [--only N]` (bot, `fight` task); `--human` you play, logged to `data/demos/` for BC. F8 skip, F7 retry (human) |
 | Pool / compare evals | `python -m eval.aggregate <ts...> [--vs <ts...>]`; vs. the baseline: `python -m eval.aggregate eval/baselines/m2-scripted/* --vs <ts1> <ts2> <ts3>`. One 10-seed run is too noisy: always 3 runs |
 | BC dataset | `python -m train.dataset data/demos --name <name>` → `data/bc/<name>/` (human COMBAT/WAIT steps labeled with the room controller's own `fight_mode`; split by run; mod ≥ 0.2 only; re-encoded copies skipped) |
 | Replay a session | `python -m tools.replay data/<kind>/<ts>` → `replay.html` |
@@ -63,6 +66,7 @@ Anything that drives the player implements `Controller`:
 | Regenerate golden files | `python -m tests.golden.regen` |
 | Tests / lint | `uv run pytest` · `uv run ruff check .` |
 | Mod in a fake game | `python .claude/skills/isaac-modding-api/scripts/fake_game.py` |
+| Game speed of a session | `python -m tools.perf data/<kind>/<ts>` (fps per minute; 30 = full speed) |
 | Audit bot runs | `python .claude/skills/isaac-agent-debugging/scripts/audit_run.py <session>...` |
 
 The Python environment: if `uv` isn't on PATH in the shell, a plain venv with `numpy pytest ruff lupa` works. Shells here are Git Bash and PowerShell on Windows: use forward slashes and quote paths with spaces (the game is under `Program Files (x86)`). Git warns about LF→CRLF on every commit; that's harmless.
