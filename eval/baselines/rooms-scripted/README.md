@@ -30,10 +30,8 @@ Full table: [aggregate.md](aggregate.md). The game ran at full speed (30 fps) in
 ## Where the scripted bot fails
 
 - **Enemies that are invulnerable most of the time:** r017 (`d.117`, two Hosts, 2 timeouts)
-  and r022 (`d.736`, Knights, which can only be hit from behind, 1 timeout). The fighter
-  keeps shooting into the invulnerable side. One r022 timeout ended with no NPCs in the
-  observation but the room still not clear, so something that blocks the clear isn't
-  extracted [VERIFY].
+  and r022 (`d.736`, a 2x2 room with 4 Knights, which can only be hit from behind). r022 is
+  slow every time: cleared at 1764 and 1143 steps, then a timeout at 1800 with 3 Knights left.
 - **Bosses:** Reap Creep (r035, `s.boss.5250`, 2 deaths, mostly from projectiles) and
   Gemini (r040, `s.boss.2053`, 2 deaths, mostly contact hits).
 
