@@ -16,6 +16,7 @@ An AI agent that plays The Binding of Isaac: Repentance+ through a Lua mod. **Re
 ## Environment
 - Windows: game, mod, bridge, agent (`uv` group `windows`).
 - WSL2 / Linux (L40S VMs): `sim/`, `train/` (`uv` group `train`, JAX with CUDA).
+- Game settings on this laptop: Windows power mode "Best performance" while plugged in (the likely fix), and the game windowed. Fullscreen on the 4K panel ran the game at 15–20 fps instead of 30 (docs/spikes.md). Check a session with `python -m tools.perf`.
 - Game launched with `--luadebug`. Only this project's mod (and optionally REPENTOGON) is enabled while it's on.
 
 ## Commands
