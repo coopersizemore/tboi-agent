@@ -29,6 +29,7 @@ An AI agent that plays The Binding of Isaac: Repentance+ through a Lua mod. **Re
 - Floor eval: `python -m eval.run_eval --harvest 10` once to fill `eval/suites/basement.toml`, then `python -m eval.run_eval` → `eval/results/<ts>/summary.md`
 - Pool eval runs / compare against the scripted baseline: `python -m eval.aggregate eval/baselines/m2-scripted/* --vs <ts1> <ts2> <ts3>`
 - Tests: `uv run pytest` · Lint: `uv run ruff check .`
+- Build the BC dataset (human COMBAT/WAIT steps, split by run): `python -m train.dataset data/demos --name <name>` → `data/bc/<name>/{train,val}.npz` + `summary.md`. It encodes from the raw logs, so no re-encode is needed first.
 - (Still to come: train BC, train PPO, export policy.)
 
 ## Reference

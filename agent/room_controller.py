@@ -231,24 +231,16 @@ class RoomController:
     # ------------------------------------------------------------------ modes
 
     def _fight_or_wait(self, world: World, step: int) -> RoomOutput | None:
-        st = self.state
-        if world.targets and (not world.room_clear or st.clear_fight < CLEAR_FIGHT_LIMIT):
-            if world.room_clear:
-                st.clear_fight += 1
-            st.wait_since = None
+        mode = fight_mode(world, self.state, step)
+        if mode == "combat":
             return self._combat(world, step)
-        if world.room_clear or st.wait_timed_out:
-            return None
-        if self._unpressed_plates(world) and not any(e.active for e in world.enemies):
-            return None                          # PUZZLE handles it
-        if st.wait_since is None:
-            st.wait_since = step
-        if step - st.wait_since < WAIT_LIMIT:
+        if mode == "wait":
             move, _ = self.combat.act(world)     # no targets: dodge, drift to the center
             return RoomOutput(move, 0, "wait", "low")
-        st.wait_timed_out = True
-        self.counts["wait_timeout"] += 1
-        return RoomOutput(0, 0, "wait", "mid", "wait_timeout")
+        if mode == "wait_timeout":
+            self.counts["wait_timeout"] += 1
+            return RoomOutput(0, 0, "wait", "mid", "wait_timeout")
+        return None
 
     def _combat(self, world: World, step: int) -> RoomOutput:
         """The combat bot, with a watchdog that walks it to the enemies when it stalls.
@@ -469,3 +461,38 @@ class RoomController:
     @staticmethod
     def _cost(world: World) -> np.ndarray:
         return room_cost(world)
+
+
+# --------------------------------------------------------------------------- low-level gate
+
+LOW_LEVEL_MODES = ("combat", "wait")
+
+
+def new_room_state(room_id: int, step: int) -> _RoomState:
+    return _RoomState(room_id, step)
+
+
+def fight_mode(world: World, st: _RoomState, step: int) -> str | None:
+    """Does the low level own this step? "combat", "wait", "wait_timeout" or None.
+
+    COMBAT: there are targets, and the room isn't clear (or leftovers in a
+    clear room have been fought for less than CLEAR_FIGHT_LIMIT steps). WAIT:
+    the room isn't clear but nothing can be shot yet (spawning, burrowed).
+    Updates the room state's counters. Shared by RoomController and the BC
+    dataset builder (train/dataset.py), which trains on exactly these steps.
+    """
+    if world.targets and (not world.room_clear or st.clear_fight < CLEAR_FIGHT_LIMIT):
+        if world.room_clear:
+            st.clear_fight += 1
+        st.wait_since = None
+        return "combat"
+    if world.room_clear or st.wait_timed_out:
+        return None
+    if RoomController._unpressed_plates(world) and not any(e.active for e in world.enemies):
+        return None                              # PUZZLE handles it
+    if st.wait_since is None:
+        st.wait_since = step
+    if step - st.wait_since < WAIT_LIMIT:
+        return "wait"
+    st.wait_timed_out = True
+    return "wait_timeout"

@@ -57,6 +57,7 @@ Anything that drives the player implements `Controller`:
 | Harvest eval seeds | `python -m eval.run_eval --harvest 10` (writes them into the suite TOML) |
 | Floor eval | `python -m eval.run_eval [--seeds N]` → `eval/results/<ts>/summary.md` + `results.jsonl`; logs to `data/eval/<ts>/`; F8 skips a seed |
 | Pool / compare evals | `python -m eval.aggregate <ts...> [--vs <ts...>]`; vs. the baseline: `python -m eval.aggregate eval/baselines/m2-scripted/* --vs <ts1> <ts2> <ts3>`. One 10-seed run is too noisy: always 3 runs |
+| BC dataset | `python -m train.dataset data/demos --name <name>` → `data/bc/<name>/` (human COMBAT/WAIT steps labeled with the room controller's own `fight_mode`; split by run; mod ≥ 0.2 only; re-encoded copies skipped) |
 | Replay a session | `python -m tools.replay data/<kind>/<ts>` → `replay.html` |
 | Re-encode a session | `python -m tools.reencode data/<kind>/<ts>` → `<ts>-v<N>` |
 | Regenerate golden files | `python -m tests.golden.regen` |
