@@ -10,6 +10,7 @@ import json
 from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, PlainTextResponse, Response
@@ -21,6 +22,7 @@ from ui.commands import BY_ID, COMMANDS, ROOT, display
 from ui.jobs import JobManager
 
 STATIC = Path(__file__).parent / "static"
+JsonBody = Annotated[dict, Body()]
 SESSION_ROOTS = tuple(f"data/{k}" for k in catalog.SESSION_KINDS)
 EVAL_ROOTS = ("eval/results", "eval/baselines")
 
@@ -58,7 +60,7 @@ def create_app(jobs: JobManager | None = None) -> FastAPI:
                 "schema_version": S.SCHEMA_VERSION}
 
     @app.post("/api/preview")
-    def preview(body: dict = Body(...)):
+    def preview(body: JsonBody):
         cmd = BY_ID.get(body.get("command", ""))
         if cmd is None:
             raise HTTPException(404, "unknown command")
@@ -72,7 +74,7 @@ def create_app(jobs: JobManager | None = None) -> FastAPI:
         return manager.history()
 
     @app.post("/api/jobs")
-    def job_start(body: dict = Body(...)):
+    def job_start(body: JsonBody):
         try:
             job = manager.start(body.get("command", ""), body.get("values") or {})
         except (ValueError, RuntimeError) as e:
@@ -94,7 +96,7 @@ def create_app(jobs: JobManager | None = None) -> FastAPI:
             raise HTTPException(404, "no log") from None
 
     @app.post("/api/jobs/{jid}/stdin")
-    def job_stdin(jid: str, body: dict = Body(...)):
+    def job_stdin(jid: str, body: JsonBody):
         try:
             manager.send(jid, str(body.get("line", "")))
         except KeyError:
@@ -173,7 +175,7 @@ def create_app(jobs: JobManager | None = None) -> FastAPI:
                 "summary": summary.read_text(encoding="utf-8") if summary.exists() else ""}
 
     @app.post("/api/evals/compare")
-    def evals_compare(body: dict = Body(...)):
+    def evals_compare(body: JsonBody):
         from eval.aggregate import load_run, report
         base, vs = body.get("base") or [], body.get("vs") or []
         if not base:
@@ -217,7 +219,7 @@ def create_app(jobs: JobManager | None = None) -> FastAPI:
             else:
                 a["_path"] = catalog.rel(d)
                 done.append(a)
-        evs = catalog.evals()
+        evs = catalog.unique_evals()
         results = {e["path"]: catalog.read_results(ROOT / e["path"])
                    for e in evs if e["kind"] == "rooms"}
         return {

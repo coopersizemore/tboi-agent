@@ -64,7 +64,7 @@ def schema_of(session: Path) -> int | None:
 
 
 def session_entry(d: Path) -> dict:
-    from ui import analysis   # avoid a cycle at import time
+    from ui import analysis  # avoid a cycle at import time
     raw = d / "raw.jsonl.gz"
     chunks = list(d.glob("chunk_*.npz"))
     size = sum(f.stat().st_size for f in chunks) + (raw.stat().st_size if raw.exists() else 0)
@@ -137,7 +137,8 @@ def eval_entry(d: Path) -> dict:
         "kind": "rooms" if room else "floors",
         "title": title.group(1) if title else "",
         "player": "/".join(sorted(players)),
-        "fighter": fighter or ("human" if players == {"human"} else "scripted"),
+        # Human runs also record the (idle) bot's low level: the player wins.
+        "fighter": "human" if players == {"human"} else (fighter or "scripted"),
         "commit": commit.group(1) if commit else "",
         "n": len(scored), "k": k, "total": len(rs),
         "hpr": round(sum(hpr) / len(hpr), 2) if hpr else None,
@@ -149,6 +150,17 @@ def eval_entry(d: Path) -> dict:
 def evals() -> list[dict]:
     return sorted((eval_entry(d) for d in eval_dirs()),
                   key=lambda e: (e["group"] != "results", e["name"]), reverse=False)
+
+
+def unique_evals(entries: list[dict] | None = None) -> list[dict]:
+    """Each run once: a baseline is a copy of a results folder (the baseline wins)."""
+    out, seen = [], set()
+    for e in sorted(entries if entries is not None else evals(),
+                    key=lambda e: e["group"] == "results"):
+        if e["name"] not in seen:
+            seen.add(e["name"])
+            out.append(e)
+    return out
 
 
 # ---------------------------------------------------------------- training
@@ -259,7 +271,8 @@ def snapshot() -> dict[str, float]:
             for d in r.iterdir():
                 if d.is_dir():
                     snap[rel(d)] = d.stat().st_mtime
-    for f in [*(ROOT / "eval" / "suites").glob("*.toml"), ROOT / "eval" / "catalog" / "catalog.json"]:
+    files = [*(ROOT / "eval" / "suites").glob("*.toml"), ROOT / "eval" / "catalog" / "catalog.json"]
+    for f in files:
         if f.exists():
             snap[rel(f)] = f.stat().st_mtime
     return snap

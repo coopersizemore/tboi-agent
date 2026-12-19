@@ -52,6 +52,7 @@ Anything that drives the player implements `Controller`:
 
 | What | Command |
 |---|---|
+| Dashboard (runs all of the below from a page) | `uv run python -m ui` → http://127.0.0.1:8000; registry in `ui/commands.py` (add new CLIs there; `tests/test_ui.py` checks the flags exist) |
 | Install the mod (junction) | `powershell -ExecutionPolicy Bypass -File scripts/install_mod.ps1` |
 | Reload the mod in game | console: `luamod isaac_agent` (or restart the game) |
 | Record human demos | `python -m bridge.server --mode record` → `data/demos/<ts>/` |

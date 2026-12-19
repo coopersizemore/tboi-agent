@@ -44,8 +44,10 @@ function niceTicks(lo, hi, n = 5) {
   const span = hi - lo, step0 = span / n;
   const mag = Math.pow(10, Math.floor(Math.log10(step0)));
   const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => span / s <= n) || 10 * mag;
+  // From the step at or below lo to the step at or above hi, so the ticks cover the data.
   const out = [];
-  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(10));
+  const end = Math.ceil(hi / step - 1e-9) * step;
+  for (let v = Math.floor(lo / step + 1e-9) * step; v <= end + step * 1e-6; v += step) out.push(+v.toFixed(10));
   return out;
 }
 
@@ -90,7 +92,7 @@ export function lineChart(host, { title, series, xLabel = "", yFormat, height = 
     ...xsAll.map(x => [x, ...series.map(s => { const p = s.points.find(q => q[0] === x); return p ? fmt(p[1], yFormat) : ""; })])];
   const body = frame(host, title, legend, rows);
   if (!series.length) { body.innerHTML = `<div class="empty">no data</div>`; return; }
-  const W = Math.max(host.clientWidth - 24, 280), H = height, m = { l: 48, r: 16, t: 10, b: 28 };
+  const W = Math.max(host.clientWidth - 24, 280), H = height, m = { l: 48, r: 16, t: 10, b: xLabel ? 40 : 28 };
   const xs = series.flatMap(s => s.points.map(p => p[0])), ys = series.flatMap(s => s.points.map(p => p[1])).filter(v => v != null);
   const x0 = Math.min(...xs), x1 = Math.max(...xs);
   let y0 = yMin ?? Math.min(...ys), y1 = Math.max(...ys);
@@ -103,10 +105,10 @@ export function lineChart(host, { title, series, xLabel = "", yFormat, height = 
     el("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), class: "grid" }, svg);
     el("text", { x: m.l - 6, y: Y(v) + 4, class: "tick", "text-anchor": "end" }, svg).textContent = fmt(v, yFormat);
   });
-  niceTicks(x0, x1, 6).forEach(v => {
-    el("text", { x: X(v), y: H - 8, class: "tick", "text-anchor": "middle" }, svg).textContent = v;
+  niceTicks(x0, x1, 6).filter(v => v >= x0 && v <= x1).forEach(v => {
+    el("text", { x: X(v), y: H - m.b + 16, class: "tick", "text-anchor": "middle" }, svg).textContent = v;
   });
-  if (xLabel) el("text", { x: W - m.r, y: H - 8, class: "tick", "text-anchor": "end" }, svg).textContent = xLabel;
+  if (xLabel) el("text", { x: (m.l + W - m.r) / 2, y: H - 4, class: "tick", "text-anchor": "middle" }, svg).textContent = xLabel;
   series.forEach(s => {
     const c = s.color || colorFor(s.name);
     const pts = s.points.filter(p => p[1] != null);

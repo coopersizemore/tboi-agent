@@ -1,0 +1,194 @@
+"""Dashboard (ui/): command registry, job manager, session analysis, API."""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from bridge.logger import DemoLogger
+from bridge.schema import SCHEMA_VERSION
+from bridge.server import Bridge
+from tests.fixtures import npc, raw_obs
+from ui import analysis, catalog, commands, jobs
+from ui.commands import BY_ID, COMMANDS, ROOT, Command, build_argv, display
+
+# ---------------------------------------------------------------- registry
+
+def test_every_command_module_exists_and_knows_its_flags():
+    """The registry drifts silently if a CLI renames a flag; check the source."""
+    policy_src = (ROOT / "agent" / "policy_combat.py").read_text(encoding="utf-8")
+    for cmd in COMMANDS:
+        if cmd.module is None or cmd.module in ("pytest", "ruff"):
+            continue
+        spec = importlib.util.find_spec(cmd.module)
+        assert spec is not None and spec.origin, cmd.module
+        src = Path(spec.origin).read_text(encoding="utf-8") + policy_src
+        for p in cmd.params:
+            if p.flag:
+                assert f'"{p.flag}"' in src, f"{cmd.id}: {p.flag} not in {cmd.module}"
+
+
+def test_display_matches_the_cli_and_skips_defaults():
+    agent = BY_ID["agent"]
+    v = {"task": "fight", "mode": "control", "policy": "runs/x/policy.npz", "sample": True,
+         "seed": "0", "no_log": False}
+    assert display(agent, v) == ("python -m agent.run --task fight "
+                                 "--policy runs/x/policy.npz --sample")
+    argv = build_argv(agent, v)
+    assert argv[:4] == [sys.executable, "-u", "-m", "agent.run"]
+    assert argv[4:] == ["--task", "fight", "--policy", "runs/x/policy.npz", "--sample"]
+
+
+def test_required_and_multi_params():
+    with pytest.raises(ValueError):
+        build_argv(BY_ID["dataset"], {"paths": ["data/demos"], "name": ""})
+    with pytest.raises(ValueError):
+        build_argv(BY_ID["perf"], {"sessions": []})
+    assert display(BY_ID["aggregate"], {"runs": ["a", "b"], "vs": ["c"]}) == \
+        "python -m eval.aggregate a b --vs c"
+
+
+def test_wsl_command_runs_in_the_repo_with_repeated_set_flags():
+    argv = build_argv(BY_ID["bc"], {"data": "data/bc/m3", "name": "r1",
+                                    "set": "train.lr=3e-4\n\ntrain.epochs=5\n"})
+    assert argv[:3] == ["wsl", "-d", commands.WSL_DISTRO]
+    script = argv[-1]
+    assert commands.wsl_path(ROOT) in script and script.startswith("cd /mnt/")
+    assert "-m train.bc --data data/bc/m3 --name r1 --set train.lr=3e-4 --set train.epochs=5" \
+        in script
+
+
+# ---------------------------------------------------------------- jobs
+
+ECHO = r"""
+import sys
+print("listening on 127.0.0.1:8123", flush=True)
+print("mod connected from x", flush=True)
+print("updates/s 30.0 steps/s 15.0", flush=True)
+for line in sys.stdin:
+    line = line.strip()
+    if line == "quit":
+        print("bye", flush=True)
+        break
+    print("echo " + line, flush=True)
+"""
+
+
+@pytest.fixture
+def manager(tmp_path, monkeypatch):
+    for cid, game in (("echo", True), ("echo2", True)):
+        monkeypatch.setitem(BY_ID, cid, Command(cid, cid, "Test", "", game=game, stdin=True,
+                                                argv=[sys.executable, "-u", "-c", ECHO]))
+    monkeypatch.setattr(catalog, "snapshot", lambda: {})
+    m = jobs.JobManager(tmp_path / "jobs")
+    yield m
+    m.stop_all()
+
+
+def _wait(cond, timeout=10.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_job_streams_output_takes_stdin_and_quits_cleanly(manager, tmp_path):
+    job = manager.start("echo", {})
+    assert _wait(lambda: job.game_state == "connected")
+    assert _wait(lambda: job.status_line.startswith("updates/s"))
+    manager.send(job.id, "hello")
+    assert _wait(lambda: "echo hello" in job.lines)
+    # the stats line is the status, not the log (except one sample)
+    assert sum(ln.startswith("updates/s") for ln in job.lines) <= 1
+    lines, nxt = job.lines_since(0)
+    assert lines[0].startswith("$ ") and nxt == len(job.lines)
+    manager.stop(job.id)
+    assert _wait(lambda: job.state == "stopped")
+    assert "bye" in job.lines and job.returncode == 0
+    log = (tmp_path / "jobs" / f"{job.id}.log").read_text(encoding="utf-8")
+    assert "echo hello" in log
+    hist = manager.history()
+    assert hist[0]["id"] == job.id and hist[0]["state"] == "stopped"
+
+
+def test_only_one_game_job_at_a_time(manager):
+    manager.start("echo", {})
+    with pytest.raises(RuntimeError, match="already using the game"):
+        manager.start("echo2", {})
+
+
+def test_history_marks_jobs_lost_when_the_dashboard_died(manager, tmp_path):
+    (tmp_path / "jobs").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "jobs" / "20260101-000000-x.json").write_text(
+        '{"id": "20260101-000000-x", "state": "running", "started": 1}', encoding="utf-8")
+    assert manager.history()[-1]["state"] == "lost"
+
+
+# ---------------------------------------------------------------- analysis, API
+
+def _session(root: Path, name="s") -> Path:
+    log = DemoLogger(root, session=name)
+    b = Bridge(mode="record", logger=log)
+    b.handle({"v": SCHEMA_VERSION, "t": "hello", "mod_version": "0.3.2"})
+    b.handle({"v": SCHEMA_VERSION, "t": "event", "name": "game_started", "seed": "AAAA BBBB",
+              "continued": False})
+    for step in range(6):
+        msg = raw_obs(step=step, frame=2 * step, npcs=[npc(9, 4)])
+        if step:
+            del msg["room"]["grid"]
+        b.handle(msg)
+        if step == 3:
+            b.handle({"v": SCHEMA_VERSION, "t": "event", "name": "damage", "amount": 1,
+                      "flags": 0, "source_type": 9, "source_variant": 0, "tier": "low"})
+    log.close()
+    return root / name
+
+
+def test_analysis_counts_hits_and_actions_and_caches(tmp_path):
+    s = _session(tmp_path)
+    a = analysis.analyze(s)
+    assert a["summary"]["steps"] == 6 and a["summary"]["hits"] == 1
+    assert a["summary"]["mod"] == "0.3.2" and a["summary"]["episodes"] == 1
+    assert a["hits"][0]["i"] == 3 and a["hits"][0]["player"] == "human"
+    assert [e["kind"] for e in a["timeline"]].count("hit") == 1
+    assert a["actions"]["human"]["n"] == 6
+    assert analysis.cached_summary(s) == a["summary"]
+
+
+def test_api_serves_commands_sessions_replay_and_refuses_outside_paths(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from ui.server import create_app
+    _session(tmp_path / "data" / "demos", "20260101-000000")
+    monkeypatch.setattr(catalog, "ROOT", tmp_path)
+    client = TestClient(create_app(jobs.JobManager(tmp_path / "jobs")))
+
+    assert "Isaac Agent" in client.get("/").text
+    cmds = client.get("/api/commands").json()
+    assert {c["id"] for c in cmds["commands"]} >= {"bridge", "agent", "rooms", "bc"}
+    r = client.post("/api/preview", json={"command": "rooms", "values": {"human": True}}).json()
+    assert r["display"] == "python -m eval.run_rooms --human"
+
+    sessions = client.get("/api/sessions").json()["sessions"]
+    assert [s["path"] for s in sessions] == ["data/demos/20260101-000000"]
+    rp = client.get("/api/session/replay",
+                    params={"path": "data/demos/20260101-000000", "start": 2, "steps": 2}).json()
+    assert len(rp["frames"]) == 2 and rp["start"] == 2
+    assert client.get("/api/session/analysis",
+                      params={"path": "data/demos/../../.."}).status_code == 400
+    assert client.post("/api/jobs", json={"command": "nope"}).status_code == 400
+
+
+def test_unique_evals_counts_a_baselined_run_once():
+    res = {"name": "20261218-125305", "group": "results"}
+    base = {"name": "20261218-125305", "group": "baseline: rooms-scripted"}
+    other = {"name": "20261218-231909-m3", "group": "results"}
+    out = catalog.unique_evals([res, other, base])
+    assert [e["group"] for e in out if e["name"] == res["name"]] == [base["group"]]
+    assert len(out) == 2

@@ -165,9 +165,8 @@ def _analyze(session: Path) -> dict:
                 timeline.append({"i": i, "kind": "death" if m.get("gameover", True) else "end",
                                  "text": "death" if m.get("gameover", True) else "run ended"})
             elif name == "new_room":
-                timeline.append({"i": step, "kind": "room",
-                                 "text": f"room {m.get('idx')} "
-                                         f"({ROOM_NAMES.get(m.get('room_type'), m.get('room_type'))})"})
+                rt = ROOM_NAMES.get(m.get("room_type"), m.get("room_type"))
+                timeline.append({"i": step, "kind": "room", "text": f"room {m.get('idx')} ({rt})"})
             elif name == "new_level":
                 timeline.append({"i": step, "kind": "level", "text": f"stage {m.get('stage')}"})
             elif name == "mode":

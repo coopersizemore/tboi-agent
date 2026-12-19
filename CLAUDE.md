@@ -20,6 +20,7 @@ An AI agent that plays The Binding of Isaac: Repentance+ through a Lua mod. **Re
 - Game launched with `--luadebug`. Only this project's mod (and optionally REPENTOGON) is enabled while it's on.
 
 ## Commands
+- **Dashboard:** `uv run python -m ui` → http://127.0.0.1:8000. Launches every command below from a form (live output, stdin box for `mode`/`task`/console commands, Stop sends `quit`), browses sessions (analysis, replay with a hit timeline), evals (pool/compare), training runs (curves, config diffs) and cross-run insights. New CLI → add one entry to `ui/commands.py` (a test checks its flags exist). Deps: `uv sync --group windows --inexact`. Job logs: `data/ui/jobs/`; per-session analysis cache: `<session>/.ui_analysis.json`.
 - Install the mod (junction into the game's mods folder): `powershell -ExecutionPolicy Bypass -File scripts/install_mod.ps1`
 - Reload the mod in-game after edits: console command `luamod isaac_agent`
 - Bridge server: `python -m bridge.server --mode record` (you play, demos logged to `data/demos/<timestamp>/`) or `--mode control --pattern square`
