@@ -1,0 +1,231 @@
+"""JAX room simulator: dynamics, jit/vmap safety, rewards (SPEC §11). Runs in WSL2/Linux."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+jax = pytest.importorskip("jax")
+import jax.numpy as jnp  # noqa: E402
+
+from agent import physics  # noqa: E402
+from bridge import schema as S  # noqa: E402
+from sim import config as C  # noqa: E402
+from sim.env import reset, step  # noqa: E402
+
+OPEN = C.SimConfig(rock_density=(0.0, 0.0), pit_density=(0.0, 0.0), door_prob=0.0,
+                   n_enemies=(1, 1))
+E = S.MOVE.index("E")
+W = S.MOVE.index("W")
+
+
+def at(col: float, row: float):
+    return jnp.array([col * C.TILE, row * C.TILE], jnp.float32)
+
+
+def scene(enemies=(), player=(7, 4), tiles=None, **player_over):
+    """An open 1x1 room with the player at tile `player` and the given enemies.
+
+    enemies: dicts with col, row, arch and optional hp, speed, radius, timer, ...
+    """
+    s, _ = reset(jax.random.PRNGKey(0), OPEN)
+    n = len(enemies)
+    alive = np.arange(C.E_MAX) < n
+
+    def col(name, default):
+        v = np.full(C.E_MAX, default, np.float32)
+        for i, e in enumerate(enemies):
+            v[i] = e.get(name, default)
+        return jnp.asarray(v)
+
+    pos = np.zeros((C.E_MAX, 2), np.float32)
+    for i, e in enumerate(enemies):
+        pos[i] = (e["col"] * C.TILE, e["row"] * C.TILE)
+    arch = col("arch", C.ARCH_CHASER).astype(jnp.int32)
+    hp = col("hp", 10.0)
+    s = s._replace(
+        tiles=s.tiles if tiles is None else jnp.asarray(tiles, jnp.int32),
+        pl_pos=at(*player), pl_vel=jnp.zeros(2), pl_iframes=jnp.int32(0),
+        pl_hearts=jnp.int32(6), pl_max_hearts=jnp.int32(6), pl_speed=jnp.float32(1.0),
+        pl_fire_delay=jnp.float32(10.0), pl_shot_speed=jnp.float32(1.0),
+        pl_range=jnp.float32(400.0), pl_damage=jnp.float32(3.5), pl_fire_cd=jnp.float32(0),
+        en_alive=jnp.asarray(alive), en_arch=arch, en_pos=jnp.asarray(pos),
+        en_vel=jnp.zeros((C.E_MAX, 2)), en_radius=col("radius", 13.0),
+        en_hp=hp, en_max_hp=hp, en_speed=col("speed", 3.0),
+        en_flying=arch == C.ARCH_FLY, en_timer=col("timer", 1000.0),
+        en_period=col("period", 60.0), en_telegraph=col("telegraph", 12.0),
+        en_proj_speed=col("proj_speed", 8.0),
+        room_hp=jnp.float32(hp[:n].sum()) if n else jnp.float32(1.0),
+    )
+    return s._replace(**player_over)
+
+
+def run(s, actions, key=0, cfg=OPEN):
+    """Step through `actions` [(move, shoot)]; returns final state and per-step outputs."""
+    out = []
+    k = jax.random.PRNGKey(key)
+    for a in actions:
+        k, sk = jax.random.split(k)
+        s, obs, r, d, info = step(s, jnp.array(a, jnp.int32), sk, cfg)
+        out.append((obs, float(r), bool(d), jax.tree.map(np.asarray, info)))
+    return s, out
+
+
+def open_tiles():
+    t = np.full((C.ROOM_H, C.ROOM_W), C.FLOOR, np.int32)
+    t[0, :] = t[-1, :] = t[:, 0] = t[:, -1] = C.WALL
+    return t
+
+
+def test_reset_and_step_are_jittable_and_vmappable():
+    keys = jax.random.split(jax.random.PRNGKey(1), 8)
+    states, obs = jax.vmap(lambda k: reset(k))(keys)
+    acts = jnp.tile(jnp.array([[3, 2]], jnp.int32), (8, 1))
+    states, obs, r, d, info = jax.vmap(step, in_axes=(0, 0, 0, None))(
+        states, acts, keys, C.SimConfig())
+    for name, (shape, dtype) in S.OBS_SPEC.items():
+        assert obs[name].shape == (8, *shape), name
+        assert obs[name].dtype == np.dtype(dtype), name
+    assert r.shape == d.shape == (8,)
+    assert set(info) == {"hits", "dealt", "cleared", "dead", "timeout"}
+
+
+def test_reset_is_deterministic_and_varies_with_key():
+    a, _ = reset(jax.random.PRNGKey(3))
+    b, _ = reset(jax.random.PRNGKey(3))
+    c, _ = reset(jax.random.PRNGKey(4))
+    assert all(np.array_equal(x, y) for x, y in zip(a, b, strict=True))
+    assert not np.array_equal(a.tiles, c.tiles) or not np.array_equal(a.en_pos, c.en_pos)
+
+
+def test_reset_spawns_reachable_enemies_away_from_the_player():
+    from sim import room as R
+    for i in range(30):
+        s, _ = reset(jax.random.PRNGKey(i), C.SimConfig(rock_density=(0.2, 0.3)))
+        walk, _, _ = R.solid_masks(s.tiles)
+        pc, pr = R.tile_of(s.pl_pos)
+        reach = R.flood(jnp.zeros_like(walk).at[pr, pc].set(True), ~walk)
+        assert s.tiles[pr, pc] == C.FLOOR
+        for e in np.flatnonzero(s.en_alive):
+            ec, er = (int(v) for v in R.tile_of(s.en_pos[e]))
+            if not s.en_flying[e]:
+                assert reach[er, ec], (i, e)
+            assert not walk[er, ec] or s.en_flying[e]
+
+
+def test_open_floor_movement_matches_the_fitted_model():
+    s = scene(player=(2, 4))
+    s2, _ = run(s, [(E, 0)] * 6)
+    x, y = physics.predict(float(s.pl_pos[0]), float(s.pl_pos[1]), 0.0, 0.0, E, 1.0,
+                           6 * S.DECISION_INTERVAL)[-1]
+    assert float(s2.pl_pos[0]) == pytest.approx(x, abs=1e-3)
+    assert float(s2.pl_pos[1]) == pytest.approx(y, abs=1e-3)
+
+
+def test_steady_speed_is_4_2_times_movespeed_in_game_velocity():
+    s, _ = run(scene(player=(2, 4), pl_speed=jnp.float32(1.2)), [(E, 0)] * 8)
+    raw_vx = float(s.pl_vel[0]) * C.PLAYER_RAW_PER_WORLD
+    assert raw_vx == pytest.approx(4.2 * 1.2, rel=0.02)
+
+
+def test_walls_and_rocks_stop_the_player_flush():
+    s, _ = run(scene(), [(W, 0)] * 60)
+    assert float(s.pl_pos[0]) == pytest.approx(C.TILE / 2 + C.PLAYER_RADIUS, abs=0.01)
+    assert float(s.pl_vel[0]) == 0.0
+
+    tiles = open_tiles()
+    tiles[4, 9] = C.ROCK
+    s, _ = run(scene(tiles=tiles), [(E, 0)] * 30)
+    assert float(s.pl_pos[0]) == pytest.approx(9 * C.TILE - C.TILE / 2 - C.PLAYER_RADIUS,
+                                               abs=0.01)
+
+
+def test_pits_stop_walkers_but_not_flyers():
+    tiles = open_tiles()
+    tiles[1:8, 5] = C.PIT   # a pit column between the player (col 2) and the enemies
+    enemies = [dict(col=9, row=2, arch=C.ARCH_CHASER), dict(col=9, row=6, arch=C.ARCH_FLY)]
+    s, _ = run(scene(enemies, player=(2, 4), tiles=tiles), [(0, 0)] * 40)
+    assert float(s.en_pos[0, 0]) >= 6 * C.TILE - C.TILE / 2 + 13.0 - 0.01   # chaser held
+    assert float(s.en_pos[1, 0]) < 5 * C.TILE                                # fly crossed
+
+
+def test_tears_damage_and_kill_an_enemy_then_the_room_clears():
+    s = scene([dict(col=11, row=4, arch=C.ARCH_SHOOTER, hp=7.0)])
+    s, out = run(s, [(0, S.SHOOT.index("E"))] * 40)
+    dealt = sum(float(o[3]["dealt"]) for o in out)
+    assert dealt == pytest.approx(7.0)
+    assert not bool(s.en_alive[0])
+    last = next(i for i, o in enumerate(out) if o[2])
+    assert out[last][3]["cleared"]
+    # damage term (all room HP = reward_damage) + clear bonus + time
+    assert sum(o[1] for o in out[:last + 1]) == pytest.approx(
+        1.0 + 1.0 + (last + 1) * -0.001, abs=1e-4)
+    assert out[last][0]["room"][S.ROOM_FEATURES.index("is_clear")] == 1.0
+
+
+def test_fire_rate_follows_max_fire_delay():
+    # Slow tears from the top row, so none reaches a wall within 30 updates.
+    s = scene([dict(col=13, row=7, arch=C.ARCH_SHOOTER)], player=(2, 1),
+              pl_fire_delay=jnp.float32(9.0), pl_shot_speed=jnp.float32(0.5))
+    s, _ = run(s, [(0, S.SHOOT.index("S"))] * 15)
+    assert int(s.te_alive.sum()) == 3          # one tear per MaxFireDelay + 1 updates
+
+
+def test_rocks_stop_tears_but_pits_dont():
+    for code, survives in ((C.ROCK, True), (C.PIT, False)):
+        tiles = open_tiles()
+        tiles[4, 9] = code
+        s = scene([dict(col=11, row=4, arch=C.ARCH_SHOOTER, hp=3.0)], tiles=tiles)
+        s, _ = run(s, [(0, S.SHOOT.index("E"))] * 20)
+        assert bool(s.en_alive[0]) == survives, code
+
+
+def test_contact_hit_costs_half_a_heart_then_iframes_protect():
+    s = scene([dict(col=8, row=4, arch=C.ARCH_CHASER, speed=3.0)])
+    s, out = run(s, [(0, 0)] * 20)
+    hits = [int(o[3]["hits"]) for o in out]
+    assert sum(hits) == 1
+    i = hits.index(1)
+    assert out[i][1] == pytest.approx(-1.0 - 0.001)
+    assert int(s.pl_hearts) == 5
+    assert out[i][0]["player"][S.PLAYER_FEATURES.index("iframes")] == pytest.approx(
+        (C.IFRAMES_ON_HIT - 1) / S.IFRAME_SCALE, abs=0.02)
+
+
+def test_shooter_telegraphs_before_firing_an_aimed_shot():
+    s = scene([dict(col=7, row=1, arch=C.ARCH_SHOOTER, timer=30.0, telegraph=12.0,
+                    proj_speed=3.0)])
+    s, out = run(s, [(0, 0)] * 20)
+    att = [bool(o[0]["enemies"][0, S.ENEMY_FEATURES.index("attacking")]) for o in out]
+    shot = [bool(o[0]["projectiles_mask"].any()) for o in out]
+    first_shot = shot.index(True)
+    assert all(att[first_shot - 5:first_shot])      # >= 5 decision steps of warning
+    assert not att[first_shot]                      # timer reset after the shot
+    p = out[first_shot][0]["projectiles"][0]
+    # Aimed straight down at the player: no sideways motion.
+    assert abs(p[S.PROJECTILE_FEATURES.index("vx")]) < 1e-5
+    assert p[S.PROJECTILE_FEATURES.index("vy")] > 0
+
+
+def test_projectile_hit_and_death_end_the_episode():
+    s = scene([dict(col=7, row=1, arch=C.ARCH_SHOOTER, timer=3.0)],
+              pl_hearts=jnp.int32(1))
+    s, out = run(s, [(0, 0)] * 30)
+    end = next(i for i, o in enumerate(out) if o[2])
+    assert out[end][3]["dead"] and out[end][3]["hits"] == 1
+    assert out[end][1] == pytest.approx(-1.0 - 5.0 - 0.001)
+
+
+def test_timeout_truncates():
+    cfg = C.SimConfig(max_steps=5, rock_density=(0.0, 0.0), pit_density=(0.0, 0.0))
+    s = scene([dict(col=13, row=7, arch=C.ARCH_SHOOTER)])
+    _, out = run(s, [(0, 0)] * 5, cfg=cfg)
+    assert [o[2] for o in out] == [False] * 4 + [True]
+    assert out[-1][3]["timeout"]
+
+
+def test_projectile_slots_fill_without_overwriting():
+    enemies = [dict(col=1 + (i % 13), row=1 + (i // 13) * 6, arch=C.ARCH_SHOOTER,
+                    timer=1.0 + i % 2, period=3.0, proj_speed=0.5) for i in range(16)]
+    s, _ = run(scene(enemies, pl_iframes=jnp.int32(10_000)), [(0, 0)] * 12)
+    assert int(s.pr_alive.sum()) == C.P_MAX

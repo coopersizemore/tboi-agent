@@ -83,4 +83,4 @@ The scripted bot at `8752b8c` is the **frozen M2 baseline** (`eval/baselines/m2-
 
 ## Measuring physics or timing from logs
 
-Positions and velocities per step are in raw obs. Velocity is per half update (displacement per update = 2 × Velocity). For fuses and lifetimes, track entities across frames by nearest position. Fast-moving or kicked objects break naive matching, so sanity-check the distributions before trusting a number.
+Positions and velocities per step are in raw obs. The player moves 2 × Velocity per update; NPCs, projectiles and tears move 1 × Velocity. For fuses and lifetimes, track entities across frames by nearest position. Fast-moving or kicked objects break naive matching, so sanity-check the distributions before trusting a number.

@@ -1,0 +1,93 @@
+"""The sim's observation must equal the real encoder's, field by field (SPEC §7, §11.2).
+
+Each sim state is converted to the mod's raw message (`sim/raw.py`) and encoded by
+`bridge.encode.Encoder`, the same code the live bridge and the BC dataset use. The
+jitted `sim.obs.observe` must produce the same arrays. This checks units, relative
+velocities, tca/dca, sort order, slot overflow and the tile window. Runs in WSL2/Linux.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+jax = pytest.importorskip("jax")
+import jax.numpy as jnp  # noqa: E402
+
+from bridge import schema as S  # noqa: E402
+from bridge.encode import Encoder  # noqa: E402
+from sim import config as C  # noqa: E402
+from sim.env import reset, step  # noqa: E402
+from sim.raw import to_raw, unbatch  # noqa: E402
+
+ATOL = 1e-4
+
+
+def assert_parity(state, obs, where=""):
+    raw = to_raw(state)
+    enc, info = Encoder().encode(raw, (int(state.prev_move), int(state.prev_shoot)))
+    assert not info.grid_missing
+    for name in S.OBS_SPEC:
+        a, b = np.asarray(obs[name]), enc[name]
+        if a.dtype == bool or b.dtype == bool or name == "active_item":
+            assert np.array_equal(a, b), f"{where} {name}"
+        else:
+            np.testing.assert_allclose(a, b, atol=ATOL, err_msg=f"{where} {name}")
+    return info
+
+
+def rollout(cfg, n_envs=32, n_steps=40, seed=0, check_every=5):
+    """Random-action rollouts; parity checked on every env every few steps. Returns infos."""
+    keys = jax.random.split(jax.random.PRNGKey(seed), n_envs)
+    states, obs = jax.vmap(lambda k: reset(k, cfg))(keys)
+    vstep = jax.jit(jax.vmap(step, in_axes=(0, 0, 0, None)), static_argnums=3)
+    k = jax.random.PRNGKey(seed + 1)
+    infos = []
+    for t in range(n_steps):
+        if t % check_every == 0:
+            for i in range(n_envs):
+                infos.append(assert_parity(unbatch(states, i),
+                                           jax.tree.map(lambda x, i=i: x[i], obs),
+                                           f"env {i} step {t}"))
+        k, km, ks, kk = jax.random.split(k, 4)
+        acts = jnp.stack([jax.random.randint(km, (n_envs,), 0, S.N_MOVE),
+                          jax.random.randint(ks, (n_envs,), 0, S.N_SHOOT)], -1)
+        states, obs, *_ = vstep(states, acts, jax.random.split(kk, n_envs), cfg)
+    return infos
+
+
+def test_parity_default_rooms():
+    rollout(C.SimConfig())
+
+
+def test_parity_dense_rooms_with_many_enemies():
+    rollout(C.SimConfig(n_enemies=(8, 16), rock_density=(0.15, 0.3), pit_density=(0.05, 0.1)),
+            seed=7)
+
+
+def test_parity_with_projectile_overflow():
+    # Fast-firing shooters with slow shots: more live projectiles than the M=32 slots,
+    # so the threat sort and truncation are compared against the encoder's.
+    cfg = C.SimConfig(n_enemies=(12, 16), arch_probs=(0.0, 0.0, 1.0), shot_period=(6.0, 10.0),
+                      telegraph=(2.0, 4.0), proj_speed=(0.5, 2.0), hearts=(200, 200),
+                      rock_density=(0.0, 0.0), pit_density=(0.0, 0.0))
+    infos = rollout(cfg, n_envs=8, n_steps=30, seed=3)
+    assert any(i.overflow.get("projectiles", 0) > 0 for i in infos)
+
+
+@pytest.mark.parametrize("tile", [(1, 1), (13, 1), (1, 7), (13, 7), (7, 4)])
+def test_parity_tile_window_at_room_edges(tile):
+    s, _ = reset(jax.random.PRNGKey(5), C.SimConfig(door_prob=1.0, rock_density=(0.2, 0.2)))
+    tiles = s.tiles.at[tile[1], tile[0]].set(C.FLOOR)
+    s = s._replace(tiles=tiles, pl_pos=jnp.array(tile, jnp.float32) * C.TILE + 7.0)
+    from sim.obs import observe
+    assert_parity(jax.tree.map(np.asarray, s), observe(s))
+
+
+def test_raw_message_velocity_units():
+    """The raw message uses the game's Velocity: player x0.5, NPCs and shots x1."""
+    s, _ = reset(jax.random.PRNGKey(2), C.SimConfig(n_enemies=(1, 1), arch_probs=(1, 0, 0)))
+    s = s._replace(pl_vel=jnp.array([8.4, 0.0]), en_vel=s.en_vel.at[0].set(jnp.array([3.0, 0])))
+    raw = to_raw(s)
+    assert raw["player"]["vx"] == pytest.approx(4.2)
+    assert raw["npcs"][0]["vx"] == pytest.approx(3.0)

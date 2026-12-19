@@ -1,0 +1,66 @@
+"""The simulator state: a NamedTuple of fixed-size arrays (a JAX pytree).
+
+No JAX import: the fields can hold NumPy arrays too, which is how `sim/raw.py`
+reads a state on the CPU. Shapes for one environment are given below; batched
+states add a leading axis to every field.
+"""
+
+from __future__ import annotations
+
+from typing import Any, NamedTuple
+
+Array = Any
+
+
+class State(NamedTuple):
+    tiles: Array          # (H, W) int32 tile codes (config.FLOOR, WALL, ...)
+
+    # Player.
+    pl_pos: Array         # (2,) world units
+    pl_vel: Array         # (2,) world units per update
+    pl_hearts: Array      # () int32, half-hearts
+    pl_max_hearts: Array  # () int32
+    pl_iframes: Array     # () int32, updates left
+    pl_fire_cd: Array     # () float32, updates until the next tear may fire
+    pl_speed: Array       # () float32, MoveSpeed
+    pl_fire_delay: Array  # () float32, MaxFireDelay
+    pl_shot_speed: Array  # () float32
+    pl_range: Array       # () float32, world units
+    pl_damage: Array      # () float32
+    prev_move: Array      # () int32, the last action (encoded as `prev_*`)
+    prev_shoot: Array     # () int32
+
+    # Enemies [E_MAX].
+    en_alive: Array       # bool
+    en_arch: Array        # int32 archetype id
+    en_pos: Array         # (E, 2)
+    en_vel: Array         # (E, 2)
+    en_radius: Array
+    en_hp: Array
+    en_max_hp: Array
+    en_speed: Array
+    en_flying: Array      # bool
+    en_timer: Array       # float32 updates until the next shot (shooters)
+    en_period: Array
+    en_telegraph: Array
+    en_proj_speed: Array
+
+    # Enemy projectiles [P_MAX].
+    pr_alive: Array
+    pr_pos: Array         # (P, 2)
+    pr_vel: Array         # (P, 2)
+    pr_radius: Array
+    pr_life: Array        # int32 updates left
+    pr_height: Array      # float32 (negative = above the floor)
+
+    # Player tears [T_MAX].
+    te_alive: Array
+    te_pos: Array         # (T, 2)
+    te_vel: Array         # (T, 2)
+    te_life: Array        # float32 updates left
+    te_damage: Array
+
+    # Episode.
+    frame: Array          # () int32 game updates since the room started
+    steps: Array          # () int32 decision steps
+    room_hp: Array        # () float32 total enemy HP at the start (reward scale)

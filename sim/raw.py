@@ -1,0 +1,107 @@
+"""One sim state -> the mod's raw `obs` message (mod/extract.lua's shape). NumPy only.
+
+Used by the parity test (feed it to `bridge.encode.Encoder` and compare with
+`sim.obs.observe`) and for replaying sim episodes with the real-game tools.
+Field names and units follow `tests/fixtures.py raw_obs` and the mod: world
+units, the game's `Velocity` (player: world/update x 0.5; everything else x 1).
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from bridge.schema import SCHEMA_VERSION
+from sim import config as C
+from sim.state import State
+
+G0 = (60.0, 140.0)          # world position of grid tile 0 (any value works; relative obs)
+
+# GridEntityType / GridCollisionClass per tile code (enums.lua; same as tests/fixtures.py).
+_GRID = {
+    C.FLOOR: (0, 0),        # (type, collision)
+    C.WALL: (15, 4),        # GRID_WALL, COLLISION_WALL
+    C.ROCK: (2, 3),         # GRID_ROCK, COLLISION_SOLID
+    C.PIT: (7, 1),          # GRID_PIT, COLLISION_PIT
+    C.DOOR: (16, 4),        # GRID_DOOR, COLLISION_WALL
+}
+WEAPON_TEARS = 1            # WeaponType.WEAPON_TEARS
+
+
+def unbatch(state: State, i: int) -> State:
+    """Environment `i` of a batched state, as NumPy arrays."""
+    return State(*(np.asarray(x)[i] for x in state))
+
+
+def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
+    """The raw message for one (unbatched) state."""
+    s = State(*(np.asarray(x) for x in state))
+    gx, gy = G0
+    h, w = s.tiles.shape
+    pr = float(C.PLAYER_RAW_PER_WORLD)
+    orr = float(C.OTHER_RAW_PER_WORLD)
+
+    types = np.zeros((h, w), np.int32)
+    colls = np.zeros((h, w), np.int32)
+    for code, (t, k) in _GRID.items():
+        types[s.tiles == code] = t
+        colls[s.tiles == code] = k
+    doors = [{"slot": i, "idx": int(r * w + c), "open": False, "locked": False}
+             for i, (c, r) in enumerate(C.DOOR_TILES) if s.tiles[r, c] == C.DOOR]
+    j = lambda a: ",".join(map(str, a.reshape(-1).tolist()))  # noqa: E731
+
+    attacking = C.attacking(s.en_arch, s.en_timer, s.en_telegraph)
+    npcs = []
+    for e in np.flatnonzero(s.en_alive):
+        arch = int(s.en_arch[e])
+        state = (C.NPC_STATE_ATTACK if attacking[e]
+                 else C.NPC_STATE_IDLE if arch == C.ARCH_SHOOTER else C.NPC_STATE_MOVE)
+        npcs.append({
+            "x": gx + float(s.en_pos[e, 0]), "y": gy + float(s.en_pos[e, 1]),
+            "vx": float(s.en_vel[e, 0]) * orr, "vy": float(s.en_vel[e, 1]) * orr,
+            "size": float(s.en_radius[e]),
+            "type": C.ARCH_ENTITY_TYPE[arch], "var": 0, "sub": 0,
+            "hp": float(s.en_hp[e]), "max_hp": float(s.en_max_hp[e]),
+            "active": True, "vuln": True, "boss": False, "flying": bool(s.en_flying[e]),
+            "invinc": False, "coll": 4, "visible": True, "state": state,
+            "off_y": 0.0, "champion": -1, "eflags": 0,
+        })
+    projectiles = [{
+        "x": gx + float(s.pr_pos[p, 0]), "y": gy + float(s.pr_pos[p, 1]),
+        "vx": float(s.pr_vel[p, 0]) * orr, "vy": float(s.pr_vel[p, 1]) * orr,
+        "size": float(s.pr_radius[p]), "height": float(s.pr_height[p]),
+        "fall_speed": 0.0, "fall_accel": 0.0, "flags": 0, "var": 0,
+    } for p in np.flatnonzero(s.pr_alive)]
+    tears = [{
+        "x": gx + float(s.te_pos[t, 0]), "y": gy + float(s.te_pos[t, 1]),
+        "vx": float(s.te_vel[t, 0]) * orr, "vy": float(s.te_vel[t, 1]) * orr,
+        "size": C.TEAR_RADIUS, "height": -23.0, "fall_speed": 0.0,
+    } for t in np.flatnonzero(s.te_alive)]
+
+    frame = int(s.frame)
+    return {
+        "v": SCHEMA_VERSION, "t": "obs", "frame": frame0 + frame, "step": int(s.steps),
+        "mode": "sim", "timeout": False, "human": 0, "sim": True,
+        "player": {
+            "x": gx + float(s.pl_pos[0]), "y": gy + float(s.pl_pos[1]),
+            "vx": float(s.pl_vel[0]) * pr, "vy": float(s.pl_vel[1]) * pr,
+            "size": C.PLAYER_RADIUS,
+            "hearts": int(s.pl_hearts), "max_hearts": int(s.pl_max_hearts),
+            "soul": 0, "black_mask": 0, "bone": 0, "eternal": 0,
+            "iframes": int(s.pl_iframes), "speed": float(s.pl_speed),
+            "max_fire_delay": float(s.pl_fire_delay), "fire_delay": float(s.pl_fire_cd),
+            "shot_speed": float(s.pl_shot_speed), "range": float(s.pl_range),
+            "damage": float(s.pl_damage), "can_fly": False, "weapons": 1 << WEAPON_TEARS,
+            "active": 0, "active_charge": 0, "active_max": 0,
+            "spectral": False, "piercing": False, "homing": False,
+        },
+        "npcs": npcs, "projectiles": projectiles, "tears": tears,
+        "lasers": [], "creep": [], "pickups": [], "bombs": [], "effects": [], "slots": [],
+        "truncated": {},
+        "room": {
+            "shape": 1, "type": 1, "w": w, "h": h, "tl_x": gx - 20, "tl_y": gy - 20,
+            "g0_x": gx, "g0_y": gy, "frame": frame, "clear": not bool(s.en_alive.any()),
+            "ambush": False, "alive": len(npcs), "stage": 1, "stage_type": 0,
+            "idx": room_idx, "doors": doors,
+            "grid": {"types": j(types), "states": j(np.zeros_like(types)), "colls": j(colls)},
+        },
+    }

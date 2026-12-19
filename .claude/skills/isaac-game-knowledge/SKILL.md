@@ -22,7 +22,8 @@ Facts here come from this project's measurements and logs (M0–M2, December 202
 
 ## Movement physics (fitted from about 5,700 steps of keyboard play)
 
-- `Velocity` is per **half** update: an entity moves **2 × Velocity** world units per game update (correlation 0.998). This is why `schema.VELOCITY_PER_UPDATE = 2`.
+- **The player** moves **2 × Velocity** world units per game update (correlation 0.998). This is why `schema.VELOCITY_PER_UPDATE = 2`. **NPCs, enemy projectiles and tears move 1 × Velocity** (measured 2026-12-19, median ratio 1.00), so the encoder's ×2 overstates their speed; see `docs/spikes.md` "M4: sim constants".
+- Tears: Velocity = 10 × ShotSpeed along the axis + 0.49 × the player's Velocity along it + 0.96 × across it; they travel about Range world units. Enemy shots: |Velocity| median 8.9 (p10 5.1, p90 10), Size 5.
 - Holding a direction, |Velocity| settles near **4.2 × MoveSpeed**. Releasing, it decays by about **0.775 per update**. `agent/physics.py` encodes this; it is approximate (calibrate properly in M4).
 - Diagonal input is normalized: same speed as straight.
 - The motion model ignores collisions. Anything that rolls it forward must stop the player at the first blocked point and keep scoring danger there (see the debugging skill for the bug this caused).

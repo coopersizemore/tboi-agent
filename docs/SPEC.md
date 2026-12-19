@@ -207,7 +207,7 @@ In `MC_ENTITY_TAKE_DMG`, emit an event with the frame, amount, flags, source typ
 **Single source of truth:** `bridge/schema.py` defines constants, field layout and `SCHEMA_VERSION`. The sim (`sim/`) imports the same constants and produces arrays in exactly the same layout. Golden-file tests (§15) enforce parity.
 
 ### 7.1 Observation
-Coordinates are in **tile units** (1 tile = 40 world units, measured in spike 6; a 1×1 room's grid is 15×9 including walls), **relative to the player**, with velocities in tiles per update. The game's `Velocity` is per **half** update: an entity moves 2 × `Velocity` world units per game update (M2 measurement from recordings, correlation 0.998), so the encoder scales by 2 (schema v4).
+Coordinates are in **tile units** (1 tile = 40 world units, measured in spike 6; a 1×1 room's grid is 15×9 including walls), **relative to the player**, with velocities in tiles per update. The game's `Velocity` is per **half** update: an entity moves 2 × `Velocity` world units per game update (M2 measurement from recordings, correlation 0.998), so the encoder scales by 2 (schema v4). **Correction (2026-12-19):** that holds for the player only; NPCs, projectiles and tears move 1 × `Velocity` per update, so encoded enemy and projectile velocities (and `tca`/`dca`) are off. The sim mirrors the encoder as it is; fixing it is an open schema-v6 decision (§16 M4).
 
 | Group | Contents | Shape |
 |---|---|---|
@@ -596,6 +596,21 @@ No time estimates: each milestone is done when its exit criteria pass.
 - §11 state, building blocks, physics, randomization; schema parity tests; throughput benchmark.
 - PPO from scratch in the sim (sanity check), then BC-initialized PPO.
 - Calibration from demo logs.
+
+**Decisions (2026-12-19):**
+- **Sim v1 scope:** 1×1 rooms only, randomized rocks, pits and closed doors. Archetypes: chaser (contact), erratic fly, stationary shooter with an aimed, telegraphed shot, then hopper (landing zone). Spread/ring emitters next, then charge weapons and boss-like cyclers.
+- **PPO:** from scratch first; BC-initialized PPO afterwards as a comparison.
+- **Reward:** the §13.2 defaults. The damage term is 0.01 per point with the room's HP scaled to 100, so dealing all of it is worth 1.0 in total.
+- **Compute:** the laptop GPU (RTX 3080 Laptop, WSL2). Decide on the L40S VMs after measuring PPO throughput.
+- **Real-game check:** as soon as a from-scratch policy clears easy sim rooms: `eval.run_rooms --only 10`, then `--repeat 3`.
+
+**Built as (2026-12-19), steps 1–2:**
+- `sim/`: `config.py` (measured constants, `SimConfig` randomization ranges and reward; no JAX), `state.py` (`State`, a NamedTuple of fixed-size arrays: player, 16 enemies, 64 projectiles, 32 tears, the 15×9 tile grid), `room.py` (layouts, solidity, box-vs-tile movement, flood fill), `env.py` (`reset(key, cfg)`, `step(state, action, key, cfg)`; jit and vmap safe, one step = 2 game updates), `obs.py` (the §7 observation in JAX), `raw.py` (a sim state → the mod's raw `obs` message, NumPy only).
+- Archetypes so far: chaser, fly and shooter (the hopper is next). Walkers are stopped by rocks and pits, flyers only by walls; tears and projectiles cross pits but not rocks. Walkers and shooters spawn only where the player can reach them (flood fill), at least 3 tiles away.
+- **Parity:** `tests/test_sim_parity.py` converts random sim states (default rooms, dense rooms with up to 16 enemies, more than 32 live projectiles, the player at each room edge) to raw messages, encodes them with `bridge.encode.Encoder`, and requires every observation field to match `sim.obs.observe` within 1e-4. Breaking the relative-velocity formula in `sim/obs.py` fails it.
+- **Velocity units (measured, `docs/spikes.md` "M4: sim constants"):** only the player moves 2 × `Velocity` per update; NPCs, projectiles and tears move 1 × `Velocity`. The encoder scales them all by 2 (§7.1), so encoded enemy and projectile velocities, `tca` and `dca` are off. The sim reproduces the encoder exactly, so policies transfer. **Open decision:** fix it as schema v6 (re-encode the demos and retrain BC) before PPO training starts.
+- **Throughput (first measurement):** about 7M decision steps per second on the laptop GPU at 16,384 parallel envs (3M at 1,024), including the observation, random actions, no policy. The policy network will dominate PPO's cost.
+- Tests: 12 dynamics tests in `tests/test_sim.py` (movement against `agent/physics.py`, walls, rocks and pits, tears, fire rate, contact damage and invincibility, the shooter's telegraph, death, timeout, projectile slots) and 12 parity tests. They need JAX, so they run in WSL (`~/.venvs/tboi-agent/bin/python -m pytest tests/test_sim.py tests/test_sim_parity.py`) and are skipped on Windows.
 
 **Exit:** the sim-trained policy improves on BC in the real-game room suite, and sim/real rankings agree.
 

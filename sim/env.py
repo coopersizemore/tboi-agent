@@ -1,0 +1,266 @@
+"""`reset` and `step` for one room (SPEC §11.2): pure functions, jit- and vmap-safe.
+
+    state, obs = reset(key, cfg)
+    state, obs, reward, done, info = step(state, action, key, cfg)
+
+`action` is an int32 array (2,): (move, shoot) head indices from `bridge/schema.py`.
+One step holds the action for DECISION_INTERVAL game updates, like the bridge.
+Batch with `jax.vmap(step, in_axes=(0, 0, 0, None))`; `cfg` is static.
+
+Order inside one game update: player moves, player fires, tears fly and hit,
+enemies act and move, projectiles fly, then contact/projectile damage to the player.
+"""
+
+from __future__ import annotations
+
+from functools import partial
+
+import jax
+import jax.numpy as jnp
+
+from bridge import schema as S
+from sim import config as C
+from sim import room as R
+from sim.obs import observe
+from sim.state import State
+
+_MOVE_UNIT = jnp.array([(dx / max((dx * dx + dy * dy) ** 0.5, 1.0),
+                         dy / max((dx * dx + dy * dy) ** 0.5, 1.0)) for dx, dy in S.MOVE_VEC],
+                       jnp.float32)
+_SHOOT_UNIT = jnp.array(S.SHOOT_VEC, jnp.float32)
+F32 = jnp.float32
+DEFAULT_CFG = C.SimConfig()
+
+
+def _uniform(key, rng, shape=()):
+    return jax.random.uniform(key, shape, F32, minval=rng[0], maxval=rng[1])
+
+
+# --------------------------------------------------------------------------- reset
+
+def _pick_tiles(key, valid: jax.Array, n: int) -> jax.Array:
+    """n random tile centers (n, 2) among `valid` (H, W), with replacement."""
+    logits = jnp.where(valid.reshape(-1), 0.0, -1e9)
+    idx = jax.random.categorical(key, logits, shape=(n,))
+    row, col = idx // C.ROOM_W, idx % C.ROOM_W
+    return jnp.stack([col, row], -1).astype(F32) * C.TILE
+
+
+@partial(jax.jit, static_argnames="cfg")
+def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
+    ks = jax.random.split(key, 20)
+    tiles = R.random_layout(ks[0], cfg)
+    walk, fly, _ = R.solid_masks(tiles)
+    floor = tiles == C.FLOOR
+
+    pl_pos = _pick_tiles(ks[1], floor, 1)[0]
+    pc, pr = R.tile_of(pl_pos)
+    start = jnp.zeros_like(floor).at[pr, pc].set(True)
+    reach = R.flood(start, ~walk)
+
+    rows = jnp.arange(C.ROOM_H)[:, None]
+    cols = jnp.arange(C.ROOM_W)[None, :]
+    far = jnp.hypot(cols - pc, rows - pr) >= cfg.spawn_min_dist
+    # Walkers and shooters only where the player can get to them; flyers anywhere open.
+    walker_ok = reach & far
+    walker_ok = jnp.where(walker_ok.any(), walker_ok, reach)
+    flyer_ok = ~fly & ~(tiles == C.ROCK) & far
+    flyer_ok = jnp.where(flyer_ok.any(), flyer_ok, walker_ok)
+
+    E = C.E_MAX
+    n = jax.random.randint(ks[2], (), cfg.n_enemies[0], cfg.n_enemies[1] + 1)
+    alive = jnp.arange(E) < n
+    arch = jax.random.categorical(ks[3], jnp.log(jnp.array(cfg.arch_probs, F32)), shape=(E,))
+    flying = arch == C.ARCH_FLY
+    jitter = jax.random.uniform(ks[4], (E, 2), F32, -8.0, 8.0)
+    en_pos = jnp.where(flying[:, None], _pick_tiles(ks[5], flyer_ok, E),
+                       _pick_tiles(ks[6], walker_ok, E)) + jitter
+    speed = jnp.where(flying, _uniform(ks[7], cfg.fly_speed, (E,)),
+                      _uniform(ks[8], cfg.chaser_speed, (E,)))
+    speed = jnp.where(arch == C.ARCH_SHOOTER, 0.0, speed)
+    hp = _uniform(ks[9], cfg.enemy_hp, (E,))
+    period = _uniform(ks[10], cfg.shot_period, (E,))
+    telegraph = _uniform(ks[11], cfg.telegraph, (E,))
+    # First shot somewhere in the first period, but never before its telegraph shows.
+    timer = telegraph + 5.0 + jax.random.uniform(ks[12], (E,), F32) * period
+
+    hearts = jax.random.randint(ks[13], (), cfg.hearts[0], cfg.hearts[1] + 1)
+    max_hearts = jnp.maximum(hearts + 2 * jax.random.randint(ks[14], (), 0, 3), 2)
+    max_hearts = max_hearts + (max_hearts % 2)
+
+    P, T = C.P_MAX, C.T_MAX
+    z2 = lambda k: jnp.zeros((k, 2), F32)  # noqa: E731
+    state = State(
+        tiles=tiles,
+        pl_pos=pl_pos, pl_vel=jnp.zeros(2, F32),
+        pl_hearts=hearts, pl_max_hearts=max_hearts, pl_iframes=jnp.int32(0),
+        pl_fire_cd=F32(0.0),
+        pl_speed=_uniform(ks[15], cfg.speed), pl_fire_delay=_uniform(ks[16], cfg.fire_delay),
+        pl_shot_speed=_uniform(ks[17], cfg.shot_speed),
+        pl_range=_uniform(ks[18], cfg.tear_range), pl_damage=_uniform(ks[19], cfg.damage),
+        prev_move=jnp.int32(0), prev_shoot=jnp.int32(0),
+        en_alive=alive, en_arch=arch.astype(jnp.int32), en_pos=en_pos, en_vel=z2(E),
+        en_radius=_uniform(jax.random.fold_in(key, 1), cfg.enemy_radius, (E,)),
+        en_hp=hp, en_max_hp=hp, en_speed=speed, en_flying=flying,
+        en_timer=timer, en_period=period, en_telegraph=telegraph,
+        en_proj_speed=_uniform(jax.random.fold_in(key, 2), cfg.proj_speed, (E,)),
+        pr_alive=jnp.zeros(P, bool), pr_pos=z2(P), pr_vel=z2(P),
+        pr_radius=jnp.zeros(P, F32), pr_life=jnp.zeros(P, jnp.int32),
+        pr_height=jnp.zeros(P, F32),
+        te_alive=jnp.zeros(T, bool), te_pos=z2(T), te_vel=z2(T),
+        te_life=jnp.zeros(T, F32), te_damage=jnp.zeros(T, F32),
+        frame=jnp.int32(0), steps=jnp.int32(0),
+        room_hp=jnp.sum(jnp.where(alive, hp, 0.0)),
+    )
+    return state, observe(state)
+
+
+# --------------------------------------------------------------------------- one game update
+
+def _player_move(s: State, move, walk):
+    u = _MOVE_UNIT[move]
+    accel = (C.PLAYER_MAX_RAW_VEL_PER_SPEED * s.pl_speed * (1 - C.PLAYER_FRICTION)
+             / C.PLAYER_RAW_PER_WORLD)
+    vel = s.pl_vel * C.PLAYER_FRICTION + u * accel
+    pos, blocked = R.move_box(s.pl_pos, vel, C.PLAYER_RADIUS, walk)
+    return s._replace(pl_pos=pos, pl_vel=jnp.where(blocked, 0.0, vel))
+
+
+def _player_fire(s: State, shoot):
+    fire = (shoot > 0) & (s.pl_fire_cd <= 0)
+    d = _SHOOT_UNIT[shoot]
+    p_raw = s.pl_vel * C.PLAYER_RAW_PER_WORLD
+    par = jnp.dot(p_raw, d)
+    perp = p_raw - par * d
+    vel = (d * (C.TEAR_SPEED_PER_SHOT_SPEED * s.pl_shot_speed + C.TEAR_INHERIT_PARALLEL * par)
+           + C.TEAR_INHERIT_PERP * perp) / C.OTHER_RAW_PER_WORLD
+    free = ~s.te_alive
+    put = (jnp.arange(C.T_MAX) == jnp.argmax(free)) & fire & free.any()
+    life = s.pl_range / (C.TEAR_SPEED_PER_SHOT_SPEED * s.pl_shot_speed)
+    return s._replace(
+        te_alive=s.te_alive | put,
+        te_pos=jnp.where(put[:, None], s.pl_pos, s.te_pos),
+        te_vel=jnp.where(put[:, None], vel, s.te_vel),
+        te_life=jnp.where(put, life, s.te_life),
+        te_damage=jnp.where(put, s.pl_damage, s.te_damage),
+        pl_fire_cd=jnp.where(fire, s.pl_fire_delay, s.pl_fire_cd - 1.0),
+    )
+
+
+def _tears(s: State, shot_solid):
+    pos = s.te_pos + s.te_vel
+    life = s.te_life - 1.0
+    c, r = R.tile_of(pos)
+    alive = s.te_alive & (life > 0) & ~R.solid_at(shot_solid, c, r)
+    d = jnp.linalg.norm(pos[:, None, :] - s.en_pos[None, :, :], axis=-1)
+    hit = (alive[:, None] & s.en_alive[None, :]
+           & (d < C.TEAR_RADIUS + s.en_radius[None, :]))
+    any_hit = hit.any(1)
+    target = jax.nn.one_hot(jnp.argmax(hit, 1), C.E_MAX) * any_hit[:, None]
+    dmg = (target * s.te_damage[:, None]).sum(0)
+    dealt = jnp.minimum(dmg, jnp.maximum(s.en_hp, 0.0)) * s.en_alive
+    hp = s.en_hp - dmg
+    return s._replace(te_pos=pos, te_life=life, te_alive=alive & ~any_hit,
+                      en_hp=hp, en_alive=s.en_alive & (hp > 0)), dealt.sum()
+
+
+def _enemies(s: State, key, walk, fly):
+    to_p = s.pl_pos[None, :] - s.en_pos
+    dist = jnp.linalg.norm(to_p, axis=-1, keepdims=True)
+    dirp = to_p / jnp.maximum(dist, 1e-3)
+    sp = s.en_speed[:, None]
+
+    chase_v = s.en_vel * (1 - C.CHASER_SMOOTH) + dirp * sp * C.CHASER_SMOOTH
+    jit = jax.random.normal(key, s.en_vel.shape, F32) * sp * C.FLY_JITTER
+    fly_v = s.en_vel * (1 - C.FLY_SMOOTH) + (dirp * sp + jit) * C.FLY_SMOOTH
+    arch = s.en_arch[:, None]
+    vel = jnp.where(arch == C.ARCH_FLY, fly_v,
+                    jnp.where(arch == C.ARCH_CHASER, chase_v, 0.0))
+    vel = jnp.where(s.en_alive[:, None], vel, 0.0)
+
+    solid = jnp.where(s.en_flying[:, None, None], fly[None], walk[None])
+    pos, blocked = jax.vmap(R.move_box)(s.en_pos, vel, s.en_radius, solid)
+    vel = jnp.where(blocked, 0.0, vel)
+
+    # Shooters: count down, show `attacking` for the last `telegraph` updates, fire at 0.
+    shooter = s.en_alive & (s.en_arch == C.ARCH_SHOOTER)
+    timer = jnp.where(shooter, s.en_timer - 1.0, s.en_timer)
+    fire = shooter & (timer <= 0)
+    timer = jnp.where(fire, s.en_period, timer)
+    s = s._replace(en_pos=pos, en_vel=vel, en_timer=timer)
+    return _spawn_projectiles(s, fire, s.en_pos, dirp * s.en_proj_speed[:, None])
+
+
+def _spawn_projectiles(s: State, fire, pos, vel):
+    """One projectile per firing enemy, into free slots (dropped when full)."""
+    P = C.P_MAX
+    order = jnp.argsort(s.pr_alive, stable=True)          # free slots first
+    rank = jnp.cumsum(fire) - 1
+    slot = jnp.where(fire & (rank < (~s.pr_alive).sum()), order[jnp.clip(rank, 0, P - 1)], P)
+    return s._replace(
+        pr_alive=s.pr_alive.at[slot].set(True, mode="drop"),
+        pr_pos=s.pr_pos.at[slot].set(pos, mode="drop"),
+        pr_vel=s.pr_vel.at[slot].set(vel, mode="drop"),
+        pr_radius=s.pr_radius.at[slot].set(C.PROJ_RADIUS, mode="drop"),
+        pr_life=s.pr_life.at[slot].set(C.PROJ_LIFE, mode="drop"),
+        pr_height=s.pr_height.at[slot].set(C.PROJ_HEIGHT, mode="drop"),
+    )
+
+
+
+def _projectiles(s: State, shot_solid):
+    pos = s.pr_pos + s.pr_vel
+    life = s.pr_life - 1
+    c, r = R.tile_of(pos)
+    alive = s.pr_alive & (life > 0) & ~R.solid_at(shot_solid, c, r)
+    return s._replace(pr_pos=pos, pr_life=life, pr_alive=alive)
+
+
+def _player_damage(s: State):
+    d_e = jnp.linalg.norm(s.en_pos - s.pl_pos, axis=-1)
+    contact = s.en_alive & (d_e < s.en_radius + C.PLAYER_RADIUS)
+    d_p = jnp.linalg.norm(s.pr_pos - s.pl_pos, axis=-1)
+    proj = s.pr_alive & (d_p < s.pr_radius + C.PLAYER_RADIUS)
+    hit = (contact.any() | proj.any()) & (s.pl_iframes <= 0)
+    # Projectiles that touch the player are absorbed even during invincibility [VERIFY].
+    return s._replace(
+        pr_alive=s.pr_alive & ~proj,
+        pl_hearts=s.pl_hearts - hit.astype(jnp.int32),
+        pl_iframes=jnp.where(hit, C.IFRAMES_ON_HIT, jnp.maximum(s.pl_iframes - 1, 0)),
+    ), hit
+
+
+def _update(s: State, move, shoot, key):
+    walk, fly, shot = R.solid_masks(s.tiles)
+    s = _player_move(s, move, walk)
+    s = _player_fire(s, shoot)
+    s, dealt = _tears(s, shot)
+    s = _enemies(s, key, walk, fly)
+    s = _projectiles(s, shot)
+    s, hit = _player_damage(s)
+    return s._replace(frame=s.frame + 1), dealt, hit
+
+
+# --------------------------------------------------------------------------- step
+
+@partial(jax.jit, static_argnames="cfg")
+def step(state: State, action: jax.Array, key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG):
+    move, shoot = action[0], action[1]
+    s, dealt, hits = state, F32(0.0), jnp.int32(0)
+    for k in jax.random.split(key, S.DECISION_INTERVAL):
+        s, d, h = _update(s, move, shoot, k)
+        dealt, hits = dealt + d, hits + h.astype(jnp.int32)
+    s = s._replace(prev_move=move.astype(jnp.int32), prev_shoot=shoot.astype(jnp.int32),
+                   steps=s.steps + 1)
+
+    cleared = ~s.en_alive.any()
+    dead = s.pl_hearts <= 0
+    timeout = s.steps >= cfg.max_steps
+    reward = (cfg.reward_hit * hits
+              + cfg.reward_damage * dealt / jnp.maximum(s.room_hp, 1e-6)
+              + cfg.reward_clear * cleared
+              + cfg.reward_death * dead
+              + cfg.reward_time)
+    done = cleared | dead | timeout
+    info = {"hits": hits, "dealt": dealt, "cleared": cleared, "dead": dead, "timeout": timeout}
+    return s, observe(s), reward.astype(F32), done, info

@@ -34,6 +34,7 @@ An AI agent that plays The Binding of Isaac: Repentance+ through a Lua mod. **Re
 - Pool eval runs / compare against the scripted baseline: `python -m eval.aggregate eval/baselines/m2-scripted/* --vs <ts1> <ts2> <ts3>` (floors); room suite: `eval/baselines/rooms-scripted/2*`
 - Game speed per minute of a session (fps, render frame times, mod Lua cost): `python -m tools.perf data/<kind>/<ts>`
 - Tests: `uv run pytest` · Lint: `uv run ruff check .`
+- Sim tests (JAX, in WSL2; skipped on Windows): `~/.venvs/tboi-agent/bin/python -m pytest tests/test_sim.py tests/test_sim_parity.py`. The parity test runs the real encoder on sim states: an encoder change must be mirrored in `sim/obs.py`.
 - Build the BC dataset (human COMBAT/WAIT steps, split by room visit): `python -m train.dataset data/demos --name <name>` → `data/bc/<name>/{train,val}.npz` + `summary.md`. It encodes from the raw logs, so no re-encode is needed first.
 - Train BC (in WSL2): `~/.venvs/tboi-agent/bin/python -m train.bc --data data/bc/<name> --name <run> [--set train.lr=3e-4]` → `runs/<run>/{policy.npz, summary.md, metrics.jsonl}`. Config: `train/configs/bc.toml`. Load on Windows with `agent.policy_numpy.NumpyPolicy.load`.
 - WSL2 environment (once): `UV_PROJECT_ENVIRONMENT=~/.venvs/tboi-agent uv sync --group train` from the repo under `/mnt/c/...`. The venv lives in WSL's home so it doesn't clash with the Windows `.venv` in the same folder.

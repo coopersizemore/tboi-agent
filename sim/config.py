@@ -1,0 +1,120 @@
+"""Static simulator configuration and measured constants (SPEC §11.3–11.6).
+
+Pure Python (no JAX) so the Windows side and `sim/raw.py` can import it.
+
+Internal units: positions in world units with the origin at the center of grid
+tile (0, 0) (the game's `g0`), so tile (col, row) has its center at
+(40*col, 40*row). Velocities are world units per game update for every entity.
+
+Measured from the demo logs (2026-12-19, `docs/spikes.md` "M4 sim constants"):
+- The player moves 2 x `Velocity` world units per update, but NPCs, enemy
+  projectiles and tears move 1 x `Velocity`. `raw.py` converts back to the game's
+  `Velocity` with PLAYER_RAW_PER_WORLD / OTHER_RAW_PER_WORLD.
+- Tears: `Velocity` = 10 x ShotSpeed along the firing axis, plus 0.49 x the player's
+  parallel `Velocity` and 0.96 x its perpendicular `Velocity`. Size about 7.
+  They travel about Range world units (lifetime ~24 updates at Range 260).
+- Enemy projectiles: |Velocity| median 8.9 (p10 5.1, p90 10), Size 5, Height about -23.
+- NPCs (|Velocity| p50/p90, Size): Gaper 3.0/4.7, 13; Attack Fly 2.7/4.3, 17;
+  Horf stationary, 13; Fatty 1.9, 13.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from bridge import schema as S
+
+TILE = S.TILE
+ROOM_W, ROOM_H = 15, 9                 # 1x1 room incl. walls (13x7 floor)
+
+# Tile codes of State.tiles.
+FLOOR, WALL, ROCK, PIT, DOOR = 0, 1, 2, 3, 4
+# Door positions (col, row) in the wall ring: top, left, right, bottom. Doors are
+# closed during combat, so they are solid and encode as `door_closed`.
+DOOR_TILES = ((7, 0), (0, 4), (14, 4), (7, 8))
+
+# Slot counts (SPEC §11.3). Enemies match the observation's K; projectiles can
+# exceed M (the observation keeps the most threatening M, like the encoder).
+E_MAX = S.K_ENEMIES
+P_MAX = 64
+T_MAX = 32
+
+# --- player (agent/physics.py, fitted from ~5,700 steps) ---
+PLAYER_RAW_PER_WORLD = 0.5             # game Velocity per world unit/update (player)
+OTHER_RAW_PER_WORLD = 1.0              # NPCs, projectiles, tears
+PLAYER_FRICTION = 0.775                # per update
+PLAYER_MAX_RAW_VEL_PER_SPEED = 4.2     # steady |Velocity| = 4.2 x MoveSpeed
+PLAYER_RADIUS = 10.0
+IFRAMES_ON_HIT = 60                    # updates (58-60 seen after hits)
+
+# --- tears ---
+TEAR_SPEED_PER_SHOT_SPEED = 10.0       # Velocity along the axis per ShotSpeed
+TEAR_INHERIT_PARALLEL = 0.49           # x player Velocity along the axis
+TEAR_INHERIT_PERP = 0.96               # x player Velocity across the axis
+TEAR_RADIUS = 7.0
+
+# --- enemies ---
+ARCH_CHASER, ARCH_FLY, ARCH_SHOOTER = 0, 1, 2
+N_ARCH = 3
+ARCH_NAMES = ("chaser", "fly", "shooter")
+# EntityType reported in raw messages, for replays only (the encoder doesn't encode it):
+# Gaper, Attack Fly, Horf.
+ARCH_ENTITY_TYPE = (10, 18, 12)
+NPC_STATE_IDLE, NPC_STATE_MOVE, NPC_STATE_ATTACK = 3, 4, 8   # NpcState (enums.lua)
+CHASER_SMOOTH = 0.2                    # velocity blend toward the target per update
+FLY_SMOOTH = 0.15
+FLY_JITTER = 0.8                       # random part of a fly's target velocity, x speed
+
+
+def attacking(arch, timer, telegraph):
+    """Shooters show `attacking` for the last `telegraph` updates before a shot.
+
+    Works on NumPy and JAX arrays alike, so `obs.py` and `raw.py` share the rule.
+    """
+    return (arch == ARCH_SHOOTER) & (timer <= telegraph)
+
+# --- enemy projectiles ---
+PROJ_HEIGHT = -23.0
+PROJ_LIFE = 120                        # updates; walls usually end them first
+PROJ_RADIUS = 5.0                      # Size 5 on 99.7% of logged shots
+
+
+@dataclass(frozen=True)
+class SimConfig:
+    """Episode generation and reward. Hashable: pass it as a static jit argument.
+
+    Ranges are (low, high), sampled uniformly per episode or per enemy.
+    """
+
+    max_steps: int = 600               # decision steps (40 s) before truncation
+    n_enemies: tuple[int, int] = (1, 4)
+    arch_probs: tuple[float, float, float] = (0.5, 0.25, 0.25)
+    rock_density: tuple[float, float] = (0.0, 0.12)
+    pit_density: tuple[float, float] = (0.0, 0.05)
+    door_prob: float = 0.6
+    spawn_min_dist: float = 3.0        # tiles between the player and spawned enemies
+
+    # Player stats (game units).
+    hearts: tuple[int, int] = (2, 12)  # half-hearts
+    speed: tuple[float, float] = (0.85, 1.4)
+    fire_delay: tuple[float, float] = (6.0, 12.0)   # MaxFireDelay
+    shot_speed: tuple[float, float] = (0.8, 1.3)
+    tear_range: tuple[float, float] = (200.0, 380.0)  # world units
+    damage: tuple[float, float] = (2.5, 6.0)
+
+    # Enemies.
+    chaser_speed: tuple[float, float] = (1.8, 4.5)  # world units per update
+    fly_speed: tuple[float, float] = (2.0, 4.3)
+    enemy_radius: tuple[float, float] = (11.0, 17.0)
+    enemy_hp: tuple[float, float] = (5.0, 25.0)
+    shot_period: tuple[float, float] = (40.0, 90.0)  # updates between shots
+    telegraph: tuple[float, float] = (10.0, 16.0)    # updates `attacking` shows before a shot
+    proj_speed: tuple[float, float] = (5.0, 10.0)
+
+    # Reward (SPEC §13.2). Damage: 0.01 per point with the room's HP scaled to 100,
+    # so dealing all of it is worth `reward_damage` in total.
+    reward_hit: float = -1.0
+    reward_damage: float = 1.0
+    reward_clear: float = 1.0
+    reward_time: float = -0.001
+    reward_death: float = -5.0
