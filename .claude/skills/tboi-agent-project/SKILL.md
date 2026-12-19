@@ -70,7 +70,7 @@ Anything that drives the player implements `Controller`:
 | Re-encode a session | `python -m tools.reencode data/<kind>/<ts>` → `<ts>-v<N>` |
 | Regenerate golden files | `python -m tests.golden.regen` |
 | Tests / lint | `uv run pytest` · `uv run ruff check .` |
-| Mod in a fake game | `python .claude/skills/isaac-modding-api/scripts/fake_game.py` |
+| Mod in a fake game | `python .claude/skills/isaac-modding-api/scripts/fake_game.py` (also part of pytest: `tests/test_mod_fake.py`) |
 | Game speed of a session | `python -m tools.perf data/<kind>/<ts>` (fps per minute; 30 = full speed) |
 | Audit bot runs | `python .claude/skills/isaac-agent-debugging/scripts/audit_run.py <session>...` |
 

@@ -33,7 +33,9 @@ An AI agent that plays The Binding of Isaac: Repentance+ through a Lua mod. **Re
 - A full room-suite measurement is 3 runs of all 50 challenges: `python -m eval.run_rooms --repeat 3 [--policy ...]` (each run gets its own results dir; the aggregate command is printed at the end).
 - Pool eval runs / compare against the scripted baseline: `python -m eval.aggregate eval/baselines/m2-scripted/* --vs <ts1> <ts2> <ts3>` (floors); room suite: `eval/baselines/rooms-scripted/2*`
 - Game speed per minute of a session (fps, render frame times, mod Lua cost): `python -m tools.perf data/<kind>/<ts>`
-- Tests: `uv run pytest` · Lint: `uv run ruff check .`
+- Tests: `uv run pytest` (includes the mod in a fake game under Lua 5.3/5.4, `tests/test_mod_fake.py`) · Lint: `uv run ruff check .`
+- Provenance: eval summaries and training runs (`config.json`, `summary.md`, the policy's meta) record the git commit and whether the tree had uncommitted edits (`tools/provenance.py`). Commit before a run you'll want to compare.
+- Archive, don't delete: superseded runs go to `runs/_archive/` (e.g. `schema-vN/` after a schema bump makes them unloadable), stale session copies to `data/<kind>/_archive/`, old docs to `docs/archive/`. Tools skip `_archive` folders.
 - Sim tests (JAX, in WSL2; skipped on Windows): `~/.venvs/tboi-agent/bin/python -m pytest tests/test_sim.py tests/test_sim_parity.py`. The parity test runs the real encoder on sim states: an encoder change must be mirrored in `sim/obs.py`.
 - Build the BC dataset (human COMBAT/WAIT steps, split by room visit): `python -m train.dataset data/demos --name <name>` → `data/bc/<name>/{train,val}.npz` + `summary.md`. It encodes from the raw logs, so no re-encode is needed first.
 - Train BC (in WSL2): `~/.venvs/tboi-agent/bin/python -m train.bc --data data/bc/<name> --name <run> [--set train.lr=3e-4]` → `runs/<run>/{policy.npz, summary.md, metrics.jsonl}`. Config: `train/configs/bc.toml`. Load on Windows with `agent.policy_numpy.NumpyPolicy.load`.

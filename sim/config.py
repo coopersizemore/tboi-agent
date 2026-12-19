@@ -147,7 +147,8 @@ class SimConfig:
     proj_fall_accel: tuple[float, float] = (0.0, 1.0)
     proj_curved_prob: float = 0.15     # flag only: sim shots still fly straight
     shape_other_prob: float = 0.3      # report another room shape (layout stays 1x1)
-    start_frame: tuple[int, int] = (0, 1800)  # room time already elapsed, updates (real fights run long)
+    # Room time already elapsed, in updates (real fights run long).
+    start_frame: tuple[int, int] = (0, 1800)
 
     # Enemies.
     chaser_speed: tuple[float, float] = (1.8, 4.5)  # world units per update

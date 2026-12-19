@@ -158,7 +158,8 @@ def main() -> None:
         allh += audit(p)
     if len(sys.argv) > 2:
         real = [h for h in allh if h["class"] == "hit"]
-        print(f"\nALL: {len(real)} unintentional hits; by mode {dict(Counter(h['mode'] for h in real))}; "
+        by_mode = dict(Counter(h["mode"] for h in real))
+        print(f"\nALL: {len(real)} unintentional hits; by mode {by_mode}; "
               f"pinned {sum(h['pinned'] for h in real)}")
         print("  top sources:", Counter(h["src"] for h in real).most_common(8))
 

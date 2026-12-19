@@ -15,12 +15,23 @@ That error is the point: it means the call isn't stubbed, not that the real
 API lacks it. Whether the REAL game has it is checked against enums.lua and
 IsaacDocs, never here. Remember FAKE is a %-format string: write %% for a
 literal percent sign in Lua code.
+
+pytest runs this too (tests/test_mod_fake.py: `run_version` per Lua version),
+skipped where lupa or the game's scripts are missing.
 """
-import sys, json, importlib, tempfile
+import importlib
+import json
+import sys
+import tempfile
 import traceback
+from pathlib import Path
+
 sys.path.insert(0, ".")
-from bridge.server import Bridge, PatternController
-from bridge.logger import DemoLogger, load_session
+from bridge import schema as S  # noqa: E402
+from bridge.logger import DemoLogger, load_session  # noqa: E402
+from bridge.server import Bridge, PatternController  # noqa: E402
+
+VERSIONS = ("lua53", "lua54")
 GAME_SCRIPTS = r"C:/Program Files (x86)/Steam/steamapps/common/The Binding of Isaac Rebirth/resources/scripts"
 FAKE = r'''
 package.path = [[%s/?.lua;]] .. package.path
@@ -135,65 +146,85 @@ Input = {IsActionPressed=function(a, i) return a == 2 end, IsButtonPressed=funct
 Keyboard = {KEY_F5=294, KEY_F6=295, KEY_F7=296, KEY_F8=297}
 dofile("mod/main.lua")
 ''' % GAME_SCRIPTS
-failures = 0
-for ver in ("lua53", "lua54"):
-    try:
-        lupa = importlib.import_module("lupa." + ver)
-    except ImportError:
-        sys.exit("lupa is not installed: uv pip install lupa")
-    try:
-        L = lupa.LuaRuntime()
-        tmp = tempfile.mkdtemp()
-        log = DemoLogger(tmp, session="s")
-        br = Bridge(mode="control", controller=PatternController("square"), logger=log)
-        inbox, sent = [], []
-        def py_send(line):
-            msg = json.loads(line); sent.append(msg)
-            replies, notes = br.handle(msg)
-            inbox.extend(json.dumps(r) for r in replies)
-            return len(line)
-        L.globals().py_send = py_send
-        L.globals().py_recv = lambda: inbox.pop(0) if inbox else None
-        L.execute(FAKE)
-        G = L.globals(); reg = G.REGISTERED
-        assert reg[13] is None, "MC_INPUT_ACTION registered before control mode"
-        reg[15](False)                                    # MC_POST_GAME_STARTED
-        for f in range(0, 40):
-            G.FRAME = f
-            reg[1](); reg[2]()                             # POST_UPDATE, POST_RENDER
-            if f == 5:   # control mode: the input hook is registered and answers
-                assert reg[13] is not None, "MC_INPUT_ACTION not registered in control mode"
-                reg[13](G.PLAYER, 0, 2); reg[13](G.PLAYER, 0, 9)  # INPUT_ACTION
-        reg[11](G.PLAYER, 1, 1 << 16, None, 30)            # ENTITY_TAKE_DMG
-        # Room eval catalog dumps (eval/catalog.py): commands read in POST_RENDER.
-        for what in ("rooms", "items"):
-            inbox.append(json.dumps({"v": 5, "t": "cmd", "name": "catalog", "args": {"what": what}}))
-        reg[2]()
-        rooms = [m for m in sent if m.get("name") == "catalog_rooms"]
-        assert rooms and "error" not in rooms[-1], f"room dump failed: {rooms}"
-        assert [(r["type"], r["variant"], list(r["ents"])) for r in rooms[-1]["rooms"]] == [(1, 100, [10, 1000]), (5, 101, [10, 1000])], rooms[-1]
-        chunks = [m for m in sent if m.get("name") == "catalog_items"]
-        assert [(c["first"], c["last"], c["done"]) for c in chunks] == [(1, 100, False), (101, 200, False), (201, 204, True)], chunks
-        items = [it for c in chunks for it in c["items"]]
-        assert len(items) == 203 and all(it["id"] != 150 for it in items)
-        assert next(it for it in items if it["id"] == 3)["quest"] is True
-        assert next(it for it in items if it["id"] == 7)["type"] == 3
-        # F5 (frames 10-13) toggled the bridge to record mode: the hook must be gone.
-        assert br.mode == "record" and reg[13] is None, "MC_INPUT_ACTION still registered in record mode"
-        log.close()
-        obs = [m for m in sent if m["t"] == "obs"]
-        o = obs[-1]
-        d = load_session(f"{tmp}/s")
-        assert obs, "no observations sent"
-        assert sum(m["timeout"] for m in obs) == 0, "lockstep timeouts"
-        assert any("grid" in m["room"] for m in obs), "grid never sent"
-        assert len(d["meta/frame"]) == len(obs), "logged steps != observations"
-        assert all("lua_ms" in m and "render_max_ms" in m for m in obs[1:]), "timing fields missing"
-        print(f"{ver}: OK  obs {len(obs)}  events {[m.get('name') for m in sent if m['t'] == 'event']}")
-        print("  lists", {k: len(v) for k, v in o.items() if isinstance(v, list)})
-        print("  status text:", G.LAST_TEXT)
-    except Exception:
-        failures += 1
-        print(f"{ver}: FAILED")
-        traceback.print_exc()
-sys.exit(1 if failures else 0)
+
+
+def run_version(ver: str, tmp: str | None = None) -> list[str]:
+    """Run the mod under `lupa.<ver>`; raises on the first failed check.
+    Returns the summary lines. ImportError: lupa (or that Lua) isn't installed."""
+    lupa = importlib.import_module("lupa." + ver)
+    tmp = tmp or tempfile.mkdtemp()
+    L = lupa.LuaRuntime()
+    log = DemoLogger(tmp, session="s")
+    br = Bridge(mode="control", controller=PatternController("square"), logger=log)
+    inbox, sent = [], []
+
+    def py_send(line):
+        msg = json.loads(line)
+        sent.append(msg)
+        replies, _ = br.handle(msg)
+        inbox.extend(json.dumps(r) for r in replies)
+        return len(line)
+
+    L.globals().py_send = py_send
+    L.globals().py_recv = lambda: inbox.pop(0) if inbox else None
+    L.execute(FAKE)
+    G = L.globals()
+    reg = G.REGISTERED
+    assert reg[13] is None, "MC_INPUT_ACTION registered before control mode"
+    reg[15](False)                                    # MC_POST_GAME_STARTED
+    for f in range(0, 40):
+        G.FRAME = f
+        reg[1]()                                       # POST_UPDATE
+        reg[2]()                                       # POST_RENDER
+        if f == 5:   # control mode: the input hook is registered and answers
+            assert reg[13] is not None, "MC_INPUT_ACTION not registered in control mode"
+            reg[13](G.PLAYER, 0, 2)                    # INPUT_ACTION
+            reg[13](G.PLAYER, 0, 9)
+    reg[11](G.PLAYER, 1, 1 << 16, None, 30)            # ENTITY_TAKE_DMG
+    # Room eval catalog dumps (eval/catalog.py): commands read in POST_RENDER.
+    for what in ("rooms", "items"):
+        inbox.append(json.dumps({"v": S.SCHEMA_VERSION, "t": "cmd", "name": "catalog",
+                                 "args": {"what": what}}))
+    reg[2]()
+    rooms = [m for m in sent if m.get("name") == "catalog_rooms"]
+    assert rooms and "error" not in rooms[-1], f"room dump failed: {rooms}"
+    assert [(r["type"], r["variant"], list(r["ents"])) for r in rooms[-1]["rooms"]] == [(1, 100, [10, 1000]), (5, 101, [10, 1000])], rooms[-1]
+    chunks = [m for m in sent if m.get("name") == "catalog_items"]
+    assert [(c["first"], c["last"], c["done"]) for c in chunks] == [(1, 100, False), (101, 200, False), (201, 204, True)], chunks
+    items = [it for c in chunks for it in c["items"]]
+    assert len(items) == 203 and all(it["id"] != 150 for it in items)
+    assert next(it for it in items if it["id"] == 3)["quest"] is True
+    assert next(it for it in items if it["id"] == 7)["type"] == 3
+    # F5 (frames 10-13) toggled the bridge to record mode: the hook must be gone.
+    assert br.mode == "record" and reg[13] is None, "MC_INPUT_ACTION still registered in record mode"
+    log.close()
+    obs = [m for m in sent if m["t"] == "obs"]
+    d = load_session(f"{tmp}/s")
+    assert obs, "no observations sent"
+    assert sum(m["timeout"] for m in obs) == 0, "lockstep timeouts"
+    assert any("grid" in m["room"] for m in obs), "grid never sent"
+    assert len(d["meta/frame"]) == len(obs), "logged steps != observations"
+    assert all("lua_ms" in m and "render_max_ms" in m for m in obs[1:]), "timing fields missing"
+    return [f"{ver}: OK  obs {len(obs)}  events {[m.get('name') for m in sent if m['t'] == 'event']}",
+            f"  lists { {k: len(v) for k, v in obs[-1].items() if isinstance(v, list)} }",
+            f"  status text: {G.LAST_TEXT}"]
+
+
+def main() -> int:
+    if not Path(GAME_SCRIPTS, "enums.lua").exists():
+        sys.exit(f"the game's scripts aren't at {GAME_SCRIPTS}")
+    failures = 0
+    for ver in VERSIONS:
+        try:
+            print("\n".join(run_version(ver)))
+        except ImportError:
+            sys.exit("lupa is not installed: uv pip install lupa")
+        except Exception:
+            failures += 1
+            print(f"{ver}: FAILED")
+            traceback.print_exc()
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
