@@ -43,7 +43,8 @@ from agent.policy_combat import add_policy_args, combat_from_args
 from bridge import schema as S
 from bridge.server import Controller, serve
 from eval.aggregate import UNSCORED
-from eval.run_eval import RESULTS, _count, _git_rev, same_seed
+from eval.run_eval import RESULTS, count_summary, same_seed
+from tools.provenance import git_rev
 
 SUITES = Path(__file__).parent / "suites"
 ROOM_DEBUG_IDX = -3          # GridRooms.ROOM_DEBUG_IDX: where `goto` puts the room
@@ -317,7 +318,7 @@ class RoomEvalController(Controller):
 
     def _write_summary(self) -> str:
         if self._rev is None:
-            self._rev = _git_rev()
+            self._rev = git_rev()
         text = summarize(self.results, self.suite, self.player, rev=self._rev,
                          low_level=self.low_level)
         (self.out_dir / "summary.md").write_text(text, encoding="utf-8")
@@ -361,7 +362,7 @@ def summarize(results: list[dict], suite: RoomSuite, player: str, rev: str | Non
     lines = [
         f"# Room eval: {suite.name} ({player})",
         "",
-        f"- commit `{rev or _git_rev()}`, schema v{S.SCHEMA_VERSION}",
+        f"- commit `{rev or git_rev()}`, schema v{S.SCHEMA_VERSION}",
         f"- fighter (low level, when the bot plays): {low_level}",
         f"- challenges played: {len(results)}/{len(suite.challenges)}",
         f"- cleared: **{_ok(scored)}/{len(scored)}** "
@@ -373,7 +374,7 @@ def summarize(results: list[dict], suite: RoomSuite, player: str, rev: str | Non
             lines.append(f"- depth {d}: {_ok(rs)}/{len(rs)}, hits per room "
                          f"{statistics.mean(r['hits_total'] for r in rs):.2f}")
     lines += [
-        f"- outcomes: {_count(r['outcome'] for r in results)}",
+        f"- outcomes: {count_summary(r['outcome'] for r in results)}",
         "- not scored: empty (no enemies), setup_failed, retried",
         f"- goto variant mismatches: {sum(r['variant_ok'] is False for r in results)}",
         "",

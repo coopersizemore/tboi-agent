@@ -29,14 +29,15 @@ import argparse
 import copy
 import json
 import time
-import tomllib
 from pathlib import Path
 
 import numpy as np
 
 from agent import policy_net as net
 from bridge import schema as S
+from tools.provenance import git_info
 from train import augment
+from train.config import load_toml
 from train.dataset import MODES, load_split
 
 DEFAULT_CONFIG = Path(__file__).parent / "configs" / "bc.toml"
@@ -49,41 +50,7 @@ WAIT = MODES.index("wait")
 def load_config(path: Path | str = DEFAULT_CONFIG, overrides: list[str] | None = None
                 ) -> dict:
     """TOML config plus `section.key=value` overrides (values parsed as TOML)."""
-    with open(path, "rb") as f:
-        cfg = tomllib.load(f)
-    return apply_overrides(cfg, overrides)
-
-
-def apply_overrides(cfg: dict, overrides: list[str] | None) -> dict:
-    """Apply `section.key=value` overrides in place; a key must exist with the same kind."""
-    for item in overrides or []:
-        key, _, raw = item.partition("=")
-        if not _:
-            raise SystemExit(f"--set wants section.key=value, got {item!r}")
-        try:
-            value = tomllib.loads(f"v = {raw}")["v"]
-        except tomllib.TOMLDecodeError:
-            value = raw                                  # a bare string
-        node = cfg
-        *parents, leaf = key.split(".")
-        for p in parents:
-            node = node.setdefault(p, {})
-        if leaf not in node and parents:
-            raise SystemExit(f"unknown config key {key!r}")
-        if leaf in node and not _same_kind(node[leaf], value):
-            raise SystemExit(f"{key}: expected {type(node[leaf]).__name__}, got {raw!r}")
-        node[leaf] = value
-    return cfg
-
-
-def _same_kind(old, new) -> bool:
-    """int and float mix freely; otherwise the override keeps the default's type."""
-    num = (int, float)
-    if isinstance(old, bool) or isinstance(new, bool):
-        return isinstance(old, bool) and isinstance(new, bool)
-    if isinstance(old, num) and isinstance(new, num):
-        return True
-    return type(old) is type(new)
+    return load_toml(path, overrides)
 
 
 def mirror_axes(cfg: dict) -> tuple[int, ...]:
@@ -209,8 +176,10 @@ def train(cfg: dict, name: str, data_dir: Path) -> Path:
         raise SystemExit(f"{data_dir}: empty training split")
     out = Path(cfg["out"]["root"]) / name
     out.mkdir(parents=True, exist_ok=True)
-    (out / "config.json").write_text(json.dumps({"name": name, "data": str(data_dir), **cfg},
-                                                indent=2), encoding="utf-8")
+    git = git_info()
+    (out / "config.json").write_text(json.dumps({"name": name, "data": str(data_dir),
+                                                 "git": git, **cfg}, indent=2),
+                                     encoding="utf-8")
     print(f"train {n_tr} samples, val {n_va}; jax {jax.__version__} on {jax.devices()}")
 
     stats = net.compute_stats(obs_of(tr), arch)
@@ -355,9 +324,10 @@ def train(cfg: dict, name: str, data_dir: Path) -> Path:
               "train": evaluate(best_params, tr)}
     net.save(out / "policy.npz", final, stats, arch, meta={
         "name": name, "data": str(data_dir), "best_epoch": best_epoch,
-        "val_loss": best if n_va else None, "trained": time.strftime("%Y-%m-%d %H:%M:%S")})
+        "val_loss": best if n_va else None, "trained": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "git": git})
     (out / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
-    (out / "summary.md").write_text(summary_markdown(name, data_dir, cfg, weights, result),
+    (out / "summary.md").write_text(summary_markdown(name, data_dir, cfg, weights, result, git),
                                     encoding="utf-8")
     print(f"best epoch {best_epoch}; wrote {out}")
     return out
@@ -374,8 +344,9 @@ def _mirrored_labels(labels: np.ndarray, head: str, axes: tuple[int, ...]) -> np
 
 # --------------------------------------------------------------------------- report
 
-def summary_markdown(name: str, data_dir: Path, cfg: dict, weights: dict, result: dict) -> str:
-    lines = [f"# BC run {name}", "",
+def summary_markdown(name: str, data_dir: Path, cfg: dict, weights: dict, result: dict,
+                     git: dict | None = None) -> str:
+    lines = [f"# BC run {name}", "", *_commit_line(git),
              f"- data: `{data_dir}`", f"- best epoch: {result['best_epoch']}",
              f"- model: `{json.dumps(cfg['model'])}`",
              f"- train: `{json.dumps(cfg['train'])}`", ""]
@@ -417,6 +388,12 @@ def summary_markdown(name: str, data_dir: Path, cfg: dict, weights: dict, result
                              + " | ".join(str(x) for x in row) + f" | {r_s} |")
     lines += ["", "Val metrics are a proxy; the room and floor suites decide (SPEC §14).", ""]
     return "\n".join(lines)
+
+
+def _commit_line(git: dict | None) -> list[str]:
+    if not git:
+        return []
+    return [f"- commit `{git['commit']}`" + (" (with uncommitted edits)" if git["dirty"] else "")]
 
 
 def main(argv: list[str] | None = None) -> None:

@@ -13,7 +13,10 @@ real game with `--policy runs/<name>` like a BC policy.
 
 - Input normalization is fixed before training from a random-play rollout
   (`stats_*`), or taken from the BC policy with `init`.
-- Episode ends: room cleared, death, or the sim's `max_steps` (treated as terminal).
+- Episode ends: room cleared or death (terminal), or the sim's `max_steps`
+  (a time limit, not an outcome: GAE bootstraps from the value of the cut-off
+  step's own next observation, so stalling until the timer runs out isn't
+  scored as a free, penalty-free ending).
 - Every `eval_every` updates: a greedy eval on `eval_envs` fixed rooms (first
   episode each): clear rate, hits per room, deaths. `policy.npz` is the latest,
   `best.npz` the best eval (clears, then fewer hits). Sim numbers are a proxy:
@@ -34,7 +37,8 @@ import numpy as np
 
 from agent import policy_net as net
 from bridge import schema as S
-from train.bc import apply_overrides
+from tools.provenance import git_info
+from train.config import apply_overrides
 
 DEFAULT_CONFIG = Path(__file__).parent / "configs" / "ppo.toml"
 
@@ -71,26 +75,32 @@ def n_updates(pc: dict) -> int:
 
 # --------------------------------------------------------------------------- pieces (JAX)
 
-def gae(rewards, values, dones, last_value, gamma: float, lam: float):
+def gae(rewards, values, terminated, truncated, boot_values, last_value,
+        gamma: float, lam: float):
     """Generalized advantage estimation over (T, N) arrays. Returns (advantages, returns).
 
-    `dones[t]` is true when the episode ended with step t, so step t+1's value
-    (a fresh room after the auto-reset) isn't bootstrapped.
+    Either way an episode ends with step t, step t+1 is a fresh room (auto-reset),
+    so neither its value nor its advantage flows back into step t. Then:
+    - `terminated[t]` (cleared, died): nothing comes after, the bootstrap is 0.
+    - `truncated[t]` (the sim's time limit): the room would have gone on, so
+      bootstrap from `boot_values[t]`, the value of step t's own next
+      observation (before the reset). Ignored where `truncated` is false.
     """
     import jax
     import jax.numpy as jnp
 
     def back(carry, x):
         adv_next, v_next = carry
-        r, v, d = x
-        nd = 1.0 - d
-        delta = r + gamma * v_next * nd - v
-        adv = delta + gamma * lam * nd * adv_next
+        r, v, term, trunc, vb = x
+        nxt = jnp.where(trunc > 0, vb, v_next)
+        delta = r + gamma * nxt * (1.0 - term) - v
+        adv = delta + gamma * lam * (1.0 - jnp.maximum(term, trunc)) * adv_next
         return (adv, v), adv
 
-    dones = dones.astype(jnp.float32)
+    f32 = jnp.float32
     _, adv = jax.lax.scan(back, (jnp.zeros_like(last_value), last_value),
-                          (rewards, values, dones), reverse=True)
+                          (rewards, values, terminated.astype(f32), truncated.astype(f32),
+                           boot_values), reverse=True)
     return adv, adv + values
 
 
@@ -124,7 +134,12 @@ def ppo_loss(params, stats, arch, batch, clip: float, vf_coef: float, ent_coef: 
 
 
 def make_env(sc):
-    """(v_reset(keys), v_step(states, actions, keys)) with auto-reset, vmapped."""
+    """(v_reset(keys), v_step(states, actions, keys)) with auto-reset, vmapped.
+
+    v_step returns (state, obs, reward, done, info, final_obs): where `done`, state
+    and obs are a fresh room's, and `final_obs` is the step's own observation
+    before the reset (needed to bootstrap a time-limit cut-off).
+    """
     import jax
     import jax.numpy as jnp
 
@@ -135,8 +150,8 @@ def make_env(sc):
         s, obs, r, d, info = step(state, action, k1, sc)
         rs, robs = reset(k2, sc)
         s = jax.tree.map(lambda a, b: jnp.where(d, a, b), rs, s)
-        obs = jax.tree.map(lambda a, b: jnp.where(d, a, b), robs, obs)
-        return s, obs, r, d, info
+        next_obs = jax.tree.map(lambda a, b: jnp.where(d, a, b), robs, obs)
+        return s, next_obs, r, d, info, obs
 
     return jax.vmap(lambda k: reset(k, sc)), jax.vmap(auto_step)
 
@@ -209,7 +224,8 @@ def train(cfg: dict, name: str) -> Path:
     seed = int(pc["seed"])
     out = Path(cfg["out"]["root"]) / name
     out.mkdir(parents=True, exist_ok=True)
-    (out / "config.json").write_text(json.dumps({"name": name, **cfg}, indent=2),
+    git = git_info()
+    (out / "config.json").write_text(json.dumps({"name": name, "git": git, **cfg}, indent=2),
                                      encoding="utf-8")
     print(f"PPO {name}: {updates} updates of {N} envs x {T} steps; "
           f"jax {jax.__version__} on {jax.devices()}")
@@ -247,10 +263,18 @@ def train(cfg: dict, name: str) -> Path:
         move = jax.random.categorical(km, lm).astype(jnp.int32)
         shoot = jax.random.categorical(ks, ls).astype(jnp.int32)
         lp, _ = log_probs(lm, ls, move, shoot)
-        s2, o2, r, d, info = v_step(s, jnp.stack([move, shoot], -1), jax.random.split(ke, N))
+        s2, o2, r, d, info, o_final = v_step(s, jnp.stack([move, shoot], -1),
+                                             jax.random.split(ke, N))
+        term = d & (info["cleared"] | info["dead"])
+        trunc = d & ~term                                  # the time limit, nothing else
+        # The cut-off rooms' value (one more forward pass, only when any timed out).
+        boot = jax.lax.cond(
+            trunc.any(), lambda: net.forward_value(params, j_stats, o_final, arch, jnp)[2],
+            lambda: jnp.zeros_like(v))
         ret, ln, hits = ep["ret"] + r, ep["len"] + 1, ep["hits"] + info["hits"]
         tr = {"obs": o, "move": move, "shoot": shoot, "logp": lp, "value": v, "reward": r,
-              "done": d, "ep_ret": jnp.where(d, ret, 0.0), "ep_len": jnp.where(d, ln, 0),
+              "done": d, "term": term, "trunc": trunc, "boot": boot,
+              "ep_ret": jnp.where(d, ret, 0.0), "ep_len": jnp.where(d, ln, 0),
               "ep_hits": jnp.where(d, hits, 0), "ep_clear": d & info["cleared"],
               "ep_dead": d & info["dead"]}
         ep = {"ret": jnp.where(d, 0.0, ret), "len": jnp.where(d, 0, ln),
@@ -264,7 +288,8 @@ def train(cfg: dict, name: str) -> Path:
         (params, s, o, key, ep), tr = jax.lax.scan(rollout_step, (params, s, o, key, ep),
                                                    None, length=T)
         _, _, last_v = net.forward_value(params, j_stats, o, arch, jnp)
-        adv, ret = gae(tr["reward"], tr["value"], tr["done"], last_v, gamma, lam)
+        adv, ret = gae(tr["reward"], tr["value"], tr["term"], tr["trunc"], tr["boot"], last_v,
+                       gamma, lam)
         flat = {"obs": jax.tree.map(lambda x: x.reshape(N * T, *x.shape[2:]), tr["obs"]),
                 **{k: tr[k].reshape(N * T) for k in ("move", "shoot", "logp", "value")},
                 "adv": adv.reshape(N * T), "ret": ret.reshape(N * T)}
@@ -291,6 +316,7 @@ def train(cfg: dict, name: str) -> Path:
         m |= {"episodes": n_done, "ep_return": tr["ep_ret"].sum() / div,
               "ep_len": tr["ep_len"].sum() / div, "hits_per_ep": tr["ep_hits"].sum() / div,
               "clear_rate": tr["ep_clear"].sum() / div, "death_rate": tr["ep_dead"].sum() / div,
+              "timeout_rate": tr["trunc"].sum() / div,
               "reward_per_step": tr["reward"].mean()}
         return params, opt_state, s, o, key, ep, m
 
@@ -309,7 +335,7 @@ def train(cfg: dict, name: str) -> Path:
                 ev = {f"eval_{k}": float(v) for k, v in evaluate(params).items()}
                 m |= ev
                 history.append(m)
-                meta = {"name": name, "kind": "ppo", "steps": steps, **ev}
+                meta = {"name": name, "kind": "ppo", "steps": steps, "git": git, **ev}
                 np_params = jax.tree.map(np.asarray, params)
                 net.save(out / "policy.npz", np_params, stats, arch, meta)
                 score = (ev["eval_clear_rate"], -ev["eval_hits_per_room"])
@@ -318,6 +344,7 @@ def train(cfg: dict, name: str) -> Path:
                     net.save(out / "best.npz", np_params, stats, arch, meta)
                 print(f"update {u}/{updates}  steps {steps:,}  {steps / m['seconds']:,.0f}/s  "
                       f"return {m['ep_return']:.2f}  clear {m['clear_rate']:.2f}  "
+                      f"timeout {m['timeout_rate']:.2f}  "
                       f"| eval clear {ev['eval_clear_rate']:.2f}  "
                       f"hits/room {ev['eval_hits_per_room']:.2f}  "
                       f"deaths {ev['eval_death_rate']:.2f}", flush=True)
@@ -325,18 +352,22 @@ def train(cfg: dict, name: str) -> Path:
             metrics_f.flush()
     finally:
         metrics_f.close()
-    (out / "summary.md").write_text(summary_markdown(name, cfg, sc, history, best),
+    (out / "summary.md").write_text(summary_markdown(name, cfg, sc, history, best, git),
                                     encoding="utf-8")
     print(f"wrote {out}")
     return out
 
 
-def summary_markdown(name: str, cfg: dict, sc, history: list[dict], best) -> str:
-    lines = [f"# PPO run {name}", "",
-             f"- init: `{cfg['ppo'].get('init') or 'scratch'}`",
-             f"- ppo: `{json.dumps(cfg['ppo'])}`",
-             f"- model: `{json.dumps(cfg.get('model', {}))}`",
-             f"- sim: `{json.dumps(dataclasses.asdict(sc))}`", ""]
+def summary_markdown(name: str, cfg: dict, sc, history: list[dict], best,
+                     git: dict | None = None) -> str:
+    lines = [f"# PPO run {name}", ""]
+    if git:
+        lines.append(f"- commit `{git['commit']}`"
+                     + (" (with uncommitted edits)" if git["dirty"] else ""))
+    lines += [f"- init: `{cfg['ppo'].get('init') or 'scratch'}`",
+              f"- ppo: `{json.dumps(cfg['ppo'])}`",
+              f"- model: `{json.dumps(cfg.get('model', {}))}`",
+              f"- sim: `{json.dumps(dataclasses.asdict(sc))}`", ""]
     if best:
         b = best[1]
         lines += [f"Best sim eval (`best.npz`): update {b['update']} ({b['steps']:,} steps), "

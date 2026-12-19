@@ -197,11 +197,11 @@ def test_unique_evals_counts_a_baselined_run_once():
 GIT_UNDER_PIPE = r"""
 import sys, threading, time
 sys.path.insert(0, ".")
-from eval.run_eval import _git_rev
+from tools.provenance import git_rev
 threading.Thread(target=lambda: sys.stdin.readline(), daemon=True).start()  # like the bridge
 time.sleep(0.3)
 t = time.time()
-print("rev", _git_rev(), round(time.time() - t, 2), flush=True)
+print("rev", git_rev(), round(time.time() - t, 2), flush=True)
 """
 
 

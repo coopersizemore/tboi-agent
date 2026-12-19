@@ -25,14 +25,14 @@ def test_config_fills_sim_defaults_and_checks_overrides():
         load_config(overrides=["sim.max_steps=\"long\""])
 
 
-def _gae_reference(r, v, d, last, gamma, lam):
+def _gae_reference(r, v, term, trunc, boot, last, gamma, lam):
     T = len(r)
     adv = np.zeros_like(r)
     nxt_adv, nxt_v = np.zeros_like(last), last
     for t in reversed(range(T)):
-        nd = 1.0 - d[t]
-        delta = r[t] + gamma * nxt_v * nd - v[t]
-        adv[t] = delta + gamma * lam * nd * nxt_adv
+        nxt = np.where(trunc[t], boot[t], nxt_v)
+        delta = r[t] + gamma * nxt * (1.0 - term[t]) - v[t]
+        adv[t] = delta + gamma * lam * (1.0 - np.maximum(term[t], trunc[t])) * nxt_adv
         nxt_adv, nxt_v = adv[t], v[t]
     return adv, adv + v
 
@@ -43,14 +43,37 @@ def test_gae_matches_a_plain_loop():
 
     from train.ppo import gae
     rng = np.random.default_rng(0)
-    r = rng.normal(size=(7, 3)).astype(np.float32)
-    v = rng.normal(size=(7, 3)).astype(np.float32)
-    d = rng.random((7, 3)) < 0.3
+    r, v, boot = (rng.normal(size=(7, 3)).astype(np.float32) for _ in range(3))
+    done = rng.random((7, 3)) < 0.4
+    trunc = done & (rng.random((7, 3)) < 0.5)
+    term = done & ~trunc
     last = rng.normal(size=3).astype(np.float32)
-    adv, ret = gae(jnp.asarray(r), jnp.asarray(v), jnp.asarray(d), jnp.asarray(last), 0.9, 0.8)
-    ref_adv, ref_ret = _gae_reference(r, v, d.astype(np.float32), last, 0.9, 0.8)
+    adv, ret = gae(*map(jnp.asarray, (r, v, term, trunc, boot, last)), 0.9, 0.8)
+    ref_adv, ref_ret = _gae_reference(r, v, term.astype(np.float32), trunc.astype(np.float32),
+                                      boot, last, 0.9, 0.8)
     np.testing.assert_allclose(np.asarray(adv), ref_adv, rtol=1e-5, atol=1e-5)
     np.testing.assert_allclose(np.asarray(ret), ref_ret, rtol=1e-5, atol=1e-5)
+
+
+def test_gae_bootstraps_a_time_limit_but_not_a_real_ending():
+    """A room cut off by max_steps would have gone on: its last step is worth
+    r + gamma * V(its next observation), not r alone. A clear or a death is final.
+    Either way the next step (a fresh room) doesn't leak into it."""
+    pytest.importorskip("jax")
+    import jax.numpy as jnp
+
+    from train.ppo import gae
+    g, lam = 0.9, 1.0
+    r = jnp.array([[0.0], [-0.1], [5.0]])          # step 1 ends an episode, step 2 is a new room
+    v = jnp.array([[1.0], [2.0], [3.0]])
+    boot = jnp.array([[0.0], [4.0], [0.0]])
+    no, end = jnp.array([[False], [False], [False]]), jnp.array([[False], [True], [False]])
+    last = jnp.array([7.0])
+    cut, _ = gae(r, v, no, end, boot, last, g, lam)      # step 1 hit the time limit
+    final, _ = gae(r, v, end, no, boot, last, g, lam)    # step 1 cleared or died
+    np.testing.assert_allclose(float(cut[1, 0]), -0.1 + g * 4.0 - 2.0, rtol=1e-6)
+    np.testing.assert_allclose(float(final[1, 0]), -0.1 - 2.0, rtol=1e-6)
+    np.testing.assert_allclose(float(cut[2, 0]), float(final[2, 0]))   # new room: same
 
 
 TINY = ["ppo.n_envs=16", "ppo.n_steps=8", "ppo.total_steps=256", "ppo.minibatches=2",

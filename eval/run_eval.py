@@ -19,7 +19,6 @@ import argparse
 import json
 import re
 import statistics
-import subprocess
 import time
 import tomllib
 from dataclasses import dataclass
@@ -29,6 +28,7 @@ from agent.controller import AgentController
 from agent.policy_combat import add_policy_args, combat_from_args
 from bridge import schema as S
 from bridge.server import Controller, serve
+from tools.provenance import git_rev
 
 SUITES = Path(__file__).parent / "suites"
 RESULTS = Path(__file__).parent / "results"
@@ -258,10 +258,10 @@ def summarize(results: list[dict], suite: Suite, low_level: str = "scripted") ->
     lines = [
         f"# Eval: {suite.name}",
         "",
-        f"- commit `{_git_rev()}`, schema v{S.SCHEMA_VERSION}",
+        f"- commit `{git_rev()}`, schema v{S.SCHEMA_VERSION}",
         f"- fighter (low level): {low_level}",
         f"- success (reached stage {suite.stop_stage}): **{ok}/{n}**",
-        f"- outcomes: {_count(r['outcome'] for r in results)}",
+        f"- outcomes: {count_summary(r['outcome'] for r in results)}",
         f"- hits per room: mean {statistics.mean(per_room):.2f}, "
         f"p90 {_p90(per_room):.2f}",
         f"- hits by tier: {tiers or 0}",
@@ -277,7 +277,7 @@ def summarize(results: list[dict], suite: Suite, low_level: str = "scripted") ->
     return "\n".join(lines) + "\n"
 
 
-def _count(xs) -> str:
+def count_summary(xs) -> str:
     d: dict[str, int] = {}
     for x in xs:
         d[x] = d.get(x, 0) + 1
@@ -287,18 +287,6 @@ def _count(xs) -> str:
 def _p90(xs: list[float]) -> float:
     s = sorted(xs)
     return s[min(len(s) - 1, int(0.9 * len(s)))] if s else 0.0
-
-
-def _git_rev() -> str:
-    # stdin=DEVNULL: the bridge's stdin thread sits in a blocking read, and on
-    # Windows a child inheriting a *pipe* stdin (the dashboard's jobs) can't start
-    # until that read completes, so this hung the eval until the next stdin line.
-    try:
-        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True,
-                              stdin=subprocess.DEVNULL, text=True, check=True,
-                              timeout=10).stdout.strip()
-    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
-        return "unknown"
 
 
 def main(argv: list[str] | None = None) -> None:
