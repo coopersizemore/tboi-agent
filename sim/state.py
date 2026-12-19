@@ -27,6 +27,11 @@ class State(NamedTuple):
     pl_shot_speed: Array  # () float32
     pl_range: Array       # () float32, world units
     pl_damage: Array      # () float32
+    pl_soul: Array        # () int32 soul half-hearts (lost before red)
+    pl_radius: Array      # () float32 hitbox
+    pl_active: Array      # () int32 active item id (0 = none); input only
+    pl_active_charge: Array  # () int32
+    pl_active_max: Array  # () int32
     prev_move: Array      # () int32, the last action (encoded as `prev_*`)
     prev_shoot: Array     # () int32
 
@@ -50,6 +55,8 @@ class State(NamedTuple):
     en_aim_err: Array     # std of the landing spot around the player, world units
     en_ghost: Array       # bool: intangible while in the air
     en_hop_height: Array  # peak height of a ghost hop, world units
+    en_boss: Array        # bool `is_boss` (more HP; otherwise the same)
+    en_champion: Array    # bool `is_champion` (more HP)
 
     # Enemy projectiles [P_MAX].
     pr_alive: Array
@@ -57,7 +64,10 @@ class State(NamedTuple):
     pr_vel: Array         # (P, 2)
     pr_radius: Array
     pr_life: Array        # int32 updates left
-    pr_height: Array      # float32 (negative = above the floor)
+    pr_height: Array      # float32 (negative = above the floor); input only
+    pr_fall_speed: Array  # float32; input only
+    pr_fall_accel: Array  # float32; input only
+    pr_curved: Array      # bool flag; input only (sim shots fly straight)
 
     # Player tears [T_MAX].
     te_alive: Array
@@ -70,3 +80,4 @@ class State(NamedTuple):
     frame: Array          # () int32 game updates since the room started
     steps: Array          # () int32 decision steps
     room_hp: Array        # () float32 total enemy HP at the start (reward scale)
+    room_shape: Array     # () int32 RoomShape reported (1 = 1x1); input only

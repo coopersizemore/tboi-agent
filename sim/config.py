@@ -90,7 +90,6 @@ def hop_height(arch, hop_left, hop_dur, hop_height_max, ghost):
     return airborne_ghost(arch, hop_left, ghost) * 4.0 * hop_height_max * frac * (1.0 - frac)
 
 # --- enemy projectiles ---
-PROJ_HEIGHT = -23.0
 PROJ_LIFE = 120                        # updates; walls usually end them first
 PROJ_RADIUS = 5.0                      # Size 5 on 99.7% of logged shots
 
@@ -110,13 +109,31 @@ class SimConfig:
     door_prob: float = 0.6
     spawn_min_dist: float = 3.0        # tiles between the player and spawned enemies
 
-    # Player stats (game units).
-    hearts: tuple[int, int] = (2, 12)  # half-hearts
-    speed: tuple[float, float] = (0.85, 1.4)
-    fire_delay: tuple[float, float] = (6.0, 12.0)   # MaxFireDelay
-    shot_speed: tuple[float, float] = (0.8, 1.3)
-    tear_range: tuple[float, float] = (200.0, 380.0)  # world units
-    damage: tuple[float, float] = (2.5, 6.0)
+    # Player stats (game units). Wide enough to cover the room suite's items.
+    hearts: tuple[int, int] = (2, 12)  # red half-hearts
+    soul_prob: float = 0.3             # chance of soul hearts on top (taken first by hits)
+    soul: tuple[int, int] = (1, 6)     # half-hearts
+    speed: tuple[float, float] = (0.75, 1.6)
+    fire_delay: tuple[float, float] = (3.0, 16.0)   # MaxFireDelay
+    shot_speed: tuple[float, float] = (0.6, 1.8)
+    tear_range: tuple[float, float] = (150.0, 450.0)  # world units
+    damage: tuple[float, float] = (2.0, 10.0)
+    player_radius: tuple[float, float] = (8.0, 12.0)  # hitbox (Size 10 without items)
+
+    # Inputs the sim doesn't model, randomized so the policy learns they don't matter
+    # here (they're on every real step: docs/spikes.md "first PPO policy in the game").
+    active_prob: float = 0.7           # holds an active item; charge 0..max, max 1..6
+    boss_prob: float = 0.08            # per enemy: `is_boss`, with more HP
+    boss_hp_mult: tuple[float, float] = (3.0, 8.0)
+    champion_prob: float = 0.1         # per enemy: `is_champion`, with more HP
+    champion_hp_mult: tuple[float, float] = (1.0, 2.0)
+    proj_height: tuple[float, float] = (-50.0, -10.0)  # world units (logged p10-p90)
+    proj_fall_speed: tuple[float, float] = (-2.0, 3.0)
+    proj_fall_accel_prob: float = 0.25
+    proj_fall_accel: tuple[float, float] = (0.0, 1.0)
+    proj_curved_prob: float = 0.15     # flag only: sim shots still fly straight
+    shape_other_prob: float = 0.3      # report another room shape (layout stays 1x1)
+    start_frame: tuple[int, int] = (0, 300)   # room time already elapsed, updates
 
     # Enemies.
     chaser_speed: tuple[float, float] = (1.8, 4.5)  # world units per update

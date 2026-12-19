@@ -58,6 +58,8 @@ def scene(enemies=(), player=(7, 4), tiles=None, **player_over):
         en_hop_left=jnp.zeros(C.E_MAX), en_hop_dur=col("hop_dur", 15.0),
         en_hop_range=col("hop_range", 100.0), en_aim_err=col("aim_err", 0.0),
         en_ghost=col("ghost", 0.0) > 0, en_hop_height=col("hop_height", 40.0),
+        en_boss=jnp.zeros(C.E_MAX, bool), en_champion=jnp.zeros(C.E_MAX, bool),
+        pl_soul=jnp.int32(0), pl_radius=jnp.float32(C.PLAYER_RADIUS),
         room_hp=jnp.float32(hp[:n].sum()) if n else jnp.float32(1.0),
     )
     return s._replace(**player_over)
@@ -284,3 +286,33 @@ def test_tears_pass_under_an_airborne_ghost():
     assert float(s.en_hp[0]) == 10.0
     s, _ = run(s, [(0, S.SHOOT.index("E"))] * 15)  # landed: now they hit
     assert float(s.en_hp[0]) < 10.0
+
+
+# --------------------------------------------------------------------------- randomized inputs
+
+def test_soul_hearts_absorb_hits_first():
+    s = scene([dict(col=8, row=4, arch=C.ARCH_CHASER)], pl_soul=jnp.int32(1),
+              pl_hearts=jnp.int32(1))
+    s, out = run(s, [(0, 0)] * 20)
+    assert sum(int(o[3]["hits"]) for o in out) == 1
+    assert int(s.pl_soul) == 0 and int(s.pl_hearts) == 1 and not any(o[2] for o in out)
+
+
+def test_randomized_inputs_show_up_in_observations():
+    keys = jax.random.split(jax.random.PRNGKey(0), 256)
+    cfg = C.SimConfig(n_enemies=(4, 8), shot_period=(4.0, 8.0), telegraph=(1.0, 2.0))
+    states, obs = jax.vmap(lambda k: reset(k, cfg))(keys)
+    vstep = jax.vmap(step, in_axes=(0, 0, 0, None))
+    for i in range(10):
+        states, obs, *_ = vstep(states, jnp.zeros((256, 2), jnp.int32),
+                                jax.random.split(jax.random.PRNGKey(i), 256), cfg)
+    pf, ef, rf = S.PLAYER_FEATURES, S.ENEMY_FEATURES, S.ROOM_FEATURES
+    p = np.asarray(obs["player"])
+    assert 0.5 < p[:, pf.index("has_active")].mean() < 0.9
+    assert (p[:, pf.index("soul")] > 0).mean() > 0.1
+    e = np.asarray(obs["enemies"])[np.asarray(obs["enemies_mask"])]
+    assert e[:, ef.index("is_boss")].any() and e[:, ef.index("is_champion")].any()
+    pr = np.asarray(obs["projectiles"])[np.asarray(obs["projectiles_mask"])]
+    assert len(pr) > 50 and pr[:, S.PROJECTILE_FEATURES.index("height")].std() > 0.1
+    assert pr[:, S.PROJECTILE_FEATURES.index("curved")].any()
+    assert (np.asarray(obs["room"])[:, rf.index("shape_1x1")] == 0).mean() > 0.15

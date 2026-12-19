@@ -32,6 +32,12 @@ def _player(s: State) -> jax.Array:
     f["tile_dx"], f["tile_dy"] = rel[0] - jnp.floor(rel[0] + 0.5), rel[1] - jnp.floor(rel[1] + 0.5)
     f["red"] = s.pl_hearts / S.HEART_SCALE
     f["max_red"] = s.pl_max_hearts / S.HEART_SCALE
+    f["soul"] = s.pl_soul / S.HEART_SCALE
+    has_active = s.pl_active > 0
+    f["has_active"] = has_active.astype(F32)
+    f["active_charge"] = jnp.where(
+        has_active & (s.pl_active_max > 0),
+        jnp.minimum(s.pl_active_charge / jnp.maximum(s.pl_active_max, 1), 1.0), 0.0)
     f["iframes"] = jnp.minimum(s.pl_iframes / S.IFRAME_SCALE, 1.0)
     f["speed"] = s.pl_speed / S.SPEED_SCALE
     f["fire_delay"] = s.pl_fire_delay / S.FIRE_DELAY_SCALE
@@ -43,7 +49,7 @@ def _player(s: State) -> jax.Array:
         f[f"prev_move_{m}"] = (s.prev_move == i).astype(F32)
     for i, m in enumerate(S.SHOOT):
         f[f"prev_shoot_{m}"] = (s.prev_shoot == i).astype(F32)
-    f["radius"] = F32(C.PLAYER_RADIUS / S.TILE)
+    f["radius"] = s.pl_radius / S.TILE
     f["fire_cooldown"] = jnp.minimum(jnp.maximum(s.pl_fire_cd, 0.0) / S.FIRE_DELAY_SCALE, 1.0)
     return jnp.stack([jnp.asarray(f[k], F32) for k in S.PLAYER_FEATURES])
 
@@ -71,6 +77,7 @@ def _enemies(s: State):
         "dx": d[:, 0], "dy": d[:, 1], "vx": v[:, 0], "vy": v[:, 1],
         "radius": s.en_radius / S.TILE, "hp_frac": hp_frac,
         "is_flying": s.en_flying.astype(F32),
+        "is_boss": s.en_boss.astype(F32), "is_champion": s.en_champion.astype(F32),
         "attacking": C.attacking(s.en_arch, s.en_timer, s.en_telegraph).astype(F32),
         "is_intangible": ghost.astype(F32),
         "jumping": ghost.astype(F32),
@@ -97,6 +104,8 @@ def _projectiles(s: State):
     cols = {
         "dx": d[:, 0], "dy": d[:, 1], "vx": v[:, 0], "vy": v[:, 1],
         "radius": s.pr_radius / S.TILE, "height": s.pr_height / S.TILE,
+        "fall_speed": s.pr_fall_speed / S.TILE, "fall_accel": s.pr_fall_accel / S.TILE,
+        "curved": s.pr_curved.astype(F32),
         "tca": t / S.TCA_HORIZON, "dca": dca,
     }
     rows = jnp.stack([cols.get(k, zero) for k in S.PROJECTILE_FEATURES], -1)
@@ -120,7 +129,8 @@ def _window(s: State) -> jax.Array:
 
 def _room(s: State) -> jax.Array:
     f = {k: F32(0.0) for k in S.ROOM_FEATURES}
-    f["shape_1x1"] = F32(1.0)
+    for i, name in enumerate(S.ROOM_SHAPES):
+        f[f"shape_{name}"] = (s.room_shape == i + 1).astype(F32)
     f["is_clear"] = (~s.en_alive.any()).astype(F32)
     f["time_in_room"] = jnp.minimum(s.frame / S.ROOM_TIME_SCALE, 1.0)
     return jnp.stack([jnp.asarray(f[k], F32) for k in S.ROOM_FEATURES])
@@ -138,5 +148,5 @@ def observe(s: State) -> dict[str, jax.Array]:
         "hazards_mask": jnp.zeros((S.H_HAZARDS,), bool),
         "tiles": _window(s),
         "room": _room(s),
-        "active_item": jnp.int32(0),
+        "active_item": s.pl_active.astype(jnp.int32),
     }

@@ -90,6 +90,21 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
     u = jax.random.uniform(ks[12], (E,), F32)
     timer = jnp.where(hopper, 5.0 + u * period, telegraph + 5.0 + u * period)
 
+    # Bosses and champions: flags the sim doesn't model beyond extra HP.
+    kx = jax.random.split(jax.random.fold_in(key, 4), 12)
+    boss = jax.random.uniform(kx[0], (E,)) < cfg.boss_prob
+    champ = jax.random.uniform(kx[1], (E,)) < cfg.champion_prob
+    hp = hp * jnp.where(boss, _uniform(kx[2], cfg.boss_hp_mult, (E,)), 1.0)
+    hp = hp * jnp.where(champ, _uniform(kx[3], cfg.champion_hp_mult, (E,)), 1.0)
+    soul = jnp.where(jax.random.uniform(kx[4], ()) < cfg.soul_prob,
+                     jax.random.randint(kx[5], (), cfg.soul[0], cfg.soul[1] + 1), 0)
+    has_active = jax.random.uniform(kx[6], ()) < cfg.active_prob
+    active_max = jax.random.randint(kx[7], (), 1, 7)
+    active_charge = jax.random.randint(kx[8], (), 0, active_max + 1)
+    other_shape = jax.random.uniform(kx[9], ()) < cfg.shape_other_prob
+    shape = jnp.where(other_shape, jax.random.randint(kx[10], (), 2, len(S.ROOM_SHAPES) + 1), 1)
+    frame0 = jax.random.randint(kx[11], (), cfg.start_frame[0], cfg.start_frame[1] + 1)
+
     hearts = jax.random.randint(ks[13], (), cfg.hearts[0], cfg.hearts[1] + 1)
     max_hearts = jnp.maximum(hearts + 2 * jax.random.randint(ks[14], (), 0, 3), 2)
     max_hearts = max_hearts + (max_hearts % 2)
@@ -104,6 +119,11 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         pl_speed=_uniform(ks[15], cfg.speed), pl_fire_delay=_uniform(ks[16], cfg.fire_delay),
         pl_shot_speed=_uniform(ks[17], cfg.shot_speed),
         pl_range=_uniform(ks[18], cfg.tear_range), pl_damage=_uniform(ks[19], cfg.damage),
+        pl_soul=soul.astype(jnp.int32),
+        pl_radius=_uniform(jax.random.fold_in(key, 5), cfg.player_radius),
+        pl_active=jnp.where(has_active, 105, 0).astype(jnp.int32),  # any id: input only
+        pl_active_charge=active_charge.astype(jnp.int32),
+        pl_active_max=active_max.astype(jnp.int32),
         prev_move=jnp.int32(0), prev_shoot=jnp.int32(0),
         en_alive=alive, en_arch=arch.astype(jnp.int32), en_pos=en_pos, en_vel=z2(E),
         en_radius=_uniform(jax.random.fold_in(key, 1), cfg.enemy_radius, (E,)),
@@ -116,13 +136,16 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         en_aim_err=_uniform(kh[3], cfg.hop_aim_error, (E,)),
         en_ghost=hopper & (jax.random.uniform(kh[4], (E,)) < cfg.hop_ghost_prob),
         en_hop_height=_uniform(kh[5], cfg.hop_height, (E,)),
+        en_boss=boss, en_champion=champ,
         pr_alive=jnp.zeros(P, bool), pr_pos=z2(P), pr_vel=z2(P),
         pr_radius=jnp.zeros(P, F32), pr_life=jnp.zeros(P, jnp.int32),
-        pr_height=jnp.zeros(P, F32),
+        pr_height=jnp.zeros(P, F32), pr_fall_speed=jnp.zeros(P, F32),
+        pr_fall_accel=jnp.zeros(P, F32), pr_curved=jnp.zeros(P, bool),
         te_alive=jnp.zeros(T, bool), te_pos=z2(T), te_vel=z2(T),
         te_life=jnp.zeros(T, F32), te_damage=jnp.zeros(T, F32),
-        frame=jnp.int32(0), steps=jnp.int32(0),
+        frame=frame0.astype(jnp.int32), steps=jnp.int32(0),
         room_hp=jnp.sum(jnp.where(alive, hp, 0.0)),
+        room_shape=shape.astype(jnp.int32),
     )
     return state, observe(state)
 
@@ -134,7 +157,7 @@ def _player_move(s: State, move, walk):
     accel = (C.PLAYER_MAX_RAW_VEL_PER_SPEED * s.pl_speed * (1 - C.PLAYER_FRICTION)
              / C.PLAYER_RAW_PER_WORLD)
     vel = s.pl_vel * C.PLAYER_FRICTION + u * accel
-    pos, blocked = R.move_box(s.pl_pos, vel, C.PLAYER_RADIUS, walk)
+    pos, blocked = R.move_box(s.pl_pos, vel, s.pl_radius, walk)
     return s._replace(pl_pos=pos, pl_vel=jnp.where(blocked, 0.0, vel))
 
 
@@ -181,8 +204,8 @@ def _tangible(s: State) -> jax.Array:
     return ~C.airborne_ghost(s.en_arch, s.en_hop_left, s.en_ghost)
 
 
-def _enemies(s: State, key, walk, fly):
-    k_fly, k_aim = jax.random.split(key)
+def _enemies(s: State, key, walk, fly, cfg):
+    k_fly, k_aim, k_proj = jax.random.split(key, 3)
     to_p = s.pl_pos[None, :] - s.en_pos
     dist = jnp.linalg.norm(to_p, axis=-1, keepdims=True)
     dirp = to_p / jnp.maximum(dist, 1e-3)
@@ -226,11 +249,22 @@ def _enemies(s: State, key, walk, fly):
     fire = shooter & (timer <= 0)
     timer = jnp.where(fire, s.en_period, timer)
     s = s._replace(en_pos=pos, en_vel=vel, en_timer=timer, en_hop_left=new_left)
-    return _spawn_projectiles(s, fire, s.en_pos, dirp * s.en_proj_speed[:, None])
+    return _spawn_projectiles(s, fire, s.en_pos, dirp * s.en_proj_speed[:, None], k_proj, cfg)
 
 
-def _spawn_projectiles(s: State, fire, pos, vel):
-    """One projectile per firing enemy, into free slots (dropped when full)."""
+def _spawn_projectiles(s: State, fire, pos, vel, key, cfg):
+    """One projectile per firing enemy, into free slots (dropped when full).
+
+    Height, fall speed/acceleration and the curved flag are drawn per shot so the
+    policy sees real-looking values; they don't change the sim's straight flight.
+    """
+    E = fire.shape[0]
+    k = jax.random.split(key, 5)
+    height = _uniform(k[0], cfg.proj_height, (E,))
+    fall = _uniform(k[1], cfg.proj_fall_speed, (E,))
+    accel = jnp.where(jax.random.uniform(k[2], (E,)) < cfg.proj_fall_accel_prob,
+                      _uniform(k[3], cfg.proj_fall_accel, (E,)), 0.0)
+    curved = jax.random.uniform(k[4], (E,)) < cfg.proj_curved_prob
     P = C.P_MAX
     order = jnp.argsort(s.pr_alive, stable=True)          # free slots first
     rank = jnp.cumsum(fire) - 1
@@ -241,7 +275,10 @@ def _spawn_projectiles(s: State, fire, pos, vel):
         pr_vel=s.pr_vel.at[slot].set(vel, mode="drop"),
         pr_radius=s.pr_radius.at[slot].set(C.PROJ_RADIUS, mode="drop"),
         pr_life=s.pr_life.at[slot].set(C.PROJ_LIFE, mode="drop"),
-        pr_height=s.pr_height.at[slot].set(C.PROJ_HEIGHT, mode="drop"),
+        pr_height=s.pr_height.at[slot].set(height, mode="drop"),
+        pr_fall_speed=s.pr_fall_speed.at[slot].set(fall, mode="drop"),
+        pr_fall_accel=s.pr_fall_accel.at[slot].set(accel, mode="drop"),
+        pr_curved=s.pr_curved.at[slot].set(curved, mode="drop"),
     )
 
 
@@ -256,24 +293,32 @@ def _projectiles(s: State, shot_solid):
 
 def _player_damage(s: State):
     d_e = jnp.linalg.norm(s.en_pos - s.pl_pos, axis=-1)
-    contact = s.en_alive & _tangible(s) & (d_e < s.en_radius + C.PLAYER_RADIUS)
+    contact = s.en_alive & _tangible(s) & (d_e < s.en_radius + s.pl_radius)
     d_p = jnp.linalg.norm(s.pr_pos - s.pl_pos, axis=-1)
-    proj = s.pr_alive & (d_p < s.pr_radius + C.PLAYER_RADIUS)
+    proj = s.pr_alive & (d_p < s.pr_radius + s.pl_radius)
     hit = (contact.any() | proj.any()) & (s.pl_iframes <= 0)
     # Projectiles that touch the player are absorbed even during invincibility [VERIFY].
+    s = s._replace(pr_alive=s.pr_alive & ~proj)
+    return _take_hit(s, hit, 1), hit
+
+
+def _take_hit(s: State, hit, amount: int) -> State:
+    """`amount` half-hearts, soul hearts first, then invincibility frames."""
+    dmg = hit.astype(jnp.int32) * amount
+    from_soul = jnp.minimum(dmg, s.pl_soul)
     return s._replace(
-        pr_alive=s.pr_alive & ~proj,
-        pl_hearts=s.pl_hearts - hit.astype(jnp.int32),
+        pl_soul=s.pl_soul - from_soul,
+        pl_hearts=s.pl_hearts - (dmg - from_soul),
         pl_iframes=jnp.where(hit, C.IFRAMES_ON_HIT, jnp.maximum(s.pl_iframes - 1, 0)),
-    ), hit
+    )
 
 
-def _update(s: State, move, shoot, key):
+def _update(s: State, move, shoot, key, cfg):
     walk, fly, shot = R.solid_masks(s.tiles)
     s = _player_move(s, move, walk)
     s = _player_fire(s, shoot)
     s, dealt = _tears(s, shot)
-    s = _enemies(s, key, walk, fly)
+    s = _enemies(s, key, walk, fly, cfg)
     s = _projectiles(s, shot)
     s, hit = _player_damage(s)
     return s._replace(frame=s.frame + 1), dealt, hit
@@ -286,13 +331,13 @@ def step(state: State, action: jax.Array, key: jax.Array, cfg: C.SimConfig = DEF
     move, shoot = action[0], action[1]
     s, dealt, hits = state, F32(0.0), jnp.int32(0)
     for k in jax.random.split(key, S.DECISION_INTERVAL):
-        s, d, h = _update(s, move, shoot, k)
+        s, d, h = _update(s, move, shoot, k, cfg)
         dealt, hits = dealt + d, hits + h.astype(jnp.int32)
     s = s._replace(prev_move=move.astype(jnp.int32), prev_shoot=shoot.astype(jnp.int32),
                    steps=s.steps + 1)
 
     cleared = ~s.en_alive.any()
-    dead = s.pl_hearts <= 0
+    dead = s.pl_hearts + s.pl_soul <= 0
     timeout = s.steps >= cfg.max_steps
     reward = (cfg.reward_hit * hits
               + cfg.reward_damage * dealt / jnp.maximum(s.room_hp, 1e-6)

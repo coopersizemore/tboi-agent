@@ -25,6 +25,7 @@ _GRID = {
     C.DOOR: (16, 4),        # GRID_DOOR, COLLISION_WALL
 }
 WEAPON_TEARS = 1            # WeaponType.WEAPON_TEARS
+PROJ_WIGGLE = 1 << 5        # ProjectileFlags.WIGGLE: one of schema.PROJ_CURVED
 
 
 def unbatch(state: State, i: int) -> State:
@@ -64,16 +65,19 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
             "size": float(s.en_radius[e]),
             "type": C.ARCH_ENTITY_TYPE[arch], "var": 0, "sub": 0,
             "hp": float(s.en_hp[e]), "max_hp": float(s.en_max_hp[e]),
-            "active": True, "vuln": True, "boss": False, "flying": bool(s.en_flying[e]),
+            "active": True, "vuln": True, "boss": bool(s.en_boss[e]),
+            "flying": bool(s.en_flying[e]),
             # EntityCollisionClass 0 (none) in the air, 4 (all) otherwise.
             "invinc": False, "coll": 0 if ghost[e] else 4, "visible": True, "state": state,
-            "off_y": -float(height[e]), "champion": -1, "eflags": 0,
+            "off_y": -float(height[e]), "champion": 0 if s.en_champion[e] else -1,
+            "eflags": 0,
         })
     projectiles = [{
         "x": gx + float(s.pr_pos[p, 0]), "y": gy + float(s.pr_pos[p, 1]),
         "vx": float(s.pr_vel[p, 0]) * orr, "vy": float(s.pr_vel[p, 1]) * orr,
         "size": float(s.pr_radius[p]), "height": float(s.pr_height[p]),
-        "fall_speed": 0.0, "fall_accel": 0.0, "flags": 0, "var": 0,
+        "fall_speed": float(s.pr_fall_speed[p]), "fall_accel": float(s.pr_fall_accel[p]),
+        "flags": PROJ_WIGGLE if s.pr_curved[p] else 0, "var": 0,
     } for p in np.flatnonzero(s.pr_alive)]
     tears = [{
         "x": gx + float(s.te_pos[t, 0]), "y": gy + float(s.te_pos[t, 1]),
@@ -88,21 +92,22 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
         "player": {
             "x": gx + float(s.pl_pos[0]), "y": gy + float(s.pl_pos[1]),
             "vx": float(s.pl_vel[0]) * pr, "vy": float(s.pl_vel[1]) * pr,
-            "size": C.PLAYER_RADIUS,
+            "size": float(s.pl_radius),
             "hearts": int(s.pl_hearts), "max_hearts": int(s.pl_max_hearts),
-            "soul": 0, "black_mask": 0, "bone": 0, "eternal": 0,
+            "soul": int(s.pl_soul), "black_mask": 0, "bone": 0, "eternal": 0,
             "iframes": int(s.pl_iframes), "speed": float(s.pl_speed),
             "max_fire_delay": float(s.pl_fire_delay), "fire_delay": float(s.pl_fire_cd),
             "shot_speed": float(s.pl_shot_speed), "range": float(s.pl_range),
             "damage": float(s.pl_damage), "can_fly": False, "weapons": 1 << WEAPON_TEARS,
-            "active": 0, "active_charge": 0, "active_max": 0,
+            "active": int(s.pl_active), "active_charge": int(s.pl_active_charge),
+            "active_max": int(s.pl_active_max),
             "spectral": False, "piercing": False, "homing": False,
         },
         "npcs": npcs, "projectiles": projectiles, "tears": tears,
         "lasers": [], "creep": [], "pickups": [], "bombs": [], "effects": [], "slots": [],
         "truncated": {},
         "room": {
-            "shape": 1, "type": 1, "w": w, "h": h, "tl_x": gx - 20, "tl_y": gy - 20,
+            "shape": int(s.room_shape), "type": 1, "w": w, "h": h, "tl_x": gx - 20, "tl_y": gy - 20,
             "g0_x": gx, "g0_y": gy, "frame": frame, "clear": not bool(s.en_alive.any()),
             "ambush": False, "alive": len(npcs), "stage": 1, "stage_type": 0,
             "idx": room_idx, "doors": doors,
