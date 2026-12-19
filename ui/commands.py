@@ -105,6 +105,9 @@ COMMANDS: list[Command] = [
             Param("human", "--human", "flag", False, help="you play (logged to data/demos)"),
             Param("only", "--only", "int", 0, help="play only the first N challenges (0 = all)"),
             Param("start", "--start", "int", 1, help="start at challenge N (1-based)"),
+            Param("repeat", "--repeat", "int", 1,
+                  help="play the suite N times back to back, each run into its own results "
+                       "dir (3 = a full measurement)"),
             *POLICY,
             Param("no_log", "--no-log", "flag", False),
         ],

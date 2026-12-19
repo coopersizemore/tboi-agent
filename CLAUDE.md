@@ -30,6 +30,7 @@ An AI agent that plays The Binding of Isaac: Repentance+ through a Lua mod. **Re
 - Scripted agent in the game: `python -m agent.run --task walk|fight|play` (type `task <name>` to switch, `mode record` to take over)
 - Floor eval: `python -m eval.run_eval --harvest 10` once to fill `eval/suites/basement.toml`, then `python -m eval.run_eval` → `eval/results/<ts>/summary.md`
 - Room eval (one room per challenge, every 5th a boss, 2×depth items): `python -m eval.catalog --runs 30` once (harvests rooms/items from the game into `eval/catalog/catalog.json`), `python -m eval.room_suite --name rooms --rng 0` (eval suite) and `python -m eval.room_suite --name rooms-train --purpose train --rng 1 --holdout eval/suites/rooms.toml` (for demos), then `python -m eval.run_rooms` (bot) or `python -m eval.run_rooms --human --suite eval/suites/rooms-train.toml` (you play; logged to `data/demos` for BC)
+- A full room-suite measurement is 3 runs of all 50 challenges: `python -m eval.run_rooms --repeat 3 [--policy ...]` (each run gets its own results dir; the aggregate command is printed at the end).
 - Pool eval runs / compare against the scripted baseline: `python -m eval.aggregate eval/baselines/m2-scripted/* --vs <ts1> <ts2> <ts3>` (floors); room suite: `eval/baselines/rooms-scripted/2*`
 - Game speed per minute of a session (fps, render frame times, mod Lua cost): `python -m tools.perf data/<kind>/<ts>`
 - Tests: `uv run pytest` · Lint: `uv run ruff check .`

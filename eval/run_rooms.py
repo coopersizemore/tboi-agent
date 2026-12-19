@@ -4,6 +4,7 @@
     python -m eval.run_rooms --human --suite eval/suites/rooms-train.toml   # you play (demos)
     python -m eval.run_rooms --only 5             # just the first 5 challenges
     python -m eval.run_rooms --policy runs/<run>/policy.npz   # a trained fighter (BC)
+    python -m eval.run_rooms --repeat 3           # the whole suite 3 times (a full measurement)
 
 Each challenge (eval/room_suite.py makes them): `restart 0`, `seed <seed>`,
 `stage <n>`, `giveitem c<id>` for each item, `goto <room>`. Then the player
@@ -17,6 +18,10 @@ in a cleared room, which the dataset already drops. F5 still hands control to
 the bot and back.
 Both write eval/results/<ts>/{results.jsonl,summary.md}, which
 `python -m eval.aggregate` pools and compares (challenge ids stand in for seeds).
+`--repeat N` plays the suite N times back to back, each run into its own results
+dir (aggregate and the dashboard treat them as separate runs), and prints the
+aggregate command for all of them at the end. One run is too noisy to rank two
+fighters: compare 3.
 
 In-game: F8 skips the current challenge, F7 retries it (human mode).
 """
@@ -28,6 +33,7 @@ import json
 import statistics
 import time
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -74,9 +80,16 @@ class RoomEvalController(Controller):
     policy, `agent`) plays in control mode; in record mode the human does."""
 
     def __init__(self, suite: RoomSuite, out_dir: Path | None, player: str = "bot",
-                 agent: Controller | None = None) -> None:
+                 agent: Controller | None = None, repeat: int = 1,
+                 new_out_dir: Callable[[], Path] | None = None) -> None:
+        """`repeat`: play the suite this many times; each run after the first writes to
+        `new_out_dir()` (a fresh results dir)."""
         self.suite = suite
         self.out_dir = out_dir
+        self.repeat = max(int(repeat), 1)
+        self.run = 1
+        self.new_out_dir = new_out_dir
+        self.out_dirs: list[Path] = [out_dir] if out_dir else []
         self.player = player
         self.agent = agent or AgentController("fight")
         self.HOTKEYS = {"F8": "skip"} | ({"F7": "retry"} if player == "human" else {})
@@ -178,12 +191,15 @@ class RoomEvalController(Controller):
     def status(self) -> str:
         c = self.challenge
         if self.state == "done":
-            return (f"ROOM EVAL FINISHED ({len(self.results)}): {self._tally()}. "
+            runs = f"{self.repeat} runs, last " if self.repeat > 1 else ""
+            return (f"ROOM EVAL FINISHED ({runs}{len(self.results)}): {self._tally()}. "
                     "Type `quit` in the terminal.")
         if c is None:
             return self.state
         kind = "BOSS" if c["boss"] else "room"
-        s = (f"{c['id']} {self.index + 1}/{len(self.suite.challenges)} {kind} depth {c['depth']} "
+        run = f"run {self.run}/{self.repeat} " if self.repeat > 1 else ""
+        s = (f"{run}{c['id']} {self.index + 1}/{len(self.suite.challenges)} {kind} "
+             f"depth {c['depth']} "
              f"{c['goto']} items {len(c['items'])} | {self.state}")
         if self.state == "running":
             s += f" {self.run_steps // 15}s hits {self.damage.total}"
@@ -278,7 +294,7 @@ class RoomEvalController(Controller):
             counts = {}
         r = {
             "seed": c["id"], "challenge": c["id"], "outcome": outcome, "player": self.player,
-            "low_level": self.low_level,
+            "low_level": self.low_level, "run": self.run,
             "boss": c["boss"], "depth": c["depth"], "stage_reached": c["stage"],
             "goto": c["goto"], "run_seed": c["seed"], "items": c["items"],
             "variant_ok": self.variant_ok, "curses": self.curses,
@@ -312,10 +328,28 @@ class RoomEvalController(Controller):
         return f"cleared {ok}/{len(self.results)}"
 
     def _done(self) -> None:
-        self.state = "done"
         if self.results and self.out_dir:
             print(self._write_summary())
             print(f"results in {self.out_dir}")
+        if self.run < self.repeat:
+            print(f"--- run {self.run}/{self.repeat} finished: {self._tally()}; "
+                  f"starting run {self.run + 1}")
+            self.run += 1
+            if self.out_dir and self.new_out_dir:
+                self.out_dir = self.new_out_dir()
+                self.out_dirs.append(self.out_dir)
+                print(f"results -> {self.out_dir}")
+            self.results, self.index = [], 0
+            self._start_next()
+            return
+        self.state = "done"
+        if len(self.out_dirs) > 1:
+            dirs = " ".join(d.as_posix() for d in self.out_dirs)
+            print(f"all {len(self.out_dirs)} runs: {dirs}")
+            print(f"pool them:   python -m eval.aggregate {dirs}")
+            if self.suite.path and self.suite.path.name == "rooms.toml":
+                print("vs scripted: python -m eval.aggregate eval/baselines/rooms-scripted/2* "
+                      f"--vs {dirs}")
         print("room eval finished: type `quit`")
 
 
@@ -364,6 +398,8 @@ def main(argv: list[str] | None = None) -> None:
                    help="you play (record mode); the session is logged to data/demos for BC")
     p.add_argument("--only", type=int, default=0, help="play only the first N challenges")
     p.add_argument("--start", type=int, default=1, help="start at challenge number N (1-based)")
+    p.add_argument("--repeat", type=int, default=1,
+                   help="play the suite N times back to back, each into its own results dir")
     p.add_argument("--port", type=int, default=S.DEFAULT_PORT)
     p.add_argument("--no-log", action="store_true", help="don't log the session")
     add_policy_args(p)
@@ -380,16 +416,30 @@ def main(argv: list[str] | None = None) -> None:
     if args.human and suite.purpose == "eval":
         print(f"WARNING: {suite.path.name} is an EVAL suite. Demos recorded on it leak into the "
               "eval; for training data use a train suite (eval/suites/rooms-train.toml).")
+    if args.repeat < 1:
+        p.error("--repeat must be at least 1")
     suffix = "-human" if args.human else (f"-{combat.name}" if combat else "")
-    out_dir = RESULTS / (time.strftime("%Y%m%d-%H%M%S") + suffix)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    print(f"{len(suite.challenges)} challenges from {suite.path} ({player}); results -> {out_dir}")
+    out_dir = new_results_dir(suffix)
+    runs = f" x {args.repeat} runs" if args.repeat > 1 else ""
+    print(f"{len(suite.challenges)} challenges from {suite.path} ({player}){runs}; "
+          f"results -> {out_dir}")
 
     args.mode = "record" if args.human else "control"
     args.out = "data/demos" if args.human else "data/eval"
     args.delay_ms = 0.0
     agent = AgentController("fight", combat=combat)
-    serve(args, RoomEvalController(suite, out_dir, player, agent=agent))
+    serve(args, RoomEvalController(suite, out_dir, player, agent=agent, repeat=args.repeat,
+                                   new_out_dir=lambda: new_results_dir(suffix)))
+
+
+def new_results_dir(suffix: str, root: Path = RESULTS) -> Path:
+    """eval/results/<timestamp><suffix>, made unique if a run ended within the same second."""
+    base = time.strftime("%Y%m%d-%H%M%S")
+    d, n = root / (base + suffix), 2
+    while d.exists():
+        d, n = root / f"{base}-{n}{suffix}", n + 1
+    d.mkdir(parents=True)
+    return d
 
 
 if __name__ == "__main__":

@@ -276,3 +276,35 @@ def test_aggregate_skips_unscored_room_outcomes(tmp_path):
     run = load_run(str(tmp_path))
     text = report([run])
     assert "**1/2 = 50%**" in text and "not scored: empty 1" in text and "r002" not in text
+
+
+def test_repeat_plays_the_suite_again_into_a_new_results_dir(tmp_path, capsys):
+    from eval.run_rooms import new_results_dir
+    first = new_results_dir("-bot", root=tmp_path)
+    ctl = RoomEvalController(_suite(1), first, agent=StubAgent(), repeat=3,
+                             new_out_dir=lambda: new_results_dir("-bot", root=tmp_path))
+    for run in (1, 2, 3):
+        _setup(ctl)
+        assert ctl.run == run and f"run {run}/3" in ctl.status()
+        ctl.act(raw_obs(room={"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": False}), 1)
+        ctl.on_event(_ev("game_end", gameover=True))
+        if run < 3:
+            assert ctl.state == "restarting" and ctl.index == 0 and ctl.results == []
+    assert ctl.state == "done" and "3 runs" in ctl.status()
+    dirs = ctl.out_dirs
+    assert len(dirs) == 3 and len(set(dirs)) == 3           # unique even within one second
+    for run, d in enumerate(dirs, 1):
+        rows = (d / "results.jsonl").read_text().splitlines()
+        assert len(rows) == 1 and f'"run": {run}' in rows[0]
+        assert (d / "summary.md").exists()
+    out = capsys.readouterr().out
+    assert "python -m eval.aggregate " + " ".join(d.as_posix() for d in dirs) in out
+
+
+def test_repeat_one_is_unchanged(tmp_path):
+    ctl = RoomEvalController(_suite(1), tmp_path, agent=StubAgent())
+    _setup(ctl)
+    assert "run " not in ctl.status().split("|")[0]
+    ctl.act(raw_obs(room={"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": False}), 1)
+    ctl.on_event(_ev("game_end", gameover=True))
+    assert ctl.state == "done" and ctl.out_dirs == [tmp_path]
