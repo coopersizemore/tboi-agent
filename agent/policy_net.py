@@ -64,7 +64,7 @@ class Arch:
     conv: tuple[int, int] = (16, 32)
     tile_hidden: int = 128
     trunk: tuple[int, ...] = (256, 256)
-    prev_action: bool = True          # see the previous move/shoot (False: zeroed)
+    prev_action: bool = False         # see the previous move/shoot (default off: SPEC M3)
     self_motion: bool = True          # see own velocity/previous action (False: removed)
 
     @staticmethod

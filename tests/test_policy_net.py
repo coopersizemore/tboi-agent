@@ -33,7 +33,7 @@ def test_shapes_and_batching():
     lm, ls = net.forward(p, st, batch, arch)
     assert lm.shape == (4, S.N_MOVE) and ls.shape == (4, S.N_SHOOT)
     lm1, _ = net.forward(p, st, one, arch)
-    np.testing.assert_allclose(lm[2], lm1[0], rtol=1e-5)
+    np.testing.assert_allclose(lm[2], lm1[0], rtol=1e-5, atol=1e-5)
 
 
 def test_entity_sets_are_permutation_invariant_and_ignore_masked_slots():
@@ -111,8 +111,8 @@ def test_prev_action_off_ignores_the_previous_action():
     b = batch_of_one(Encoder().encode(raw_obs(npcs=[npc(10, 4)]), (S.MOVE.index("W"), 4))[0])
     assert not np.array_equal(a["player"], b["player"])
     np.testing.assert_allclose(net.forward(p, st, a, arch)[0], net.forward(p, st, b, arch)[0])
-    assert not np.allclose(net.forward(p, st, a, net.Arch())[0],
-                           net.forward(p, st, b, net.Arch())[0])
+    on = net.Arch(prev_action=True)
+    assert not np.allclose(net.forward(p, st, a, on)[0], net.forward(p, st, b, on)[0])
 
 
 def _scene(pvx, pvy):

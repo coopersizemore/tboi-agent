@@ -12,7 +12,9 @@ tile_hidden = 128
 trunk = [256, 256]
 # Feed the previous move/shoot back in. Humans hold keys, so with it the net can score
 # well by repeating itself (see "acc. on change" in summary.md); false zeroes it.
-prev_action = true
+# false is the default: with it on, the policies stopped firing in the game once they
+# had stopped ("not firing -> keep not firing").
+prev_action = false
 # Let the net see its own movement at all: velocity, previous action, and enemy and
 # projectile velocities relative to the player (false: absolute, see agent/policy_net.py).
 # With it, the first BC policies froze in place: "not moving -> keep not moving".
@@ -32,7 +34,8 @@ label_smoothing = 0.05
 class_weight_power = 0.5
 # Weight of steps where the human changed action (move or shoot) vs. the previous step.
 # Humans hold keys, so these rare steps carry the decisions; 1 = no extra weight.
-change_weight = 5.0          # 1.0: the first policies froze in the game (see SPEC M3)
+# 5-20 made the policy start moving offline but clear fewer rooms in the game (SPEC M3).
+change_weight = 1.0
 mirror = ["x", "y"]           # random left/right and up/down mirroring (train/augment.py)
 patience = 10                 # stop after this many epochs without a better val loss
 
