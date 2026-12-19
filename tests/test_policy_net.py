@@ -152,3 +152,27 @@ def test_old_policies_without_self_motion_key_still_load(tmp_path):
     np.savez(tmp_path / "old.npz", **arrays)
     _, _, arch, _ = net.load(tmp_path / "old.npz")
     assert arch.self_motion and not arch.prev_action
+
+
+def test_value_head_is_optional_and_shares_the_trunk(tmp_path):
+    arch = net.Arch()
+    p = net.init_params(arch, 0, value=True)
+    assert p["head/value/w"].shape == (arch.trunk[-1], 1)
+    st = net.identity_stats()
+    one = batch_of_one(_obs())
+    lm, ls, v = net.forward_value(p, st, one, arch)
+    assert v.shape == (1,)
+    lm2, ls2 = net.forward(p, st, one, arch)
+    np.testing.assert_array_equal(lm, lm2)
+    # BC exports have no value head: they still load, and get one for PPO.
+    bc = net.init_params(arch, 0)
+    assert "head/value/w" not in bc
+    net.save(tmp_path / "bc.npz", bc, st, arch)
+    loaded, *_ = net.load(tmp_path / "bc.npz")
+    withv = net.add_value_head(loaded, arch)
+    assert withv["head/value/w"].shape == (arch.trunk[-1], 1)
+    np.testing.assert_array_equal(net.forward(withv, st, one, arch)[0],
+                                  net.forward(loaded, st, one, arch)[0])
+    net.save(tmp_path / "ppo.npz", withv, st, arch)
+    again, *_ = net.load(tmp_path / "ppo.npz")
+    assert "head/value/w" in again

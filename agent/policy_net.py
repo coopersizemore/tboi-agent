@@ -12,10 +12,12 @@ Architecture:
   masked max and mean pooling plus the slot count (permutation-invariant and
   mask-aware)
 - tiles (9x15xC egocentric window): 3x3 conv, 3x3 conv stride 2, dense
-- concat -> trunk MLP -> factored heads: move (9), shoot (5)
+- concat -> trunk MLP -> factored heads: move (9), shoot (5), and for PPO a
+  value head (1), read with `forward_value`
 
-`use_active` stays masked until M6 and the value head arrives with PPO (M4);
-both are extra heads on the same trunk. `active_item` (the raw id) isn't an
+`use_active` stays masked until M6 (another head on the same trunk). The value
+head is optional: BC exports don't have one, and `add_value_head` gives a loaded
+policy a fresh one (BC-initialized PPO). `active_item` (the raw id) isn't an
 input yet: the demo data is too small to embed item ids, and `has_active` /
 `active_charge` are in `player`.
 
@@ -99,8 +101,8 @@ def _dense(rng: np.random.Generator, n_in: int, n_out: int, scale: float = 1.0
     return w, np.zeros(n_out, np.float32)
 
 
-def init_params(arch: Arch, seed: int = 0) -> dict[str, np.ndarray]:
-    """Trainable weights, flat: "<layer>/w", "<layer>/b"."""
+def init_params(arch: Arch, seed: int = 0, value: bool = False) -> dict[str, np.ndarray]:
+    """Trainable weights, flat: "<layer>/w", "<layer>/b". `value` adds the PPO value head."""
     rng = np.random.default_rng(seed)
     dims = _dims()
     p: dict[str, np.ndarray] = {}
@@ -124,7 +126,18 @@ def init_params(arch: Arch, seed: int = 0) -> dict[str, np.ndarray]:
         n = h
     add("head/move", n, S.N_MOVE, scale=0.01)
     add("head/shoot", n, S.N_SHOOT, scale=0.01)
+    if value:
+        add("head/value", n, 1, scale=0.01)
     return p
+
+
+def add_value_head(params: dict, arch: Arch, seed: int = 0) -> dict:
+    """`params` plus a freshly initialized value head (unchanged if it has one)."""
+    if "head/value/w" in params:
+        return dict(params)
+    n = arch.trunk[-1] if arch.trunk else params["head/move/w"].shape[0]
+    w, b = _dense(np.random.default_rng(seed + 7919), n, 1, scale=0.01)
+    return {**params, "head/value/w": w, "head/value/b": b}
 
 
 def identity_stats() -> dict[str, np.ndarray]:
@@ -224,6 +237,19 @@ def _pool(xp, h, mask):
 
 def forward(params: dict, stats: dict, obs: dict, arch: Arch, xp=np):
     """Batched obs (leading axis B) -> (move_logits (B, 9), shoot_logits (B, 5))."""
+    z = _trunk(params, stats, obs, arch, xp)
+    return _lin(params, "head/move", z), _lin(params, "head/shoot", z)
+
+
+def forward_value(params: dict, stats: dict, obs: dict, arch: Arch, xp=np):
+    """Batched obs -> (move_logits, shoot_logits, value (B,)). Needs the value head."""
+    z = _trunk(params, stats, obs, arch, xp)
+    return (_lin(params, "head/move", z), _lin(params, "head/shoot", z),
+            _lin(params, "head/value", z)[..., 0])
+
+
+def _trunk(params: dict, stats: dict, obs: dict, arch: Arch, xp):
+    """Everything up to the heads: the trunk's last activations (B, trunk[-1])."""
     def norm(k, x):
         return (x - stats[f"{k}/mean"]) / stats[f"{k}/std"]
 
@@ -248,7 +274,7 @@ def forward(params: dict, stats: dict, obs: dict, arch: Arch, xp=np):
     z = xp.concatenate(parts, axis=-1)
     for i in range(len(arch.trunk)):
         z = _relu(xp, _lin(params, f"trunk/{i}", z))
-    return _lin(params, "head/move", z), _lin(params, "head/shoot", z)
+    return z
 
 
 # --------------------------------------------------------------------------- export
