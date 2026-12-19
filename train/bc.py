@@ -51,6 +51,11 @@ def load_config(path: Path | str = DEFAULT_CONFIG, overrides: list[str] | None =
     """TOML config plus `section.key=value` overrides (values parsed as TOML)."""
     with open(path, "rb") as f:
         cfg = tomllib.load(f)
+    return apply_overrides(cfg, overrides)
+
+
+def apply_overrides(cfg: dict, overrides: list[str] | None) -> dict:
+    """Apply `section.key=value` overrides in place; a key must exist with the same kind."""
     for item in overrides or []:
         key, _, raw = item.partition("=")
         if not _:

@@ -221,6 +221,20 @@ COMMANDS: list[Command] = [
                   help="one SECTION.KEY=VALUE per line"),
         ],
         outputs="runs/<name>/{policy.npz, summary.md, metrics.jsonl}"),
+    Command(
+        "ppo", "Train PPO in the sim (WSL2)", "Training",
+        "PPO on the JAX room simulator, on the GPU in WSL2. Overrides are SECTION.KEY=VALUE, "
+        "one per line (e.g. ppo.total_steps=20000000, sim.n_enemies=[1,2], "
+        "ppo.init=\"runs/m3-first-v6/policy.npz\" to start from BC). "
+        "Config: train/configs/ppo.toml.",
+        module="train.ppo", side="wsl",
+        params=[
+            Param("name", "--name", "str", None, required=True),
+            Param("config", "--config", "str", "train/configs/ppo.toml"),
+            Param("set", "--set", "lines", "", repeat_flag=True,
+                  help="one SECTION.KEY=VALUE per line"),
+        ],
+        outputs="runs/<name>/{policy.npz, best.npz, summary.md, metrics.jsonl}"),
 
     # ---------------------------------------------------------------- dev
     Command("tests", "Tests", "Dev", "Run the test suite.", module="pytest",

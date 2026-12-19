@@ -1,0 +1,41 @@
+# PPO in the JAX sim (train/ppo.py). Override any key on the command line:
+#   python -m train.ppo --name ppo-first --set ppo.total_steps=20000000 --set sim.n_enemies=[1,2]
+
+[model]                       # agent.policy_net.Arch (ignored with ppo.init: the BC policy's)
+vec_hidden = 128
+ent_hidden = 64
+conv = [16, 32]
+tile_hidden = 128
+trunk = [256, 256]
+# The copycat trap that made these false/true for BC (SPEC M3) comes from imitation;
+# PPO optimizes reward, so the previous action is just another input.
+prev_action = true
+self_motion = true
+
+[sim]                         # sim.config.SimConfig fields; empty = its defaults
+# n_enemies = [1, 4]
+# arch_probs = [0.4, 0.2, 0.2, 0.2]   # chaser, fly, shooter, hopper
+
+[ppo]
+seed = 0
+init = ""                     # a BC policy.npz to start from (value head added); "" = scratch
+n_envs = 1024
+n_steps = 128                 # rollout length per update (decision steps per env)
+total_steps = 50_000_000      # decision steps over all envs
+epochs = 4
+minibatches = 8
+gamma = 0.99
+gae_lambda = 0.95
+clip = 0.2
+ent_coef = 0.01
+vf_coef = 0.5
+lr = 3e-4
+anneal_lr = true              # linear to 0 over training
+max_grad_norm = 0.5
+stats_envs = 256              # random-play rollout that fixes the input normalization
+stats_steps = 64
+eval_every = 25               # updates between greedy sim evals (and checkpoints)
+eval_envs = 512               # rooms per eval (fixed seeds), first episode only
+
+[out]
+root = "runs"
