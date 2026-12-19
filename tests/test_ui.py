@@ -192,3 +192,30 @@ def test_unique_evals_counts_a_baselined_run_once():
     out = catalog.unique_evals([res, other, base])
     assert [e["group"] for e in out if e["name"] == res["name"]] == [base["group"]]
     assert len(out) == 2
+
+
+GIT_UNDER_PIPE = r"""
+import sys, threading, time
+sys.path.insert(0, ".")
+from eval.run_eval import _git_rev
+threading.Thread(target=lambda: sys.stdin.readline(), daemon=True).start()  # like the bridge
+time.sleep(0.3)
+t = time.time()
+print("rev", _git_rev(), round(time.time() - t, 2), flush=True)
+"""
+
+
+def test_git_rev_does_not_hang_under_a_dashboard_stdin_pipe():
+    """A room eval froze after its first clear when launched from the dashboard:
+    git couldn't start while the bridge's stdin thread held a read on the pipe."""
+    import subprocess
+    import threading
+    p = subprocess.Popen([sys.executable, "-u", "-c", GIT_UNDER_PIPE], cwd=ROOT,
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    got: list[str] = []
+    reader = threading.Thread(target=lambda: got.append(p.stdout.readline()), daemon=True)
+    reader.start()
+    reader.join(timeout=20)
+    p.kill()
+    assert got and got[0].startswith("rev "), "git rev-parse hung under a stdin pipe"
+    assert float(got[0].split()[-1]) < 8

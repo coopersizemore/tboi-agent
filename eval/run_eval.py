@@ -290,10 +290,14 @@ def _p90(xs: list[float]) -> float:
 
 
 def _git_rev() -> str:
+    # stdin=DEVNULL: the bridge's stdin thread sits in a blocking read, and on
+    # Windows a child inheriting a *pipe* stdin (the dashboard's jobs) can't start
+    # until that read completes, so this hung the eval until the next stdin line.
     try:
         return subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True,
-                              text=True, check=True).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
+                              stdin=subprocess.DEVNULL, text=True, check=True,
+                              timeout=10).stdout.strip()
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
         return "unknown"
 
 
