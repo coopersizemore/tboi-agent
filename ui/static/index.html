@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Isaac Agent dashboard</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <span class="brand">Isaac Agent</span>
+  <nav id="tabs">
+    <a href="#control" data-tab="control">Control</a>
+    <a href="#sessions" data-tab="sessions">Sessions</a>
+    <a href="#replay" data-tab="replay">Replay</a>
+    <a href="#evals" data-tab="evals">Evals</a>
+    <a href="#training" data-tab="training">Training</a>
+    <a href="#insights" data-tab="insights">Insights</a>
+  </nav>
+  <span id="gamebadge" class="gamebadge" hidden></span>
+</header>
+<main>
+  <section id="tab-control" class="tab"></section>
+  <section id="tab-sessions" class="tab"></section>
+  <section id="tab-replay" class="tab"></section>
+  <section id="tab-evals" class="tab"></section>
+  <section id="tab-training" class="tab"></section>
+  <section id="tab-insights" class="tab"></section>
+</main>
+<div id="toast" class="toast" hidden></div>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

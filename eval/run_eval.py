@@ -102,6 +102,9 @@ class EvalController(Controller):
     def on_encoded(self, obs: dict) -> None:
         self.agent.on_encoded(obs)
 
+    def observe(self, msg: dict) -> None:
+        self.agent.observe(msg)              # F5 takeovers: the agent keeps up with the room
+
     def act(self, msg: dict, step: int) -> tuple[int, int]:
         if self.state == "init":
             self._start_next()

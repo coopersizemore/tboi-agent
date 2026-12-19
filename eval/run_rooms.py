@@ -123,7 +123,8 @@ class RoomEvalController(Controller):
         return 0, 0
 
     def observe(self, msg: dict) -> None:
-        self._on_obs(msg, control=False)
+        self._on_obs(msg, control=False)     # first: a room start resets the agent
+        self.agent.observe(msg)              # the agent watches you, so F5 can hand over
 
     def on_event(self, msg: dict) -> None:
         name = msg.get("name")

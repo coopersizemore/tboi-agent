@@ -1,0 +1,309 @@
+"""The command registry: every CLI the dashboard can launch, in one place.
+
+Each `Command` names the module it runs, its parameters (rendered as a form),
+where it runs (Windows, WSL or PowerShell), whether it talks to the game (only
+one of those at a time: they all listen on the bridge port), and quick stdin
+lines for the commands that read the terminal. Adding a CLI to the project
+means adding one entry here.
+
+`build_argv` turns form values into the process argv, and `display` into the
+exact command line the user would type, which the dashboard shows next to
+every job.
+"""
+
+from __future__ import annotations
+
+import os
+import shlex
+import sys
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WSL_DISTRO = os.environ.get("TBOI_WSL_DISTRO", "Ubuntu")
+WSL_PYTHON = os.environ.get("TBOI_WSL_PYTHON", "~/.venvs/tboi-agent/bin/python")
+
+
+@dataclass
+class Param:
+    name: str                       # form key
+    flag: str | None = None         # "--task"; None = positional
+    kind: str = "str"               # str | int | float | choice | flag | multi | lines
+    default: object = None
+    choices: list[str] | None = None
+    source: str | None = None       # dynamic choices: see catalog.options()
+    help: str = ""
+    required: bool = False
+    repeat_flag: bool = False       # lines: one `--flag value` per line (train.bc --set)
+
+
+@dataclass
+class Command:
+    id: str
+    title: str
+    group: str
+    desc: str
+    module: str | None = None       # python -m <module>
+    argv: list[str] | None = None   # fixed argv instead of a module (PowerShell script)
+    side: str = "win"               # win | wsl | shell
+    params: list[Param] = field(default_factory=list)
+    game: bool = False              # talks to the game over the bridge port
+    quick: list[list[str]] = field(default_factory=list)   # [label, stdin line]
+    stdin: bool = False             # reads terminal commands (show the input box)
+    outputs: str = ""               # where results land, shown in the form
+
+    def to_json(self) -> dict:
+        return asdict(self)
+
+
+POLICY = [
+    Param("policy", "--policy", "str", None, source="policies",
+          help="fight with a trained policy instead of the scripted combat bot"),
+    Param("sample", "--sample", "flag", False,
+          help="with a policy: sample actions instead of taking the most likely"),
+]
+GAME_QUICK = [["mode record", "mode record"], ["mode control", "mode control"]]
+
+COMMANDS: list[Command] = [
+    # ---------------------------------------------------------------- game
+    Command(
+        "bridge", "Bridge server (record / pattern)", "Game",
+        "You play and demos are logged, or a test pattern drives Isaac. F5 toggles "
+        "record/control in game. Anything typed that isn't a bridge command runs as a "
+        "game console command (e.g. goto s.boss.1010).",
+        module="bridge.server", game=True, stdin=True,
+        params=[
+            Param("mode", "--mode", "choice", "record", ["record", "control"]),
+            Param("pattern", "--pattern", "choice", "square",
+                  ["still", "square", "spin", "random"]),
+            Param("no_log", "--no-log", "flag", False, help="don't write a session"),
+        ],
+        quick=GAME_QUICK + [["pattern square", "pattern square"],
+                            ["pattern random", "pattern random"]],
+        outputs="data/demos/<timestamp>/"),
+    Command(
+        "agent", "Scripted agent", "Game",
+        "The agent plays in the real game. F5 mode, F6 walk, F7 fight, F8 play.",
+        module="agent.run", game=True, stdin=True,
+        params=[
+            Param("task", "--task", "choice", "play", ["walk", "fight", "play"]),
+            Param("mode", "--mode", "choice", "control", ["record", "control"]),
+            *POLICY,
+            Param("seed", "--seed", "int", 0),
+            Param("no_log", "--no-log", "flag", False),
+        ],
+        quick=[["task walk", "task walk"], ["task fight", "task fight"],
+               ["task play", "task play"]] + GAME_QUICK,
+        outputs="data/agent/<timestamp>/"),
+    Command(
+        "rooms", "Room eval", "Game",
+        "One room per challenge (every 5th a boss). Bot by default; tick 'human' to play "
+        "it yourself and log BC demos. In game: F8 skips a challenge, F7 retries (human).",
+        module="eval.run_rooms", game=True, stdin=True,
+        params=[
+            Param("suite", "--suite", "str", "eval/suites/rooms.toml", source="suites"),
+            Param("human", "--human", "flag", False, help="you play (logged to data/demos)"),
+            Param("only", "--only", "int", 0, help="play only the first N challenges (0 = all)"),
+            Param("start", "--start", "int", 1, help="start at challenge N (1-based)"),
+            *POLICY,
+            Param("no_log", "--no-log", "flag", False),
+        ],
+        quick=GAME_QUICK,
+        outputs="eval/results/<timestamp>[-run]/ and data/eval/<timestamp>/ (or data/demos)"),
+    Command(
+        "floors", "Floor eval", "Game",
+        "Restart, seed and play each suite seed. Set 'harvest' once to fill the suite "
+        "with new seeds. F8 skips a seed.",
+        module="eval.run_eval", game=True, stdin=True,
+        params=[
+            Param("suite", "--suite", "str", "eval/suites/basement.toml", source="suites"),
+            Param("seeds", "--seeds", "int", 0, help="only the first N seeds (0 = all)"),
+            Param("harvest", "--harvest", "int", 0, help="harvest N seeds into the suite"),
+            *POLICY,
+            Param("no_log", "--no-log", "flag", False),
+        ],
+        quick=GAME_QUICK,
+        outputs="eval/results/<timestamp>[-run]/ and data/eval/<timestamp>/"),
+    Command(
+        "catalog", "Harvest room/item catalog", "Game",
+        "Plays runs in the game to harvest rooms and items into the catalog the room "
+        "suites are generated from. 'show' prints the current catalog without the game.",
+        module="eval.catalog", game=True, stdin=True,
+        params=[
+            Param("runs", "--runs", "int", 30, help="runs to harvest (3 floors each)"),
+            Param("show", "--show", "flag", False, help="print the summary and exit"),
+        ],
+        outputs="eval/catalog/catalog.json"),
+
+    # ---------------------------------------------------------------- data
+    Command(
+        "room_suite", "Generate room suite", "Data",
+        "Generate a room-eval suite from the catalog. Same rng = same suite. For demo "
+        "suites use purpose=train and hold out the eval suite.",
+        module="eval.room_suite",
+        params=[
+            Param("name", "--name", "str", "rooms"),
+            Param("count", "--count", "int", 50),
+            Param("rng", "--rng", "int", 0),
+            Param("purpose", "--purpose", "choice", "eval", ["eval", "train"]),
+            Param("boss_every", "--boss-every", "int", 5),
+            Param("items_per_depth", "--items-per-depth", "int", 2),
+            Param("holdout", "--holdout", "multi", [], source="suites",
+                  help="suites whose rooms to leave out"),
+            Param("allow_blocklisted", "--allow-blocklisted", "flag", False),
+        ],
+        outputs="eval/suites/<name>.toml"),
+    Command(
+        "reencode", "Re-encode a session", "Data",
+        "Convert an old session to the current schema (writes <session>-v<N>; the "
+        "original is untouched).",
+        module="tools.reencode",
+        params=[
+            Param("session", None, "str", None, source="sessions", required=True),
+            Param("force", "--force", "flag", False, help="overwrite an existing output"),
+        ],
+        outputs="data/<kind>/<timestamp>-v<N>/"),
+    Command(
+        "replay_html", "Export replay HTML", "Data",
+        "Write a standalone replay.html into the session folder (the Replay tab shows "
+        "the same thing without a file).",
+        module="tools.replay",
+        params=[
+            Param("session", None, "str", None, source="sessions", required=True),
+            Param("start", "--start", "int", 0),
+            Param("steps", "--steps", "int", 0, help="max steps (0 = all)"),
+        ],
+        outputs="<session>/replay.html"),
+    Command(
+        "perf", "Game speed (perf)", "Data",
+        "fps per minute, render frame times and mod Lua cost for sessions.",
+        module="tools.perf",
+        params=[Param("sessions", None, "multi", [], source="sessions", required=True),
+                Param("bucket", "--bucket", "float", 60.0, help="seconds per row")],
+        outputs="printed"),
+    Command(
+        "aggregate", "Pool / compare evals", "Data",
+        "Pool eval runs, and compare against another group with Fisher / permutation "
+        "tests. Use 3 runs per side; one 10-seed run is too noisy.",
+        module="eval.aggregate",
+        params=[
+            Param("runs", None, "multi", [], source="evals", required=True),
+            Param("vs", "--vs", "multi", [], source="evals"),
+        ],
+        outputs="printed (the Evals tab can do this too)"),
+
+    # ---------------------------------------------------------------- training
+    Command(
+        "dataset", "Build BC dataset", "Training",
+        "Human COMBAT/WAIT steps from demo sessions, split by room visit. Encodes from "
+        "the raw logs, so no re-encode is needed first.",
+        module="train.dataset",
+        params=[
+            Param("paths", None, "multi", ["data/demos"], source="demo_paths", required=True),
+            Param("name", "--name", "str", None, required=True),
+            Param("val_pct", "--val-pct", "float", 15.0),
+            Param("allow_old", "--allow-old", "flag", False, help="include mod < 0.2 sessions"),
+        ],
+        outputs="data/bc/<name>/{train,val}.npz + summary.md"),
+    Command(
+        "bc", "Train BC (WSL2)", "Training",
+        "Behavior cloning with JAX in WSL2. Overrides are SECTION.KEY=VALUE, one per line "
+        "(e.g. train.lr=3e-4). Config: train/configs/bc.toml.",
+        module="train.bc", side="wsl",
+        params=[
+            Param("data", "--data", "str", None, source="datasets", required=True),
+            Param("name", "--name", "str", None, required=True),
+            Param("config", "--config", "str", "train/configs/bc.toml"),
+            Param("set", "--set", "lines", "", repeat_flag=True,
+                  help="one SECTION.KEY=VALUE per line"),
+        ],
+        outputs="runs/<name>/{policy.npz, summary.md, metrics.jsonl}"),
+
+    # ---------------------------------------------------------------- dev
+    Command("tests", "Tests", "Dev", "Run the test suite.", module="pytest",
+            params=[Param("args", None, "str", "-q", help="extra pytest arguments")],
+            outputs="printed"),
+    Command("lint", "Lint", "Dev", "ruff check .", module="ruff",
+            params=[Param("args", None, "str", "check .")], outputs="printed"),
+    Command("golden", "Regenerate golden files", "Dev",
+            "After an intended encoder change only.", module="tests.golden.regen",
+            outputs="tests/golden/"),
+    Command("install_mod", "Install the mod", "Dev",
+            "Junction the mod into the game's mods folder.", side="shell",
+            argv=["powershell", "-ExecutionPolicy", "Bypass", "-File",
+                  "scripts/install_mod.ps1"],
+            outputs="the game's mods folder"),
+]
+
+BY_ID = {c.id: c for c in COMMANDS}
+
+
+def _args(cmd: Command, values: dict) -> list[str]:
+    """Form values -> CLI arguments (without the interpreter and module)."""
+    out: list[str] = []
+    for p in cmd.params:
+        v = values.get(p.name, p.default)
+        if p.kind == "flag":
+            if v in (True, "true", "on", 1, "1"):
+                out.append(p.flag)
+            continue
+        if p.kind == "multi":
+            items = [str(x) for x in (v or []) if str(x).strip()]
+            if p.required and not items:
+                raise ValueError(f"{p.name} needs at least one value")
+            if items:
+                out += ([p.flag] if p.flag else []) + items
+            continue
+        if p.kind == "lines":
+            lines = [ln.strip() for ln in str(v or "").splitlines() if ln.strip()]
+            for ln in lines:
+                out += [p.flag, ln]
+            continue
+        if v is None or str(v).strip() == "":
+            if p.required:
+                raise ValueError(f"{p.name} is required")
+            continue
+        if p.kind == "int":
+            v = str(int(v))
+        elif p.kind == "float":
+            v = str(float(v))
+        elif p.kind == "choice" and p.choices and str(v) not in p.choices:
+            raise ValueError(f"{p.name} must be one of {p.choices}")
+        v = str(v).strip()
+        if p.flag is None and cmd.module in ("pytest", "ruff"):
+            out += shlex.split(v)      # free-form extra arguments
+            continue
+        # Skip values equal to the CLI default so the shown command stays short.
+        if p.flag and not p.required and p.default is not None and v == str(p.default):
+            continue
+        out += [p.flag, v] if p.flag else [v]
+    return out
+
+
+def wsl_path(p: Path) -> str:
+    s = str(p).replace("\\", "/")
+    if len(s) > 1 and s[1] == ":":
+        return f"/mnt/{s[0].lower()}{s[2:]}"
+    return s
+
+
+def build_argv(cmd: Command, values: dict) -> list[str]:
+    if cmd.argv is not None:
+        return list(cmd.argv)
+    args = _args(cmd, values)
+    if cmd.side == "wsl":
+        script = (f"cd {shlex.quote(wsl_path(ROOT))} && PYTHONUNBUFFERED=1 "
+                  f"{WSL_PYTHON} -m {cmd.module} {shlex.join(args)}")
+        return ["wsl", "-d", WSL_DISTRO, "--", "bash", "-lc", script]
+    return [sys.executable, "-u", "-m", cmd.module, *args]
+
+
+def display(cmd: Command, values: dict) -> str:
+    """The command line as the user would type it."""
+    if cmd.argv is not None:
+        return " ".join(cmd.argv)
+    args = _args(cmd, values)
+    line = f"python -m {cmd.module} {shlex.join(args)}".rstrip()
+    if cmd.side == "wsl":
+        return f"(WSL2) {WSL_PYTHON} -m {cmd.module} {shlex.join(args)}".rstrip()
+    return line

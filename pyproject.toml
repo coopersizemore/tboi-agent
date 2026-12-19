@@ -7,7 +7,7 @@ dependencies = []
 
 [dependency-groups]
 # Windows side: game bridge, controller stack, NumPy inference. Never JAX (SPEC §2.2).
-windows = ["numpy>=1.26"]
+windows = ["numpy>=1.26", "fastapi>=0.110", "uvicorn>=0.29"]
 # WSL2 / Linux: simulator and training.
 train = [
     "numpy>=1.26",
@@ -15,7 +15,7 @@ train = [
     "flax>=0.8",
     "optax>=0.2",
 ]
-dev = ["pytest>=8", "ruff>=0.5"]
+dev = ["pytest>=8", "ruff>=0.5", "httpx>=0.27"]
 
 [tool.uv]
 package = false

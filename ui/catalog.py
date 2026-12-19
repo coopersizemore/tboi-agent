@@ -1,0 +1,277 @@
+"""What's on disk: sessions, eval results, training runs, BC datasets.
+
+Everything here reads the folders the CLI tools already write; nothing new is
+stored except a per-session `.ui_summary.json` cache (see ui/analysis.py).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import numpy as np
+
+from ui.commands import ROOT
+
+SESSION_KINDS = ("demos", "agent", "eval")
+TS = re.compile(r"^(\d{8})-(\d{6})")
+
+
+def rel(p: Path) -> str:
+    return p.resolve().relative_to(ROOT).as_posix()
+
+
+def _when(name: str) -> str:
+    m = TS.match(name)
+    if not m:
+        return ""
+    d, t = m.groups()
+    return f"{d[:4]}-{d[4:6]}-{d[6:]} {t[:2]}:{t[2:4]}"
+
+
+def resolve(relpath: str, roots: tuple[str, ...]) -> Path:
+    """A path from the browser, checked to lie under one of `roots`."""
+    p = (ROOT / relpath).resolve()
+    for r in roots:
+        base = (ROOT / r).resolve()
+        if p == base or base in p.parents:
+            return p
+    raise ValueError(f"{relpath} is outside {roots}")
+
+
+# ---------------------------------------------------------------- sessions
+
+def session_dirs() -> list[Path]:
+    out = []
+    for kind in SESSION_KINDS:
+        root = ROOT / "data" / kind
+        if root.exists():
+            out += [d for d in root.iterdir() if d.is_dir() and (d / "raw.jsonl.gz").exists()
+                    or d.is_dir() and any(d.glob("chunk_*.npz"))]
+    return sorted(out, key=lambda d: d.name, reverse=True)
+
+
+def schema_of(session: Path) -> int | None:
+    chunks = sorted(session.glob("chunk_*.npz"))
+    if not chunks:
+        return None
+    try:
+        with np.load(chunks[0]) as z:
+            return int(z["schema_version"])
+    except (OSError, KeyError, ValueError):
+        return None
+
+
+def session_entry(d: Path) -> dict:
+    from ui import analysis   # avoid a cycle at import time
+    raw = d / "raw.jsonl.gz"
+    chunks = list(d.glob("chunk_*.npz"))
+    size = sum(f.stat().st_size for f in chunks) + (raw.stat().st_size if raw.exists() else 0)
+    m = re.search(r"-v(\d+)$", d.name)
+    return {
+        "kind": d.parent.name, "name": d.name, "path": rel(d), "when": _when(d.name),
+        "size_mb": round(size / 1e6, 1), "chunks": len(chunks), "schema": schema_of(d),
+        "reencoded": bool(m), "has_raw": raw.exists(),
+        "summary": analysis.cached_summary(d),
+    }
+
+
+def sessions() -> list[dict]:
+    return [session_entry(d) for d in session_dirs()]
+
+
+# ---------------------------------------------------------------- evals
+
+def eval_dirs() -> list[Path]:
+    out = []
+    res = ROOT / "eval" / "results"
+    if res.exists():
+        out += [d for d in res.iterdir() if (d / "results.jsonl").exists()]
+    base = ROOT / "eval" / "baselines"
+    if base.exists():
+        out += [d for d in base.glob("*/*") if (d / "results.jsonl").exists()]
+    return out
+
+
+def read_results(d: Path) -> list[dict]:
+    lines = (d / "results.jsonl").read_text(encoding="utf-8").splitlines()
+    out = []
+    for ln in lines:
+        if ln.strip():
+            try:
+                out.append(json.loads(ln))
+            except json.JSONDecodeError:
+                pass
+    return out
+
+
+UNSCORED = ("empty", "setup_failed", "retried")
+
+
+def eval_entry(d: Path) -> dict:
+    rs = read_results(d)
+    summary = d / "summary.md"
+    text = summary.read_text(encoding="utf-8") if summary.exists() else ""
+    commit = re.search(r"commit `([^`]+)`", text)
+    title = re.search(r"^# (.+)$", text, re.M)
+    room = any("challenge" in r for r in rs)
+    scored = [r for r in rs if r.get("outcome") not in UNSCORED]
+    k = sum(r.get("outcome") == "success" for r in scored)
+    hpr = [r.get("hits_per_room", 0) for r in scored]
+    players = {r.get("player", "bot") for r in rs} or {"bot"}
+    fighter = next((r.get("low_level") for r in rs if r.get("low_level")), None)
+    is_base = d.parent.parent.name == "baselines"
+    session = None
+    if not is_base:
+        ts = TS.match(d.name)
+        if ts:
+            stamp = ts.group(0)
+            for kind in ("eval", "demos"):
+                if (ROOT / "data" / kind / stamp).exists():
+                    session = f"data/{kind}/{stamp}"
+                    break
+    return {
+        "name": d.name, "path": rel(d), "when": _when(d.name),
+        "group": f"baseline: {d.parent.name}" if is_base else "results",
+        "kind": "rooms" if room else "floors",
+        "title": title.group(1) if title else "",
+        "player": "/".join(sorted(players)),
+        "fighter": fighter or ("human" if players == {"human"} else "scripted"),
+        "commit": commit.group(1) if commit else "",
+        "n": len(scored), "k": k, "total": len(rs),
+        "hpr": round(sum(hpr) / len(hpr), 2) if hpr else None,
+        "wall_min": round(sum(r.get("wall_s", 0) for r in rs) / 60, 1),
+        "session": session, "has_summary": bool(text),
+    }
+
+
+def evals() -> list[dict]:
+    return sorted((eval_entry(d) for d in eval_dirs()),
+                  key=lambda e: (e["group"] != "results", e["name"]), reverse=False)
+
+
+# ---------------------------------------------------------------- training
+
+def run_entry(d: Path) -> dict:
+    cfg = _json(d / "config.json") or {}
+    res = _json(d / "result.json") or {}
+    metrics = d / "metrics.jsonl"
+    epochs = sum(1 for ln in metrics.read_text(encoding="utf-8").splitlines()
+                 if ln.strip()) if metrics.exists() else 0
+    val = res.get("val", {})
+    return {
+        "name": d.name, "path": rel(d),
+        "mtime": (d / "config.json").stat().st_mtime if (d / "config.json").exists() else 0,
+        "data": cfg.get("data", {}).get("path"),
+        "epochs": epochs, "best_epoch": res.get("best_epoch"),
+        "val_loss": val.get("loss"),
+        "move_bal": val.get("move", {}).get("balanced_accuracy"),
+        "shoot_bal": val.get("shoot", {}).get("balanced_accuracy"),
+        "start_recall": val.get("starts", {}).get("start_recall"),
+        "policy": rel(d / "policy.npz") if (d / "policy.npz").exists() else None,
+        "finished": bool(res),
+    }
+
+
+def runs() -> list[dict]:
+    root = ROOT / "runs"
+    if not root.exists():
+        return []
+    out = [run_entry(d) for d in root.iterdir() if d.is_dir() and (d / "config.json").exists()]
+    return sorted(out, key=lambda r: r["mtime"], reverse=True)
+
+
+def run_detail(name: str) -> dict:
+    d = resolve(f"runs/{name}", ("runs",))
+    metrics = []
+    mf = d / "metrics.jsonl"
+    if mf.exists():
+        for ln in mf.read_text(encoding="utf-8").splitlines():
+            if ln.strip():
+                try:
+                    metrics.append(json.loads(ln))
+                except json.JSONDecodeError:
+                    pass
+    summary = d / "summary.md"
+    return {**run_entry(d), "config": _json(d / "config.json"), "result": _json(d / "result.json"),
+            "metrics": metrics,
+            "summary": summary.read_text(encoding="utf-8") if summary.exists() else "",
+            "evals": [e for e in evals() if e["fighter"] == name]}
+
+
+def datasets() -> list[dict]:
+    root = ROOT / "data" / "bc"
+    if not root.exists():
+        return []
+    out = []
+    for d in sorted(root.iterdir(), reverse=True):
+        if not d.is_dir():
+            continue
+        s = _json(d / "summary.json") or {}
+        md = d / "summary.md"
+        out.append({"name": d.name, "path": rel(d), "built": s.get("built"),
+                    "schema": s.get("schema_version"),
+                    "sessions": [x.get("name") for x in s.get("sessions", [])],
+                    "samples": {k: sum(x.get("samples", {}).get(k, 0)
+                                       for x in s.get("sessions", []))
+                                for k in ("train", "val")},
+                    "summary": md.read_text(encoding="utf-8") if md.exists() else ""})
+    return out
+
+
+def _json(p: Path):
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+# ---------------------------------------------------------------- forms
+
+def options() -> dict[str, list[str]]:
+    """Dynamic choices for command parameters (Param.source)."""
+    suites = sorted(rel(p) for p in (ROOT / "eval" / "suites").glob("*.toml"))
+    sess = [rel(d) for d in session_dirs()]
+    demos = ["data/demos"] + [s for s in sess if s.startswith("data/demos/")]
+    return {
+        "suites": suites,
+        "policies": [r["policy"] for r in runs() if r["policy"]],
+        "sessions": sess,
+        "demo_paths": demos,
+        "evals": [rel(d) for d in sorted(eval_dirs(), key=lambda d: d.name, reverse=True)],
+        "datasets": [d["path"] for d in datasets()],
+    }
+
+
+# ---------------------------------------------------------------- job outputs
+
+WATCH = (("data/demos", "session"), ("data/agent", "session"), ("data/eval", "session"),
+         ("eval/results", "eval"), ("runs", "run"), ("data/bc", "dataset"))
+
+
+def snapshot() -> dict[str, float]:
+    """Paths a job may create, with mtimes, to report what it produced."""
+    snap: dict[str, float] = {}
+    for root, _ in WATCH:
+        r = ROOT / root
+        if r.exists():
+            for d in r.iterdir():
+                if d.is_dir():
+                    snap[rel(d)] = d.stat().st_mtime
+    for f in [*(ROOT / "eval" / "suites").glob("*.toml"), ROOT / "eval" / "catalog" / "catalog.json"]:
+        if f.exists():
+            snap[rel(f)] = f.stat().st_mtime
+    return snap
+
+
+def new_outputs(before: dict[str, float], after: dict[str, float]) -> list[dict]:
+    out = []
+    for path, mtime in sorted(after.items()):
+        if path in before and before[path] >= mtime:
+            continue
+        kind = next((k for root, k in WATCH if path.startswith(root + "/")), "file")
+        if kind != "file" and path in before:
+            continue    # an existing folder touched (e.g. a new file inside a run): not new
+        out.append({"kind": kind, "path": path})
+    return out

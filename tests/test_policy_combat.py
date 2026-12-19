@@ -142,3 +142,35 @@ def test_policy_cli_args(tmp_path):
         combat_from_args(ap.parse_args(["--policy", str(tmp_path / "nope")]))
     with pytest.raises(SystemExit):
         combat_from_args(ap.parse_args(["--sample"]))
+
+
+def _no_grid(**kw):
+    msg = raw_obs(**kw)
+    del msg["room"]["grid"]                 # the mod sends the grid only when it changes
+    return msg
+
+
+def test_takeover_mid_room_the_bot_plays_on_f5(tmp_path):
+    """Human mode: you enter the room (the grid arrives while recording), then F5 hands
+    control to the bot. It must have watched, or it never learns the grid and idles."""
+    agent = AgentController("fight", combat=PolicyCombat.load(_policy_file(tmp_path)))
+    ctl = RoomEvalController(_suite(1), None, player="human", agent=agent)
+    b = Bridge(mode="record", controller=ctl)
+    b.handle({"v": S.SCHEMA_VERSION, "t": "hello"})
+    _setup(ctl, control=False)
+    room = {"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": False}
+    b.handle(raw_obs(mode="record", npcs=[npc(10, 4)], room=room))    # grid sent here
+    b.handle(_no_grid(mode="record", npcs=[npc(10, 4)], room=room))
+    assert ctl.state == "running"
+    replies, _ = b.handle(_no_grid(mode="control", npcs=[npc(10, 4)], room=room))   # F5
+    assert agent.mode == "combat" and agent.room.combat.steps == 1
+    assert replies[-1]["dbg"]["mode"] == "combat"
+
+
+def test_agent_run_f5_mid_room_the_bot_plays():
+    agent = AgentController("fight")
+    b = Bridge(mode="record", controller=agent)
+    b.handle({"v": S.SCHEMA_VERSION, "t": "hello"})
+    b.handle(raw_obs(mode="record", npcs=[npc(10, 4)]))
+    b.handle(_no_grid(mode="control", npcs=[npc(10, 4)]))
+    assert agent.mode == "combat"

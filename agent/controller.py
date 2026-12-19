@@ -66,6 +66,12 @@ class AgentController(Controller):
         self.mode, self.tier = out.mode, out.tier
         return out.move, out.shoot
 
+    def observe(self, msg: dict) -> None:
+        """Record mode (the human plays): keep watching, so F5 can hand over mid-room.
+        The mod sends the room grid only on entry; without this the agent never saw it
+        and idled after a takeover."""
+        self.world.update(msg)
+
     def on_encoded(self, obs: dict) -> None:
         self.room.combat.observe(obs)
 
