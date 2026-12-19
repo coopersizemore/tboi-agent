@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import importlib.util
+import shlex
 import sys
 import time
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import pytest
 
@@ -57,7 +58,10 @@ def test_wsl_command_runs_in_the_repo_with_repeated_set_flags():
                                     "set": "train.lr=3e-4\n\ntrain.epochs=5\n"})
     assert argv[:3] == ["wsl", "-d", commands.WSL_DISTRO]
     script = argv[-1]
-    assert commands.wsl_path(ROOT) in script and script.startswith("cd /mnt/")
+    assert script.startswith(f"cd {shlex.quote(commands.wsl_path(ROOT))} && ")
+    # The Windows checkout maps to WSL's /mnt/<drive>; Linux paths pass through.
+    assert commands.wsl_path(PureWindowsPath(r"C:\Users\me\repo")) == "/mnt/c/Users/me/repo"
+    assert commands.wsl_path(Path("/home/me/repo")) == "/home/me/repo"
     assert "-m train.bc --data data/bc/m3 --name r1 --set train.lr=3e-4 --set train.epochs=5" \
         in script
 

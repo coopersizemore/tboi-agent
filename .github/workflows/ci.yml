@@ -1,0 +1,45 @@
+# Lint and the full test suite on Linux, including the JAX tests that are
+# skipped on Windows: sim dynamics, sim/encoder parity, PPO. CPU-only JAX: the
+# tests use tiny configs and check correctness, not speed. The fake-game Lua
+# test skips here (it needs the installed game's enums.lua).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.12: the Windows side's Python. 3.15: the WSL training venv's.
+        python: ["3.12", "3.15"]
+    env:
+      JAX_PLATFORMS: cpu
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+
+      - name: Install (windows + dev groups from the lock, then CPU JAX)
+        # The train group pins jax[cuda12] (GPU wheels, gigabytes); CI only needs
+        # CPU JAX at the versions the WSL training venv runs (update together).
+        run: |
+          uv sync --locked --group windows --group dev
+          uv pip install "jax==0.12.1" "optax==0.2.9"
+
+      - name: Lint
+        run: uv run --no-sync ruff check .
+
+      - name: Tests
+        run: uv run --no-sync pytest -q -rs

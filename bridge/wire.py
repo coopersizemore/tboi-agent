@@ -12,7 +12,8 @@ class LineConn:
     def __init__(self, sock: socket.socket, timeout: float = 0.25):
         self.sock = sock
         self.sock.settimeout(timeout)
-        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        if sock.family in (socket.AF_INET, socket.AF_INET6):   # not on Linux socketpairs
+            self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self._buf = b""
         self.closed = False
 

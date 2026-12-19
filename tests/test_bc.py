@@ -10,7 +10,13 @@ from train import bc
 
 
 def test_importing_bc_does_not_import_jax():
-    assert "jax" not in sys.modules
+    """In a fresh interpreter: in this one, other test modules (the sim's) may
+    already have imported JAX where it's installed (WSL, CI)."""
+    import subprocess
+    from pathlib import Path
+    code = "import sys, train.bc; sys.exit('jax' in sys.modules)"
+    root = Path(__file__).resolve().parents[1]
+    assert subprocess.run([sys.executable, "-c", code], cwd=root).returncode == 0
 
 
 def test_config_overrides():
