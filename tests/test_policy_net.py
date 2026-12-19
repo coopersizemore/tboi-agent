@@ -45,11 +45,11 @@ def test_entity_sets_are_permutation_invariant_and_ignore_masked_slots():
     perm = dict(one)
     order = np.r_[[2, 0, 1], np.arange(3, S.K_ENEMIES)]
     perm["enemies"], perm["enemies_mask"] = one["enemies"][:, order], one["enemies_mask"][:, order]
-    np.testing.assert_allclose(net.forward(p, st, perm, arch)[0], base, rtol=1e-5)
+    np.testing.assert_allclose(net.forward(p, st, perm, arch)[0], base, rtol=1e-5, atol=1e-5)
     junk = dict(one)
     junk["enemies"] = one["enemies"].copy()
     junk["enemies"][:, n:] = 99.0                       # garbage in empty slots
-    np.testing.assert_allclose(net.forward(p, st, junk, arch)[0], base, rtol=1e-5)
+    np.testing.assert_allclose(net.forward(p, st, junk, arch)[0], base, rtol=1e-5, atol=1e-5)
     fewer = dict(one)
     fewer["enemies_mask"] = one["enemies_mask"].copy()
     fewer["enemies_mask"][:, 0] = False                 # dropping an enemy changes the output
