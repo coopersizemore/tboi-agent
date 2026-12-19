@@ -63,6 +63,8 @@ def _enemies(s: State):
     d = (s.en_pos - s.pl_pos) / S.TILE
     v = _rel_vel(s, s.en_vel)
     zero = jnp.zeros_like(s.en_hp)
+    ghost = C.airborne_ghost(s.en_arch, s.en_hop_left, s.en_ghost)
+    height = C.hop_height(s.en_arch, s.en_hop_left, s.en_hop_dur, s.en_hop_height, s.en_ghost)
     hp_frac = jnp.where(s.en_max_hp > 0, s.en_hp / jnp.where(s.en_max_hp > 0, s.en_max_hp, 1.0),
                         0.0)
     cols = {
@@ -70,6 +72,9 @@ def _enemies(s: State):
         "radius": s.en_radius / S.TILE, "hp_frac": hp_frac,
         "is_flying": s.en_flying.astype(F32),
         "attacking": C.attacking(s.en_arch, s.en_timer, s.en_telegraph).astype(F32),
+        "is_intangible": ghost.astype(F32),
+        "jumping": ghost.astype(F32),
+        "height": jnp.minimum(height / S.TILE, S.HEIGHT_CLIP),
     }
     rows = jnp.stack([cols.get(k, zero) for k in S.ENEMY_FEATURES], -1)
     return _sorted(rows, (d * d).sum(-1), s.en_alive, S.K_ENEMIES)

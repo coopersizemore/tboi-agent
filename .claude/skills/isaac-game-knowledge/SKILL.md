@@ -49,7 +49,8 @@ Facts here come from this project's measurements and logs (M0–M2, December 202
 Details are in `references/enemies-and-damage.md`. In short:
 - **`NpcState` telegraphs attacks.** Shooters are in STOMP/ATTACK..ATTACK5 (7–12) at 83% of projectile spawns, against an 8% base rate. The state usually begins at least 5 decision steps (about 0.3 s) before the shot. Encoded as the enemy feature `attacking` (schema v5).
 - **Enemy projectile `Damage` reads 0.0** and `HomingStrength` is always above 0, so neither field means anything. Use `ProjectileFlags` (SMART = homing, EXPLODE/BURST*, orbit/curve flags). `CANT_HIT_PLAYER` shots are harmless to the player.
-- **Intangible ≠ harmless.** `EntityCollisionClass == 0` while Monstro is mid-jump and while leapers (Spider, Trite) are airborne; they land where they are. Treat active intangible enemies as a landing zone to avoid.
+- **Hoppers (29) show no jump state.** A Hopper hop is a ~16-update burst of ~70 units toward the player (Trites up to ~160), with ~12 updates of rest; collision class stays 2, NpcState 4, no height (measured 2026-12-19, `docs/spikes.md`). The only warning is the rest timing.
+- **Intangible ≠ harmless.** `EntityCollisionClass == 0` while Monstro is mid-jump; it lands where it is. (Trites were thought to do the same, but in 83 logged Trite hops collision stayed 2 or 4: they're tangible all the way.) Treat active intangible enemies as a landing zone to avoid.
 - **Invulnerable chasers** (Stoney 302) are active but never targets: dodge only.
 - **Stationary shooters** (Horf 12) need a lined-up firing spot; standing off-axis and shooting does nothing.
 - **Death explosions** (Boom Fly 25) and exploding projectiles (`ProjectileFlags` EXPLODE) hurt nearby. Identity and flags are in the raw data (mod 0.2).

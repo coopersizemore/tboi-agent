@@ -50,10 +50,13 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
     j = lambda a: ",".join(map(str, a.reshape(-1).tolist()))  # noqa: E731
 
     attacking = C.attacking(s.en_arch, s.en_timer, s.en_telegraph)
+    ghost = C.airborne_ghost(s.en_arch, s.en_hop_left, s.en_ghost)
+    height = C.hop_height(s.en_arch, s.en_hop_left, s.en_hop_dur, s.en_hop_height, s.en_ghost)
     npcs = []
     for e in np.flatnonzero(s.en_alive):
         arch = int(s.en_arch[e])
         state = (C.NPC_STATE_ATTACK if attacking[e]
+                 else C.NPC_STATE_JUMP if ghost[e]
                  else C.NPC_STATE_IDLE if arch == C.ARCH_SHOOTER else C.NPC_STATE_MOVE)
         npcs.append({
             "x": gx + float(s.en_pos[e, 0]), "y": gy + float(s.en_pos[e, 1]),
@@ -62,8 +65,9 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
             "type": C.ARCH_ENTITY_TYPE[arch], "var": 0, "sub": 0,
             "hp": float(s.en_hp[e]), "max_hp": float(s.en_max_hp[e]),
             "active": True, "vuln": True, "boss": False, "flying": bool(s.en_flying[e]),
-            "invinc": False, "coll": 4, "visible": True, "state": state,
-            "off_y": 0.0, "champion": -1, "eflags": 0,
+            # EntityCollisionClass 0 (none) in the air, 4 (all) otherwise.
+            "invinc": False, "coll": 0 if ghost[e] else 4, "visible": True, "state": state,
+            "off_y": -float(height[e]), "champion": -1, "eflags": 0,
         })
     projectiles = [{
         "x": gx + float(s.pr_pos[p, 0]), "y": gy + float(s.pr_pos[p, 1]),

@@ -40,10 +40,16 @@ class State(NamedTuple):
     en_max_hp: Array
     en_speed: Array
     en_flying: Array      # bool
-    en_timer: Array       # float32 updates until the next shot (shooters)
-    en_period: Array
+    en_timer: Array       # float32 updates until the next shot (shooters) or hop (hoppers)
+    en_period: Array      # shooters: updates between shots; hoppers: rest between hops
     en_telegraph: Array
     en_proj_speed: Array
+    en_hop_left: Array    # float32 updates left in the current hop (0 = on the ground)
+    en_hop_dur: Array     # updates per hop
+    en_hop_range: Array   # longest hop, world units
+    en_aim_err: Array     # std of the landing spot around the player, world units
+    en_ghost: Array       # bool: intangible while in the air
+    en_hop_height: Array  # peak height of a ghost hop, world units
 
     # Enemy projectiles [P_MAX].
     pr_alive: Array

@@ -79,10 +79,16 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
                       _uniform(ks[8], cfg.chaser_speed, (E,)))
     speed = jnp.where(arch == C.ARCH_SHOOTER, 0.0, speed)
     hp = _uniform(ks[9], cfg.enemy_hp, (E,))
-    period = _uniform(ks[10], cfg.shot_period, (E,))
+    hopper = arch == C.ARCH_HOPPER
+    speed = jnp.where(hopper, 0.0, speed)          # hoppers only move while hopping
+    kh = jax.random.split(jax.random.fold_in(key, 3), 6)
+    period = jnp.where(hopper, _uniform(kh[0], cfg.hop_rest, (E,)),
+                       _uniform(ks[10], cfg.shot_period, (E,)))
     telegraph = _uniform(ks[11], cfg.telegraph, (E,))
-    # First shot somewhere in the first period, but never before its telegraph shows.
-    timer = telegraph + 5.0 + jax.random.uniform(ks[12], (E,), F32) * period
+    # First shot somewhere in the first period, but never before its telegraph shows;
+    # first hop somewhere in the first rest.
+    u = jax.random.uniform(ks[12], (E,), F32)
+    timer = jnp.where(hopper, 5.0 + u * period, telegraph + 5.0 + u * period)
 
     hearts = jax.random.randint(ks[13], (), cfg.hearts[0], cfg.hearts[1] + 1)
     max_hearts = jnp.maximum(hearts + 2 * jax.random.randint(ks[14], (), 0, 3), 2)
@@ -104,6 +110,12 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         en_hp=hp, en_max_hp=hp, en_speed=speed, en_flying=flying,
         en_timer=timer, en_period=period, en_telegraph=telegraph,
         en_proj_speed=_uniform(jax.random.fold_in(key, 2), cfg.proj_speed, (E,)),
+        en_hop_left=jnp.zeros(E, F32),
+        en_hop_dur=_uniform(kh[1], cfg.hop_duration, (E,)),
+        en_hop_range=_uniform(kh[2], cfg.hop_range, (E,)),
+        en_aim_err=_uniform(kh[3], cfg.hop_aim_error, (E,)),
+        en_ghost=hopper & (jax.random.uniform(kh[4], (E,)) < cfg.hop_ghost_prob),
+        en_hop_height=_uniform(kh[5], cfg.hop_height, (E,)),
         pr_alive=jnp.zeros(P, bool), pr_pos=z2(P), pr_vel=z2(P),
         pr_radius=jnp.zeros(P, F32), pr_life=jnp.zeros(P, jnp.int32),
         pr_height=jnp.zeros(P, F32),
@@ -153,7 +165,7 @@ def _tears(s: State, shot_solid):
     c, r = R.tile_of(pos)
     alive = s.te_alive & (life > 0) & ~R.solid_at(shot_solid, c, r)
     d = jnp.linalg.norm(pos[:, None, :] - s.en_pos[None, :, :], axis=-1)
-    hit = (alive[:, None] & s.en_alive[None, :]
+    hit = (alive[:, None] & (s.en_alive & _tangible(s))[None, :]
            & (d < C.TEAR_RADIUS + s.en_radius[None, :]))
     any_hit = hit.any(1)
     target = jax.nn.one_hot(jnp.argmax(hit, 1), C.E_MAX) * any_hit[:, None]
@@ -164,30 +176,56 @@ def _tears(s: State, shot_solid):
                       en_hp=hp, en_alive=s.en_alive & (hp > 0)), dealt.sum()
 
 
+def _tangible(s: State) -> jax.Array:
+    """Enemies that tears and the player can touch (airborne ghost hoppers can't)."""
+    return ~C.airborne_ghost(s.en_arch, s.en_hop_left, s.en_ghost)
+
+
 def _enemies(s: State, key, walk, fly):
+    k_fly, k_aim = jax.random.split(key)
     to_p = s.pl_pos[None, :] - s.en_pos
     dist = jnp.linalg.norm(to_p, axis=-1, keepdims=True)
     dirp = to_p / jnp.maximum(dist, 1e-3)
     sp = s.en_speed[:, None]
 
     chase_v = s.en_vel * (1 - C.CHASER_SMOOTH) + dirp * sp * C.CHASER_SMOOTH
-    jit = jax.random.normal(key, s.en_vel.shape, F32) * sp * C.FLY_JITTER
+    jit = jax.random.normal(k_fly, s.en_vel.shape, F32) * sp * C.FLY_JITTER
     fly_v = s.en_vel * (1 - C.FLY_SMOOTH) + (dirp * sp + jit) * C.FLY_SMOOTH
     arch = s.en_arch[:, None]
     vel = jnp.where(arch == C.ARCH_FLY, fly_v,
                     jnp.where(arch == C.ARCH_CHASER, chase_v, 0.0))
+
+    # Hoppers rest on the ground for `period` updates, then hop for `hop_dur` updates at
+    # a constant velocity toward a spot near the player (at most `hop_range` away).
+    hopper = s.en_alive & (s.en_arch == C.ARCH_HOPPER)
+    grounded = s.en_hop_left <= 0
+    timer = jnp.where(hopper & grounded, s.en_timer - 1.0, s.en_timer)
+    start = hopper & grounded & (timer <= 0)
+    aim = s.pl_pos[None, :] + jax.random.normal(k_aim, s.en_pos.shape, F32) * s.en_aim_err[:, None]
+    jump = aim - s.en_pos
+    jump_len = jnp.linalg.norm(jump, axis=-1, keepdims=True)
+    jump = jump * jnp.minimum(1.0, s.en_hop_range[:, None] / jnp.maximum(jump_len, 1e-3))
+    hop_left = jnp.where(start, s.en_hop_dur, s.en_hop_left)
+    hop_v = jnp.where(start[:, None], jump / s.en_hop_dur[:, None], s.en_vel)
+    vel = jnp.where((arch == C.ARCH_HOPPER), jnp.where(hop_left[:, None] > 0, hop_v, 0.0), vel)
     vel = jnp.where(s.en_alive[:, None], vel, 0.0)
 
     solid = jnp.where(s.en_flying[:, None, None], fly[None], walk[None])
     pos, blocked = jax.vmap(R.move_box)(s.en_pos, vel, s.en_radius, solid)
     vel = jnp.where(blocked, 0.0, vel)
 
+    in_air = hopper & (hop_left > 0)
+    new_left = jnp.where(in_air, hop_left - 1.0, hop_left)
+    landed = in_air & (new_left <= 0)
+    timer = jnp.where(landed, s.en_period, timer)
+    new_left = jnp.maximum(new_left, 0.0)
+
     # Shooters: count down, show `attacking` for the last `telegraph` updates, fire at 0.
     shooter = s.en_alive & (s.en_arch == C.ARCH_SHOOTER)
-    timer = jnp.where(shooter, s.en_timer - 1.0, s.en_timer)
+    timer = jnp.where(shooter, timer - 1.0, timer)
     fire = shooter & (timer <= 0)
     timer = jnp.where(fire, s.en_period, timer)
-    s = s._replace(en_pos=pos, en_vel=vel, en_timer=timer)
+    s = s._replace(en_pos=pos, en_vel=vel, en_timer=timer, en_hop_left=new_left)
     return _spawn_projectiles(s, fire, s.en_pos, dirp * s.en_proj_speed[:, None])
 
 
@@ -218,7 +256,7 @@ def _projectiles(s: State, shot_solid):
 
 def _player_damage(s: State):
     d_e = jnp.linalg.norm(s.en_pos - s.pl_pos, axis=-1)
-    contact = s.en_alive & (d_e < s.en_radius + C.PLAYER_RADIUS)
+    contact = s.en_alive & _tangible(s) & (d_e < s.en_radius + C.PLAYER_RADIUS)
     d_p = jnp.linalg.norm(s.pr_pos - s.pl_pos, axis=-1)
     proj = s.pr_alive & (d_p < s.pr_radius + C.PLAYER_RADIUS)
     hit = (contact.any() | proj.any()) & (s.pl_iframes <= 0)

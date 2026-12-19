@@ -16,6 +16,12 @@ Measured from the demo logs (2026-12-19, `docs/spikes.md` "M4 sim constants"):
 - Enemy projectiles: |Velocity| median 8.9 (p10 5.1, p90 10), Size 5, Height about -23.
 - NPCs (|Velocity| p50/p90, Size): Gaper 3.0/4.7, 13; Attack Fly 2.7/4.3, 17;
   Horf stationary, 13; Fatty 1.9, 13.
+- Hoppers (type 29, rooms with one hopper; 189 hops of var 0): a hop lasts ~16
+  updates (p25-p75 12-18) and covers ~70 units (p90 91; Trites up to ~160), aimed
+  roughly at the player (median cosine 0.63), with ~12 updates (8-18) of rest
+  between hops. They stay tangible (collision class 2), in NpcState MOVE, with no
+  height. Intangible jumps with a landing zone (Monstro, leapers) are the
+  `ghost` variant: NpcState JUMP, collision class 0 and an arc height in the air.
 """
 
 from __future__ import annotations
@@ -54,24 +60,34 @@ TEAR_INHERIT_PERP = 0.96               # x player Velocity across the axis
 TEAR_RADIUS = 7.0
 
 # --- enemies ---
-ARCH_CHASER, ARCH_FLY, ARCH_SHOOTER = 0, 1, 2
-N_ARCH = 3
-ARCH_NAMES = ("chaser", "fly", "shooter")
+ARCH_CHASER, ARCH_FLY, ARCH_SHOOTER, ARCH_HOPPER = 0, 1, 2, 3
+N_ARCH = 4
+ARCH_NAMES = ("chaser", "fly", "shooter", "hopper")
 # EntityType reported in raw messages, for replays only (the encoder doesn't encode it):
-# Gaper, Attack Fly, Horf.
-ARCH_ENTITY_TYPE = (10, 18, 12)
-NPC_STATE_IDLE, NPC_STATE_MOVE, NPC_STATE_ATTACK = 3, 4, 8   # NpcState (enums.lua)
+# Gaper, Attack Fly, Horf, Hopper.
+ARCH_ENTITY_TYPE = (10, 18, 12, 29)
+NPC_STATE_IDLE, NPC_STATE_MOVE, NPC_STATE_JUMP, NPC_STATE_ATTACK = 3, 4, 6, 8  # NpcState
 CHASER_SMOOTH = 0.2                    # velocity blend toward the target per update
 FLY_SMOOTH = 0.15
 FLY_JITTER = 0.8                       # random part of a fly's target velocity, x speed
 
 
-def attacking(arch, timer, telegraph):
-    """Shooters show `attacking` for the last `telegraph` updates before a shot.
+# These work on NumPy and JAX arrays alike, so `obs.py` and `raw.py` share the rules.
 
-    Works on NumPy and JAX arrays alike, so `obs.py` and `raw.py` share the rule.
-    """
+def attacking(arch, timer, telegraph):
+    """Shooters show `attacking` for the last `telegraph` updates before a shot."""
     return (arch == ARCH_SHOOTER) & (timer <= telegraph)
+
+
+def airborne_ghost(arch, hop_left, ghost):
+    """A ghost hopper in the air: intangible, NpcState JUMP."""
+    return (arch == ARCH_HOPPER) & ghost & (hop_left > 0)
+
+
+def hop_height(arch, hop_left, hop_dur, hop_height_max, ghost):
+    """World units above the floor: a parabola over the hop for ghost hoppers, else 0."""
+    frac = hop_left / (hop_dur + (hop_dur <= 0))
+    return airborne_ghost(arch, hop_left, ghost) * 4.0 * hop_height_max * frac * (1.0 - frac)
 
 # --- enemy projectiles ---
 PROJ_HEIGHT = -23.0
@@ -88,7 +104,7 @@ class SimConfig:
 
     max_steps: int = 600               # decision steps (40 s) before truncation
     n_enemies: tuple[int, int] = (1, 4)
-    arch_probs: tuple[float, float, float] = (0.5, 0.25, 0.25)
+    arch_probs: tuple[float, float, float, float] = (0.4, 0.2, 0.2, 0.2)  # ARCH_NAMES order
     rock_density: tuple[float, float] = (0.0, 0.12)
     pit_density: tuple[float, float] = (0.0, 0.05)
     door_prob: float = 0.6
@@ -110,6 +126,12 @@ class SimConfig:
     shot_period: tuple[float, float] = (40.0, 90.0)  # updates between shots
     telegraph: tuple[float, float] = (10.0, 16.0)    # updates `attacking` shows before a shot
     proj_speed: tuple[float, float] = (5.0, 10.0)
+    hop_rest: tuple[float, float] = (8.0, 30.0)       # updates on the ground between hops
+    hop_duration: tuple[float, float] = (12.0, 18.0)  # updates per hop
+    hop_range: tuple[float, float] = (50.0, 160.0)    # longest hop, world units
+    hop_aim_error: tuple[float, float] = (10.0, 60.0) # std of the landing spot around the player
+    hop_ghost_prob: float = 0.3                       # share of hoppers intangible in the air
+    hop_height: tuple[float, float] = (20.0, 80.0)    # ghost hoppers' peak height, world units
 
     # Reward (SPEC §13.2). Damage: 0.01 per point with the room's HP scaled to 100,
     # so dealing all of it is worth `reward_damage` in total.

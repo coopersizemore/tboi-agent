@@ -55,6 +55,9 @@ def scene(enemies=(), player=(7, 4), tiles=None, **player_over):
         en_flying=arch == C.ARCH_FLY, en_timer=col("timer", 1000.0),
         en_period=col("period", 60.0), en_telegraph=col("telegraph", 12.0),
         en_proj_speed=col("proj_speed", 8.0),
+        en_hop_left=jnp.zeros(C.E_MAX), en_hop_dur=col("hop_dur", 15.0),
+        en_hop_range=col("hop_range", 100.0), en_aim_err=col("aim_err", 0.0),
+        en_ghost=col("ghost", 0.0) > 0, en_hop_height=col("hop_height", 40.0),
         room_hp=jnp.float32(hp[:n].sum()) if n else jnp.float32(1.0),
     )
     return s._replace(**player_over)
@@ -229,3 +232,55 @@ def test_projectile_slots_fill_without_overwriting():
                     timer=1.0 + i % 2, period=3.0, proj_speed=0.5) for i in range(16)]
     s, _ = run(scene(enemies, pl_iframes=jnp.int32(10_000)), [(0, 0)] * 12)
     assert int(s.pr_alive.sum()) == C.P_MAX
+
+
+# --------------------------------------------------------------------------- hopper
+
+H = C.ARCH_HOPPER
+EF = S.ENEMY_FEATURES
+
+
+def test_hopper_rests_then_hops_toward_the_player():
+    s = scene([dict(col=11, row=4, arch=H, timer=4.0, period=20.0, hop_dur=15.0,
+                    hop_range=100.0)], player=(2, 4))
+    s, out = run(s, [(0, 0)] * 10)                    # hop: updates 4-18
+    assert float(s.en_pos[0, 0]) == pytest.approx(11 * C.TILE - 100.0, abs=0.01)
+    assert float(s.en_pos[0, 1]) == pytest.approx(4 * C.TILE, abs=0.01)
+    vx = [o[0]["enemies"][0, EF.index("vx")] for o in out]
+    assert vx[0] == 0.0 and min(vx) == pytest.approx(-100.0 / 15 / C.TILE, abs=1e-4)
+    rest = float(s.en_pos[0, 0])
+    s, _ = run(s, [(0, 0)] * 8)                       # resting: 16 of its 20 updates
+    assert float(s.en_pos[0, 0]) == rest
+    s, _ = run(s, [(0, 0)] * 4)                       # next hop has started
+    assert float(s.en_pos[0, 0]) < rest
+
+
+def test_plain_hop_hurts_on_contact():
+    s = scene([dict(col=10, row=4, arch=H, timer=1.0, hop_range=200.0)])
+    s, out = run(s, [(0, 0)] * 12)
+    assert sum(int(o[3]["hits"]) for o in out) == 1
+    assert all(o[0]["enemies"][0, EF.index("is_intangible")] == 0 for o in out)
+
+
+def test_ghost_hopper_is_intangible_in_the_air_and_hurts_on_landing():
+    s = scene([dict(col=10, row=4, arch=H, timer=1.0, hop_dur=16.0, hop_range=200.0,
+                    ghost=1.0, hop_height=60.0)])
+    s, out = run(s, [(0, 0)] * 12)
+    hits = [int(o[3]["hits"]) for o in out]
+    air = [bool(o[0]["enemies"][0, EF.index("jumping")]) for o in out]
+    land = air.index(False, 1)                      # first step back on the ground
+    assert sum(hits[:land]) == 0                    # passed over the player unharmed
+    assert sum(hits[land:]) == 1                    # landed on the player
+    mid = out[land // 2][0]["enemies"][0]
+    assert mid[EF.index("is_intangible")] == 1.0
+    assert 0.5 < mid[EF.index("height")] <= 60.0 / C.TILE
+    assert out[land][0]["enemies"][0, EF.index("height")] == 0.0
+
+
+def test_tears_pass_under_an_airborne_ghost():
+    s = scene([dict(col=11, row=4, arch=H, timer=1.0, hop_dur=60.0, hop_range=20.0,
+                    ghost=1.0, hp=10.0)], player=(3, 4), pl_range=jnp.float32(1000.0))
+    s, _ = run(s, [(0, S.SHOOT.index("E"))] * 25)  # tears arrive while it's in the air
+    assert float(s.en_hp[0]) == 10.0
+    s, _ = run(s, [(0, S.SHOOT.index("E"))] * 15)  # landed: now they hit
+    assert float(s.en_hp[0]) < 10.0

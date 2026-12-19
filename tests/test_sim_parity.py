@@ -27,6 +27,7 @@ def assert_parity(state, obs, where=""):
     raw = to_raw(state)
     enc, info = Encoder().encode(raw, (int(state.prev_move), int(state.prev_shoot)))
     assert not info.grid_missing
+    info.jumping = int(enc["enemies"][:, S.ENEMY_FEATURES.index("jumping")].sum())
     for name in S.OBS_SPEC:
         a, b = np.asarray(obs[name]), enc[name]
         if a.dtype == bool or b.dtype == bool or name == "active_item":
@@ -68,11 +69,19 @@ def test_parity_dense_rooms_with_many_enemies():
 def test_parity_with_projectile_overflow():
     # Fast-firing shooters with slow shots: more live projectiles than the M=32 slots,
     # so the threat sort and truncation are compared against the encoder's.
-    cfg = C.SimConfig(n_enemies=(12, 16), arch_probs=(0.0, 0.0, 1.0), shot_period=(6.0, 10.0),
+    cfg = C.SimConfig(n_enemies=(12, 16), arch_probs=(0.0, 0.0, 1.0, 0.0), shot_period=(6.0, 10.0),
                       telegraph=(2.0, 4.0), proj_speed=(0.5, 2.0), hearts=(200, 200),
                       rock_density=(0.0, 0.0), pit_density=(0.0, 0.0))
     infos = rollout(cfg, n_envs=8, n_steps=30, seed=3)
     assert any(i.overflow.get("projectiles", 0) > 0 for i in infos)
+
+
+def test_parity_hoppers_in_the_air():
+    # All hoppers, half of them intangible in the air: jumping, is_intangible, height.
+    cfg = C.SimConfig(n_enemies=(4, 10), arch_probs=(0.0, 0.0, 0.0, 1.0), hop_ghost_prob=0.5,
+                      hop_rest=(2.0, 6.0))
+    infos = rollout(cfg, n_envs=16, n_steps=40, seed=11, check_every=3)
+    assert sum(i.jumping for i in infos) > 20
 
 
 @pytest.mark.parametrize("tile", [(1, 1), (13, 1), (1, 7), (13, 7), (7, 4)])
@@ -86,7 +95,7 @@ def test_parity_tile_window_at_room_edges(tile):
 
 def test_raw_message_velocity_units():
     """The raw message uses the game's Velocity: player x0.5, NPCs and shots x1."""
-    s, _ = reset(jax.random.PRNGKey(2), C.SimConfig(n_enemies=(1, 1), arch_probs=(1, 0, 0)))
+    s, _ = reset(jax.random.PRNGKey(2), C.SimConfig(n_enemies=(1, 1), arch_probs=(1, 0, 0, 0)))
     s = s._replace(pl_vel=jnp.array([8.4, 0.0]), en_vel=s.en_vel.at[0].set(jnp.array([3.0, 0])))
     raw = to_raw(s)
     assert raw["player"]["vx"] == pytest.approx(4.2)
