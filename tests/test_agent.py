@@ -93,7 +93,7 @@ def test_direction_to_shoot_dominant_axis():
 def test_predict_reaches_terminal_speed():
     traj = predict(0, 0, 0, 0, MOVE["E"], 1.0, 60)
     step = traj[-1][0] - traj[-2][0]
-    assert step == pytest.approx(MAX_VEL_PER_SPEED * S.VELOCITY_PER_UPDATE, rel=0.01)
+    assert step == pytest.approx(MAX_VEL_PER_SPEED * S.PLAYER_VELOCITY_PER_UPDATE, rel=0.01)
     assert all(abs(y) < 1e-9 for _, y in traj)
 
 

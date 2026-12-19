@@ -64,7 +64,8 @@ def test_enemies_relative_sorted_masked_and_flags():
     assert (first[EF["dx"]], first[EF["dy"]]) == pytest.approx((0, -2))
     assert first[EF["is_boss"]] == 1 and first[EF["is_intangible"]] == 1
     assert (second[EF["dx"]], second[EF["dy"]]) == pytest.approx((3, 0))
-    assert second[EF["vx"]] == pytest.approx((4.0 - 2.0) * 2 / 40)   # relative, per update
+    # relative, tiles per update: NPC moves 1 x Velocity, the player 2 x (v6)
+    assert second[EF["vx"]] == pytest.approx((4.0 * 1 - 2.0 * 2) / 40)
     assert second[EF["hp_frac"]] == 1
 
 
@@ -89,7 +90,7 @@ def test_projectiles_threats_first():
     assert pr[1][PRF["dx"]] == pytest.approx(2)          # then the rest by distance
     assert pr[2][PRF["dy"]] == pytest.approx(-3)
     assert pr[0][PRF["dca"]] == pytest.approx(0, abs=1e-6)
-    assert pr[0][PRF["tca"]] == pytest.approx((5 / (10 * 2 / 40)) / S.TCA_HORIZON)
+    assert pr[0][PRF["tca"]] == pytest.approx((5 / (10 / 40)) / S.TCA_HORIZON)
     assert pr[0][PRF["height"]] == pytest.approx(-23 / 40)
     assert obs["projectiles_mask"].sum() == 3
 
@@ -250,3 +251,20 @@ def test_v5_effects_are_hazards_and_slots_are_rocks():
     assert h[HF["radius"]] == pytest.approx(30 / 40)
     t = obs["tiles"]
     assert t[4, 9, CH["rock"]] == 1 and t[5, 9, CH["rock"]] == 0
+
+
+def test_enemy_and_projectile_velocities_use_their_own_units():
+    """Schema v6: the player moves 2 x Velocity per update, NPCs and shots 1 x Velocity
+    (measured 2026-12-19). Velocities are relative to the player in tiles per update."""
+    raw = raw_obs(
+        player={"vx": 2.0, "vy": 0.0},                       # 4 world units/update east
+        npcs=[npc(10, 4, vx=3.0, vy=0.0)],           # 3 world units/update east
+        projectiles=[projectile(11, 4, -8.0, 0.0)],  # 4 tiles east, 8 units/update west
+    )
+    obs, _ = Encoder().encode(raw)
+    ef, pf = S.ENEMY_FEATURES, S.PROJECTILE_FEATURES
+    assert obs["player"][S.PLAYER_FEATURES.index("vx")] == pytest.approx(4 / 40)
+    assert obs["enemies"][0, ef.index("vx")] == pytest.approx((3 - 4) / 40)
+    assert obs["projectiles"][0, pf.index("vx")] == pytest.approx((-8 - 4) / 40)
+    # Closing at 12 units/update from 160 units away: 13.3 updates to closest approach.
+    assert obs["projectiles"][0, pf.index("tca")] == pytest.approx(160 / 12 / S.TCA_HORIZON)

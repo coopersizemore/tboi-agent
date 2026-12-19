@@ -28,7 +28,8 @@ COLL_NONE, COLL_PIT, COLL_OBJECT, COLL_SOLID, COLL_WALL, COLL_WALL_EXCEPT_PLAYER
 ENTITY_FIREPLACE = 33
 
 CH = {name: i for i, name in enumerate(S.TILE_CHANNELS)}
-V = S.VELOCITY_PER_UPDATE / S.TILE   # raw Velocity -> tiles per game update
+V_PLAYER = S.PLAYER_VELOCITY_PER_UPDATE / S.TILE   # player Velocity -> tiles per update
+V_ENTITY = S.ENTITY_VELOCITY_PER_UPDATE / S.TILE   # NPC/projectile Velocity -> tiles per update
 PLAYER_TILE_DX = S.PLAYER_FEATURES.index("tile_dx")
 PLAYER_TILE_DY = S.PLAYER_FEATURES.index("tile_dy")
 
@@ -158,7 +159,7 @@ class Encoder:
 
 def _player(p: dict, prev_action: tuple[int, int]) -> np.ndarray:
     f = dict.fromkeys(S.PLAYER_FEATURES, 0.0)
-    f["vx"], f["vy"] = p["vx"] * V, p["vy"] * V
+    f["vx"], f["vy"] = p["vx"] * V_PLAYER, p["vy"] * V_PLAYER
     f["red"] = p.get("hearts", 0) / S.HEART_SCALE
     f["max_red"] = p.get("max_hearts", 0) / S.HEART_SCALE
     f["soul"] = p.get("soul", 0) / S.HEART_SCALE
@@ -213,7 +214,8 @@ def _enemies(npcs, px, py, pvx, pvy, obs, info):
         max_hp = n.get("max_hp") or 0
         state = n.get("state")
         rows.append((dx * dx + dy * dy, (
-            dx, dy, (n["vx"] - pvx) * V, (n["vy"] - pvy) * V, n["size"] / S.TILE,
+            dx, dy, n["vx"] * V_ENTITY - pvx * V_PLAYER, n["vy"] * V_ENTITY - pvy * V_PLAYER,
+            n["size"] / S.TILE,
             (n.get("hp", 0) / max_hp) if max_hp > 0 else 0.0,
             float(bool(n.get("boss"))), float(bool(n.get("flying"))),
             float(bool(n.get("invinc")) or not n.get("vuln", True)),
@@ -234,7 +236,7 @@ def _projectiles(projs, px, py, pvx, pvy, obs, info):
         if flags & S.PROJ_CANT_HIT_PLAYER:
             continue
         dx, dy = (pr["x"] - px) / S.TILE, (pr["y"] - py) / S.TILE
-        vx, vy = (pr["vx"] - pvx) * V, (pr["vy"] - pvy) * V
+        vx, vy = pr["vx"] * V_ENTITY - pvx * V_PLAYER, pr["vy"] * V_ENTITY - pvy * V_PLAYER
         vv = vx * vx + vy * vy
         t = 0.0 if vv < 1e-9 else min(max(-(dx * vx + dy * vy) / vv, 0.0), S.TCA_HORIZON)
         cx, cy = dx + vx * t, dy + vy * t

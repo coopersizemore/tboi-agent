@@ -40,8 +40,8 @@ P_MAX = 64
 T_MAX = 32
 
 # --- player (agent/physics.py, fitted from ~5,700 steps) ---
-PLAYER_RAW_PER_WORLD = 0.5             # game Velocity per world unit/update (player)
-OTHER_RAW_PER_WORLD = 1.0              # NPCs, projectiles, tears
+PLAYER_RAW_PER_WORLD = 1.0 / S.PLAYER_VELOCITY_PER_UPDATE   # game Velocity per world unit/update
+OTHER_RAW_PER_WORLD = 1.0 / S.ENTITY_VELOCITY_PER_UPDATE    # NPCs, projectiles, tears
 PLAYER_FRICTION = 0.775                # per update
 PLAYER_MAX_RAW_VEL_PER_SPEED = 4.2     # steady |Velocity| = 4.2 x MoveSpeed
 PLAYER_RADIUS = 10.0

@@ -13,7 +13,7 @@ import math
 
 from bridge import schema as S
 
-VEL_TO_DISP = S.VELOCITY_PER_UPDATE   # world units per update per unit of Velocity
+VEL_TO_DISP = S.PLAYER_VELOCITY_PER_UPDATE   # world units per update per unit of Velocity
 MAX_VEL_PER_SPEED = 4.2
 FRICTION = 0.775                      # per update
 
@@ -40,5 +40,10 @@ def predict(x: float, y: float, vx: float, vy: float, move: int, speed: float,
 
 
 def step_disp(vx: float, vy: float, updates: float) -> tuple[float, float]:
-    """Displacement of a constant-velocity entity over `updates` game updates."""
+    """Displacement of a constant-velocity entity over `updates` game updates.
+
+    Uses the player's 2 x Velocity for every entity. NPCs and projectiles really move
+    1 x Velocity (schema v6), so the scripted fighter sees threats arrive about twice
+    as fast as they do. Kept as is: its dodging is the frozen M2 baseline (SPEC §16 M3).
+    """
     return vx * VEL_TO_DISP * updates, vy * VEL_TO_DISP * updates

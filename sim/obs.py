@@ -5,12 +5,9 @@ rooms exactly as the encoder shows it real rooms. `tests/test_sim_parity.py`
 converts sim states to the mod's raw message (`sim/raw.py`), runs the real
 encoder on them and compares every field, so any drift fails a test.
 
-Velocities follow the encoder's convention, including its quirk: it scales every
-raw `Velocity` by VELOCITY_PER_UPDATE (2), which is right for the player but
-doubles NPC and projectile speeds (they move 1 x Velocity per update; measured
-2026-12-19). Relative velocities therefore come out as (2*v_entity - v_player)/40
-in world units. Fixing that is an encoder change (schema bump), and this file
-follows it through the parity test.
+The sim keeps every velocity in world units per update, which is what the encoder
+recovers from the game's `Velocity` since schema v6, so velocities here are simply
+(v_entity - v_player) / TILE.
 """
 
 from __future__ import annotations
@@ -24,15 +21,13 @@ from sim import room as R
 from sim.state import State
 
 F32 = jnp.float32
-V = S.VELOCITY_PER_UPDATE / S.TILE        # raw Velocity -> encoded, as in encode.py
 _CH = {n: i for i, n in enumerate(S.TILE_CHANNELS)}
 _TILE_CHANNEL = {C.WALL: "wall", C.ROCK: "rock", C.PIT: "pit", C.DOOR: "door_closed"}
 
 
 def _player(s: State) -> jax.Array:
     f = {k: F32(0.0) for k in S.PLAYER_FEATURES}
-    raw_v = s.pl_vel * C.PLAYER_RAW_PER_WORLD
-    f["vx"], f["vy"] = raw_v[0] * V, raw_v[1] * V
+    f["vx"], f["vy"] = s.pl_vel[0] / S.TILE, s.pl_vel[1] / S.TILE
     rel = s.pl_pos / S.TILE
     f["tile_dx"], f["tile_dy"] = rel[0] - jnp.floor(rel[0] + 0.5), rel[1] - jnp.floor(rel[1] + 0.5)
     f["red"] = s.pl_hearts / S.HEART_SCALE
@@ -61,7 +56,7 @@ def _sorted(rows: jax.Array, key: jax.Array, valid: jax.Array, k: int):
 
 
 def _rel_vel(s: State, vel: jax.Array) -> jax.Array:
-    return (vel * C.OTHER_RAW_PER_WORLD - s.pl_vel * C.PLAYER_RAW_PER_WORLD) * V
+    return (vel - s.pl_vel) / S.TILE
 
 
 def _enemies(s: State):

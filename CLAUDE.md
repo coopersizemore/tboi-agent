@@ -38,7 +38,7 @@ An AI agent that plays The Binding of Isaac: Repentance+ through a Lua mod. **Re
 - Build the BC dataset (human COMBAT/WAIT steps, split by room visit): `python -m train.dataset data/demos --name <name>` → `data/bc/<name>/{train,val}.npz` + `summary.md`. It encodes from the raw logs, so no re-encode is needed first.
 - Train BC (in WSL2): `~/.venvs/tboi-agent/bin/python -m train.bc --data data/bc/<name> --name <run> [--set train.lr=3e-4]` → `runs/<run>/{policy.npz, summary.md, metrics.jsonl}`. Config: `train/configs/bc.toml`. Load on Windows with `agent.policy_numpy.NumpyPolicy.load`.
 - WSL2 environment (once): `UV_PROJECT_ENVIRONMENT=~/.venvs/tboi-agent uv sync --group train` from the repo under `/mnt/c/...`. The venv lives in WSL's home so it doesn't clash with the Windows `.venv` in the same folder.
-- The current default BC policy is `runs/m3-first-prev-false` (SPEC §16 M3 has the comparison). Fight with a trained policy instead of the scripted combat bot: add `--policy runs/<run>/policy.npz` (or the run dir) to `agent.run`, `eval.run_rooms` or `eval.run_eval`; `--sample` samples actions instead of taking the most likely. Results go to `eval/results/<ts>-<run>/` and record the fighter.
+- The current default BC policy is `runs/m3-first-v6`: `m3-first-prev-false`'s data and settings, retrained on schema v6 (SPEC §16 M3 has the comparison). Policies from older schemas refuse to load: retrain them. Fight with a trained policy instead of the scripted combat bot: add `--policy runs/<run>/policy.npz` (or the run dir) to `agent.run`, `eval.run_rooms` or `eval.run_eval`; `--sample` samples actions instead of taking the most likely. Results go to `eval/results/<ts>-<run>/` and record the fighter.
 - (Still to come: train PPO.)
 
 ## Reference

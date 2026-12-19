@@ -2,8 +2,9 @@
 
 The mid and high levels work from raw game state (world units), not the
 encoded policy input, so schema changes don't ripple into them (SPEC §2.1).
-Velocities here are the game's raw `Velocity` (per half update); use
-`physics.step_disp` to turn them into per-update displacement.
+Velocities here are the game's raw `Velocity`. The player moves 2 x Velocity per
+update and NPCs and projectiles 1 x; `physics.step_disp` (used by the frozen
+scripted fighter) assumes 2 x for everything.
 """
 
 from __future__ import annotations
