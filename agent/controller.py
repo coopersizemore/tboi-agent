@@ -23,14 +23,17 @@ TASKS = ("walk", "fight", "play")
 class AgentController(Controller):
     HOTKEYS = {"F6": "task walk", "F7": "task fight", "F8": "task play"}
 
-    def __init__(self, task: str = "play", policy: ItemPolicy | None = None, seed: int = 0):
+    def __init__(self, task: str = "play", policy: ItemPolicy | None = None, seed: int = 0,
+                 combat=None):
+        """`combat`: the low level (default: the scripted BaselineCombat; a trained
+        policy is `agent.policy_combat.PolicyCombat`)."""
         if task not in TASKS:
             raise ValueError(task)
         self.task = task
         self.policy = policy or ItemPolicy.load()
         self.rng = random.Random(seed)
         self.world = World()
-        self.room = RoomController(self.policy, seed)
+        self.room = RoomController(self.policy, seed, combat=combat)
         self.strategy = ScriptedStrategy(self.policy.allowed_rooms)
         self.reset()
 
@@ -63,6 +66,14 @@ class AgentController(Controller):
         self.mode, self.tier = out.mode, out.tier
         return out.move, out.shoot
 
+    def on_encoded(self, obs: dict) -> None:
+        self.room.combat.observe(obs)
+
+    @property
+    def low_level(self) -> str:
+        """Which fighter plays: "scripted", or the trained policy's run name."""
+        return getattr(self.room.combat, "name", "scripted")
+
     def on_event(self, msg: dict) -> None:
         name = msg.get("name")
         if name == "damage":
@@ -87,6 +98,8 @@ class AgentController(Controller):
     def status(self) -> str:
         hits = ",".join(f"{k}:{v}" for k, v in sorted(self.damage.hits.items())) or "0"
         s = f"{self.task}/{self.mode} room {self.world.room_id} hits {hits}"
+        if self.low_level != "scripted":
+            s = f"[{self.low_level}] " + s
         if self.goal.kind == "door":
             s += f" -> door {self.goal.slot} (room {self.goal.target_room})"
         elif self.goal.kind != "idle":
@@ -102,6 +115,10 @@ class AgentController(Controller):
         if self.goal.kind == "door":
             d["slot"], d["to"] = self.goal.slot, self.goal.target_room
         cd = self.room.combat.debug
+        if self.low_level != "scripted":
+            d["low"] = self.low_level
+            if self.mode in ("combat", "wait"):
+                d["p"] = [round(getattr(cd, k, 0.0), 2) for k in ("p_move", "p_shoot")]
         if self.mode in ("combat", "wait") and cd.goal is not None:
             d["spot"] = [round(cd.goal[0]), round(cd.goal[1])]
             if cd.target is not None:

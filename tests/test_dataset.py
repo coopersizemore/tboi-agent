@@ -71,23 +71,48 @@ def test_prev_action_after_control_step_is_the_agents_action(tmp_path):
     assert p[PF["prev_move_N"]] == 1 and p[PF["prev_shoot_N"]] == 1
 
 
-def test_split_by_run_never_by_frame(tmp_path):
+def test_split_by_room_visit_never_by_frame(tmp_path):
     _record(tmp_path)
     data, summary = dataset.build(dataset.find_sessions([tmp_path]), val_pct=0.0001)
     tr, va = data["train"], data["val"]
-    # The hash picks no run at this percentage, so the fallback holds one run out.
-    assert len(tr["runs"]) == 1 and len(va["runs"]) == 1
-    assert set(tr["runs"]) | set(va["runs"]) == {"s1/1", "s1/2"}
+    # One room visit per run here. The hash picks none at this percentage, so the
+    # fallback holds one visit out.
+    assert len(tr["rooms"]) == 1 and len(va["rooms"]) == 1
+    assert set(tr["rooms"]) | set(va["rooms"]) == {"s1/1/1", "s1/2/1"}
     assert len(tr["act/move"]) + len(va["act/move"]) == 7
-    assert {len(tr["act/move"]), len(va["act/move"])} == {5, 2}    # whole runs only
+    assert {len(tr["act/move"]), len(va["act/move"])} == {5, 2}    # whole visits only
     assert summary["splits"]["train"]["samples"] == len(tr["act/move"])
+    assert sum(ss["samples"]["val"] for ss in summary["sessions"]) == len(va["act/move"])
 
 
-def test_val_assignment_is_stable_per_run():
-    runs = [f"20261218-0000{i}/{e}" for i in range(5) for e in range(1, 4)]
-    first = {r: dataset.is_val_run(r, 30) for r in runs}
-    assert first == {r: dataset.is_val_run(r, 30) for r in reversed(runs)}
-    assert 0 < sum(first.values()) < len(runs)
+def test_each_room_of_a_run_is_its_own_split_unit(tmp_path):
+    log = DemoLogger(tmp_path, session="r")
+    b = Bridge(mode="record", controller=PatternController("square"), logger=log)
+    b.handle({"v": S.SCHEMA_VERSION, "t": "hello", "mod_version": "0.3.0"})
+    b.handle(_event("game_started", continued=False))
+    step = 0
+    for idx in (71, 72, 71):                     # back into room 71: a new visit
+        for _ in range(3):
+            step += 1
+            b.handle(raw_obs(step=step, npcs=[npc(10, 4)], human=RIGHT,
+                             room={"idx": idx}))
+    log.close()
+    ss = dataset.extract_session(tmp_path / "r")
+    assert ss.visit == [1] * 3 + [2] * 3 + [3] * 3 and set(ss.episode) == {1}
+    data, _ = dataset.build([tmp_path / "r"], val_pct=0.0001)
+    assert sorted([*data["train"]["rooms"], *data["val"]["rooms"]]) == [
+        "r/1/1", "r/1/2", "r/1/3"]
+    tr = data["train"]
+    assert len(tr["room"]) == len(tr["act/move"]) and tr["room"].max() == len(tr["rooms"]) - 1
+    assert (tr["run"] == 0).all() and list(tr["runs"]) == ["r/1"]
+
+
+def test_val_assignment_is_stable_per_room_visit():
+    units = [f"20261218-0000{i}/{e}/{v}" for i in range(5) for e in range(1, 4)
+             for v in range(1, 6)]
+    first = {u: dataset.is_val_unit(u, 30) for u in units}
+    assert first == {u: dataset.is_val_unit(u, 30) for u in reversed(units)}
+    assert 0.15 < sum(first.values()) / len(units) < 0.45
 
 
 def test_skips_duplicate_raw_logs_and_old_mods(tmp_path):

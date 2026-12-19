@@ -64,6 +64,9 @@ class BaselineCombat:
         self.stall: tuple[int, float, float, float] | None = None   # (step, x, y, target hp)
         self.banned: set[tuple[int, int]] = set()   # firing spot tiles that led nowhere
 
+    def observe(self, obs: dict) -> None:
+        """The encoded observation (PolicyCombat uses it; the scripted bot reads `World`)."""
+
     def reset(self) -> None:
         self.chase_xy = self.spot = None
         self.stall = None

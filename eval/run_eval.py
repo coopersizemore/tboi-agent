@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from agent.controller import AgentController
+from agent.policy_combat import add_policy_args, combat_from_args
 from bridge import schema as S
 from bridge.server import Controller, serve
 
@@ -97,6 +98,9 @@ class EvalController(Controller):
         return self.suite.seeds[self.index] if self.index < len(self.suite.seeds) else None
 
     # ------------------------------------------------------------------ Controller
+
+    def on_encoded(self, obs: dict) -> None:
+        self.agent.on_encoded(obs)
 
     def act(self, msg: dict, step: int) -> tuple[int, int]:
         if self.state == "init":
@@ -209,7 +213,7 @@ class EvalController(Controller):
         a = self.agent
         rooms = max(a.rooms_entered, 1)
         r = {
-            "seed": self.seed, "outcome": outcome,
+            "seed": self.seed, "outcome": outcome, "low_level": a.low_level,
             "stage_reached": self.stage,
             "floors_cleared": max(0, self.stage - 1),     # every run starts on stage 1
             "rooms_entered": a.rooms_entered,
@@ -233,14 +237,14 @@ class EvalController(Controller):
     def _done(self) -> None:
         self.state = "done"
         if self.results and self.out_dir:
-            text = summarize(self.results, self.suite)
+            text = summarize(self.results, self.suite, self.agent.low_level)
             (self.out_dir / "summary.md").write_text(text, encoding="utf-8")
             print(text)
             print(f"results in {self.out_dir}")
         print("eval finished: type `quit`")
 
 
-def summarize(results: list[dict], suite: Suite) -> str:
+def summarize(results: list[dict], suite: Suite, low_level: str = "scripted") -> str:
     n = len(results)
     ok = sum(r["outcome"] == "success" for r in results)
     per_room = [r["hits_per_room"] for r in results]
@@ -252,6 +256,7 @@ def summarize(results: list[dict], suite: Suite) -> str:
         f"# Eval: {suite.name}",
         "",
         f"- commit `{_git_rev()}`, schema v{S.SCHEMA_VERSION}",
+        f"- fighter (low level): {low_level}",
         f"- success (reached stage {suite.stop_stage}): **{ok}/{n}**",
         f"- outcomes: {_count(r['outcome'] for r in results)}",
         f"- hits per room: mean {statistics.mean(per_room):.2f}, "
@@ -297,7 +302,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--seeds", type=int, default=0, help="evaluate only the first N seeds")
     p.add_argument("--port", type=int, default=S.DEFAULT_PORT)
     p.add_argument("--no-log", action="store_true", help="don't log the session to data/eval")
+    add_policy_args(p)
     args = p.parse_args(argv)
+    combat = combat_from_args(args)
 
     suite = Suite.load(args.suite)
     if args.seeds:
@@ -306,13 +313,15 @@ def main(argv: list[str] | None = None) -> None:
         p.error(f"{suite.path} has no seeds: run with --harvest 10 first")
     out_dir = None
     if not args.harvest:
-        out_dir = RESULTS / time.strftime("%Y%m%d-%H%M%S")
+        out_dir = RESULTS / (time.strftime("%Y%m%d-%H%M%S")
+                             + (f"-{combat.name}" if combat else ""))
         out_dir.mkdir(parents=True, exist_ok=True)
         print(f"results -> {out_dir}")
 
     args.mode, args.out, args.delay_ms = "control", "data/eval", 0.0
     args.no_log = args.no_log or bool(args.harvest)
-    serve(args, EvalController(suite, out_dir, harvest=args.harvest))
+    agent = AgentController("play", combat=combat)
+    serve(args, EvalController(suite, out_dir, harvest=args.harvest, agent=agent))
 
 
 if __name__ == "__main__":

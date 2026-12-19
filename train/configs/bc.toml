@@ -1,0 +1,40 @@
+# Behavior cloning (train/bc.py). Override any key on the command line:
+#   python -m train.bc --data data/bc/first --set train.lr=3e-4 --set train.epochs=60
+
+[data]
+path = "data/bc/first"        # a train.dataset output dir (train.npz, val.npz)
+
+[model]                       # agent.policy_net.Arch
+vec_hidden = 128
+ent_hidden = 64
+conv = [16, 32]
+tile_hidden = 128
+trunk = [256, 256]
+# Feed the previous move/shoot back in. Humans hold keys, so with it the net can score
+# well by repeating itself (see "acc. on change" in summary.md); false zeroes it.
+prev_action = true
+# Let the net see its own movement at all: velocity, previous action, and enemy and
+# projectile velocities relative to the player (false: absolute, see agent/policy_net.py).
+# With it, the first BC policies froze in place: "not moving -> keep not moving".
+self_motion = true
+
+[train]
+seed = 0
+batch = 512
+epochs = 40
+lr = 1e-3
+warmup_steps = 200
+weight_decay = 1e-4
+grad_clip = 1.0
+label_smoothing = 0.05
+# Class weights = (class frequency)^-power, normalized to mean 1 over samples.
+# 0 = plain cross-entropy, 1 = fully balanced. "none" dominates move (~30%).
+class_weight_power = 0.5
+# Weight of steps where the human changed action (move or shoot) vs. the previous step.
+# Humans hold keys, so these rare steps carry the decisions; 1 = no extra weight.
+change_weight = 5.0          # 1.0: the first policies froze in the game (see SPEC M3)
+mirror = ["x", "y"]           # random left/right and up/down mirroring (train/augment.py)
+patience = 10                 # stop after this many epochs without a better val loss
+
+[out]
+root = "runs"

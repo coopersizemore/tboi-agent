@@ -3,6 +3,7 @@
     python -m eval.run_rooms                      # the scripted bot plays eval/suites/rooms.toml
     python -m eval.run_rooms --human --suite eval/suites/rooms-train.toml   # you play (demos)
     python -m eval.run_rooms --only 5             # just the first 5 challenges
+    python -m eval.run_rooms --policy runs/<run>/policy.npz   # a trained fighter (BC)
 
 Each challenge (eval/room_suite.py makes them): `restart 0`, `seed <seed>`,
 `stage <n>`, `giveitem c<id>` for each item, `goto <room>`. Then the player
@@ -32,6 +33,7 @@ from pathlib import Path
 
 from agent.controller import AgentController
 from agent.damage import DamageLog
+from agent.policy_combat import add_policy_args, combat_from_args
 from bridge import schema as S
 from bridge.server import Controller, serve
 from eval.aggregate import UNSCORED
@@ -106,6 +108,13 @@ class RoomEvalController(Controller):
         return cs[self.index] if self.index < len(cs) else None
 
     # ------------------------------------------------------------------ Controller
+
+    def on_encoded(self, obs: dict) -> None:
+        self.agent.on_encoded(obs)
+
+    @property
+    def low_level(self) -> str:
+        return getattr(self.agent, "low_level", "scripted")
 
     def act(self, msg: dict, step: int) -> tuple[int, int]:
         self._on_obs(msg, control=True)
@@ -268,6 +277,7 @@ class RoomEvalController(Controller):
             counts = {}
         r = {
             "seed": c["id"], "challenge": c["id"], "outcome": outcome, "player": self.player,
+            "low_level": self.low_level,
             "boss": c["boss"], "depth": c["depth"], "stage_reached": c["stage"],
             "goto": c["goto"], "run_seed": c["seed"], "items": c["items"],
             "variant_ok": self.variant_ok, "curses": self.curses,
@@ -291,7 +301,8 @@ class RoomEvalController(Controller):
     def _write_summary(self) -> str:
         if self._rev is None:
             self._rev = _git_rev()
-        text = summarize(self.results, self.suite, self.player, rev=self._rev)
+        text = summarize(self.results, self.suite, self.player, rev=self._rev,
+                         low_level=self.low_level)
         (self.out_dir / "summary.md").write_text(text, encoding="utf-8")
         return text
 
@@ -307,7 +318,8 @@ class RoomEvalController(Controller):
         print("room eval finished: type `quit`")
 
 
-def summarize(results: list[dict], suite: RoomSuite, player: str, rev: str | None = None) -> str:
+def summarize(results: list[dict], suite: RoomSuite, player: str, rev: str | None = None,
+              low_level: str = "scripted") -> str:
     scored = [r for r in results if r["outcome"] not in UNSCORED]
     normal = [r for r in scored if not r["boss"]]
     boss = [r for r in scored if r["boss"]]
@@ -315,6 +327,7 @@ def summarize(results: list[dict], suite: RoomSuite, player: str, rev: str | Non
         f"# Room eval: {suite.name} ({player})",
         "",
         f"- commit `{rev or _git_rev()}`, schema v{S.SCHEMA_VERSION}",
+        f"- fighter (low level, when the bot plays): {low_level}",
         f"- challenges played: {len(results)}/{len(suite.challenges)}",
         f"- cleared: **{_ok(scored)}/{len(scored)}** "
         f"(normal {_ok(normal)}/{len(normal)}, boss {_ok(boss)}/{len(boss)})",
@@ -352,7 +365,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--start", type=int, default=1, help="start at challenge number N (1-based)")
     p.add_argument("--port", type=int, default=S.DEFAULT_PORT)
     p.add_argument("--no-log", action="store_true", help="don't log the session")
+    add_policy_args(p)
     args = p.parse_args(argv)
+    combat = combat_from_args(args)
 
     suite = RoomSuite.load(args.suite)
     suite.challenges = suite.challenges[args.start - 1:]
@@ -364,14 +379,16 @@ def main(argv: list[str] | None = None) -> None:
     if args.human and suite.purpose == "eval":
         print(f"WARNING: {suite.path.name} is an EVAL suite. Demos recorded on it leak into the "
               "eval; for training data use a train suite (eval/suites/rooms-train.toml).")
-    out_dir = RESULTS / (time.strftime("%Y%m%d-%H%M%S") + ("-human" if args.human else ""))
+    suffix = "-human" if args.human else (f"-{combat.name}" if combat else "")
+    out_dir = RESULTS / (time.strftime("%Y%m%d-%H%M%S") + suffix)
     out_dir.mkdir(parents=True, exist_ok=True)
     print(f"{len(suite.challenges)} challenges from {suite.path} ({player}); results -> {out_dir}")
 
     args.mode = "record" if args.human else "control"
     args.out = "data/demos" if args.human else "data/eval"
     args.delay_ms = 0.0
-    serve(args, RoomEvalController(suite, out_dir, player))
+    agent = AgentController("fight", combat=combat)
+    serve(args, RoomEvalController(suite, out_dir, player, agent=agent))
 
 
 if __name__ == "__main__":

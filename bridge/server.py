@@ -71,6 +71,11 @@ class Controller:
     def observe(self, msg: dict) -> None:
         """Called for every `obs` in record mode (the human plays; `act` isn't called)."""
 
+    def on_encoded(self, obs: dict) -> None:
+        """The encoded observation of every `obs` message (both modes), just before
+        `act` or `observe` gets the raw one. Encoded with the previous step's
+        action, exactly as the demos and the BC dataset are."""
+
     def on_event(self, msg: dict) -> None:
         """Called for every `event` message (damage, new_room, game_started, ...)."""
 
@@ -339,6 +344,7 @@ class Bridge:
         st.max_enemies = max(st.max_enemies, int(obs["enemies_mask"].sum()))
         st.max_projectiles = max(st.max_projectiles, int(obs["projectiles_mask"].sum()))
 
+        self.controller.on_encoded(obs)
         control = msg.get("mode") == "control"
         if control:
             st.wait_ms.append(float(msg.get("wait_ms", 0)))

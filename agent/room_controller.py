@@ -3,7 +3,8 @@
 Given the high level's goal for this room (a door, the trapdoor, a tile, or
 nothing), it picks a mode each decision step:
 
-    COMBAT   targets present            -> baseline combat bot (tier "low")
+    COMBAT   targets present            -> the low level (tier "low"): the scripted
+                                           BaselineCombat, or a trained PolicyCombat
     WAIT     room not clear, nothing to shoot yet (spawning, burrowed)
     PUZZLE   room not clear, nothing to shoot, an unpressed pressure plate
     CLEANUP  room clear, wanted pickups on the floor
@@ -179,9 +180,12 @@ class _RoomState:
 
 
 class RoomController:
-    def __init__(self, policy: ItemPolicy | None = None, seed: int = 0) -> None:
+    def __init__(self, policy: ItemPolicy | None = None, seed: int = 0,
+                 combat=None) -> None:
+        """`combat`: the low level, anything with `act(world) -> (move, shoot)`,
+        `reset()`, `observe(obs)` and `debug` (BaselineCombat by default)."""
         self.policy = policy or ItemPolicy.load()
-        self.combat = BaselineCombat()
+        self.combat = combat if combat is not None else BaselineCombat()
         self.nav = Navigator()
         self.rng = random.Random(seed)
         self.counts: Counter = Counter()     # stuck, door_failed, wait_timeout, ...

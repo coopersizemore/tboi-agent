@@ -21,9 +21,14 @@ so the dataset always matches the current schema and re-encoding first is never
 needed. Re-encoded copies (`<ts>-v5`) hold the same raw log and are skipped as
 duplicates.
 
-Splits are by **run** (session + episode), never by frame: a run goes to val
-when a hash of its id falls under `--val-pct`, so adding sessions never moves
-an existing run between splits.
+Splits are by **room visit** (session + episode + the n-th room entered in
+that run), never by frame: a visit goes to val when a hash of its id falls under
+`--val-pct`, so adding sessions never moves an existing visit between splits.
+Whole runs were too coarse: free play gives one run per game (1.6k-13k samples
+each, 6 runs in the first 52k samples), so holding out runs gave val sets of
+0-25% of the data, all from one game or all from room-eval challenges. Room
+visits are a few hundred samples each, so the hash lands near the target share
+and every session contributes. Frames of one fight never straddle the split.
 """
 
 from __future__ import annotations
@@ -82,8 +87,9 @@ def _version(s: str | None) -> tuple[int, ...]:
         return (0,)
 
 
-def is_val_run(run_id: str, val_pct: float) -> bool:
-    h = int(hashlib.sha1(run_id.encode()).hexdigest()[:8], 16)
+def is_val_unit(unit_id: str, val_pct: float) -> bool:
+    """`unit_id` is a room visit, "<session>/<episode>/<visit>"."""
+    h = int(hashlib.sha1(unit_id.encode()).hexdigest()[:8], 16)
     return (h % 10000) < val_pct * 100
 
 
@@ -98,6 +104,7 @@ class SessionSamples:
     shoot: list[int] = field(default_factory=list)
     mode: list[int] = field(default_factory=list)
     episode: list[int] = field(default_factory=list)
+    visit: list[int] = field(default_factory=list)      # n-th room entered in the episode
     frame: list[int] = field(default_factory=list)
     dropped: Counter = field(default_factory=Counter)   # why steps were not kept
     steps: int = 0
@@ -108,7 +115,7 @@ def extract_session(session: Path) -> SessionSamples:
     out = SessionSamples(session.name, None)
     encoder, world = Encoder(), World()
     room_state = new_room_state(-1, 0)
-    episode, prev = 0, (0, 0)
+    episode, visit, prev = 0, 0, (0, 0)
     for rec in read_raw(session):
         m = rec["msg"]
         t = m.get("t")
@@ -123,6 +130,7 @@ def extract_session(session: Path) -> SessionSamples:
             new_episode, reset_encoder = event_effects(m)
             if new_episode:
                 episode += 1
+                visit = 0
                 prev = (0, 0)
                 world.reset()
                 room_state = new_room_state(-1, 0)
@@ -144,6 +152,7 @@ def extract_session(session: Path) -> SessionSamples:
             if world.grid_ok:
                 if world.room_id != room_state.room_id:
                     room_state = new_room_state(world.room_id, step)
+                    visit += 1
                 mode = fight_mode(world, room_state, step)
             if m.get("timeout"):
                 out.dropped["timeout"] += 1
@@ -158,6 +167,7 @@ def extract_session(session: Path) -> SessionSamples:
                 out.shoot.append(shoot)
                 out.mode.append(MODES.index(mode))
                 out.episode.append(episode)
+                out.visit.append(visit)
                 out.frame.append(int(m.get("frame", 0)))
             prev = (move, shoot)
     return out
@@ -165,21 +175,43 @@ def extract_session(session: Path) -> SessionSamples:
 
 # --------------------------------------------------------------------------- assembly
 
-def _stack(parts: list[SessionSamples], runs: list[str], run_of: list[list[int]]
-           ) -> dict[str, np.ndarray]:
+def _unit(ss: SessionSamples, i: int) -> str:
+    return f"{ss.name}/{ss.episode[i]}/{ss.visit[i]}"
+
+
+def _stack(parts: list[tuple[SessionSamples, list[int]]]) -> dict[str, np.ndarray]:
+    """Rows `idx` of each session, plus run and room-visit indices into `runs`/`rooms`."""
     arrays: dict[str, np.ndarray] = {}
     for k, (shape, dtype) in S.OBS_SPEC.items():
-        rows = [np.asarray(x) for p in parts for x in p.obs[k]]
+        rows = [np.asarray(ss.obs[k][i]) for ss, idx in parts for i in idx]
         dt = np.uint8 if k in UINT8_KEYS else dtype
         arrays[f"obs/{k}"] = (np.stack(rows).astype(dt) if rows
                               else np.zeros((0, *shape), dt))
-    arrays["act/move"] = np.array([x for p in parts for x in p.move], np.int8)
-    arrays["act/shoot"] = np.array([x for p in parts for x in p.shoot], np.int8)
-    arrays["mode"] = np.array([x for p in parts for x in p.mode], np.int8)
-    arrays["frame"] = np.array([x for p in parts for x in p.frame], np.int32)
-    arrays["run"] = np.array([x for r in run_of for x in r], np.int32)
+    runs: list[str] = []
+    rooms: list[str] = []
+    run_idx, room_idx = [], []
+    for ss, idx in parts:
+        for i in idx:
+            rid, uid = f"{ss.name}/{ss.episode[i]}", _unit(ss, i)
+            if not runs or runs[-1] != rid:
+                runs.append(rid)
+            if not rooms or rooms[-1] != uid:
+                rooms.append(uid)
+            run_idx.append(len(runs) - 1)
+            room_idx.append(len(rooms) - 1)
+
+    def col(name: str, dtype) -> np.ndarray:
+        return np.array([getattr(ss, name)[i] for ss, idx in parts for i in idx], dtype)
+
+    arrays["act/move"] = col("move", np.int8)
+    arrays["act/shoot"] = col("shoot", np.int8)
+    arrays["mode"] = col("mode", np.int8)
+    arrays["frame"] = col("frame", np.int32)
+    arrays["run"] = np.array(run_idx, np.int32)
+    arrays["room"] = np.array(room_idx, np.int32)
     arrays["schema_version"] = np.array(S.SCHEMA_VERSION, np.int32)
     arrays["runs"] = np.array(runs)
+    arrays["rooms"] = np.array(rooms)
     return arrays
 
 
@@ -201,46 +233,38 @@ def build(sessions: list[Path], val_pct: float = 15.0, allow_old: bool = False
             continue
         extracted.append(ss)
 
-    # Per split: which samples of which session, and their run index in that split.
-    split_parts: dict[str, list[SessionSamples]] = {"train": [], "val": []}
-    split_runs: dict[str, list[str]] = {"train": [], "val": []}
-    split_run_of: dict[str, list[list[int]]] = {"train": [], "val": []}
-    all_runs = sorted({f"{ss.name}/{e}" for ss in extracted for e in ss.episode})
-    val_runs = {r for r in all_runs if is_val_run(r, val_pct)}
-    if not val_runs and len(all_runs) >= 2 and val_pct > 0:
-        # Too few runs for the hash to pick one: take the run with the lowest hash.
-        val_runs = {min(all_runs, key=lambda r: hashlib.sha1(r.encode()).hexdigest())}
+    units = sorted({_unit(ss, i) for ss in extracted for i in range(len(ss.move))})
+    val_units = {u for u in units if is_val_unit(u, val_pct)}
+    if not val_units and len(units) >= 2 and val_pct > 0:
+        # Too few room visits for the hash to pick one: take the one with the lowest hash.
+        val_units = {min(units, key=lambda u: hashlib.sha1(u.encode()).hexdigest())}
+    elif len(val_units) == len(units) >= 2:
+        # ...or it picked all of them: keep the one with the highest hash for training.
+        val_units.discard(max(units, key=lambda u: hashlib.sha1(u.encode()).hexdigest()))
+    parts: dict[str, list[tuple[SessionSamples, list[int]]]] = {"train": [], "val": []}
+    per_session = []
     for ss in extracted:
-        for split in ("train", "val"):
-            keep = [i for i, e in enumerate(ss.episode)
-                    if (f"{ss.name}/{e}" in val_runs) == (split == "val")]
-            if not keep:
-                continue
-            sub = SessionSamples(ss.name, ss.mod_version,
-                                 obs={k: [v[i] for i in keep] for k, v in ss.obs.items()},
-                                 move=[ss.move[i] for i in keep],
-                                 shoot=[ss.shoot[i] for i in keep],
-                                 mode=[ss.mode[i] for i in keep],
-                                 episode=[ss.episode[i] for i in keep],
-                                 frame=[ss.frame[i] for i in keep])
-            runs = split_runs[split]
-            idx = []
-            for e in sub.episode:
-                rid = f"{ss.name}/{e}"
-                if rid not in runs:
-                    runs.append(rid)
-                idx.append(runs.index(rid))
-            split_parts[split].append(sub)
-            split_run_of[split].append(idx)
+        is_val = [_unit(ss, i) in val_units for i in range(len(ss.move))]
+        val_idx = [i for i, v in enumerate(is_val) if v]
+        train_idx = [i for i, v in enumerate(is_val) if not v]
+        parts["train"].append((ss, train_idx))
+        parts["val"].append((ss, val_idx))
+        per_session.append({
+            "name": ss.name, "mod_version": ss.mod_version, "steps": ss.steps,
+            "kept": len(ss.move), "dropped": dict(ss.dropped),
+            "runs": len({ss.episode[i] for i in range(len(ss.move))}),
+            "rooms": {sp: len({_unit(ss, i) for i in idx})
+                      for sp, idx in (("train", train_idx), ("val", val_idx))},
+            "samples": {"train": len(train_idx), "val": len(val_idx)},
+        })
 
-    data = {sp: _stack(split_parts[sp], split_runs[sp], split_run_of[sp])
-            for sp in ("train", "val")}
+    data = {sp: _stack(parts[sp]) for sp in ("train", "val")}
     summary = {
         "schema_version": S.SCHEMA_VERSION,
         "built": time.strftime("%Y-%m-%d %H:%M:%S"),
         "val_pct": val_pct,
-        "sessions": [{"name": ss.name, "mod_version": ss.mod_version, "steps": ss.steps,
-                      "kept": len(ss.move), "dropped": dict(ss.dropped)} for ss in extracted],
+        "split_unit": "room visit",
+        "sessions": per_session,
         "skipped_sessions": skipped,
         "splits": {sp: split_summary(d) for sp, d in data.items()},
     }
@@ -252,7 +276,8 @@ def split_summary(d: dict[str, np.ndarray]) -> dict:
     mode = Counter(MODES[i] for i in d["mode"].tolist())
     return {
         "samples": n,
-        "runs": [str(r) for r in d["runs"]],
+        "runs": len(d["runs"]),
+        "rooms": len(d["rooms"]),
         "modes": dict(mode),
         "move": _balance(d["act/move"], S.MOVE),
         "shoot": _balance(d["act/shoot"], S.SHOOT),
@@ -291,9 +316,10 @@ def load_split(path: Path | str) -> dict[str, np.ndarray]:
 
 def summary_markdown(s: dict) -> str:
     lines = [f"# BC dataset (schema v{s['schema_version']}, built {s['built']})", ""]
-    lines += ["| split | samples | runs | combat | wait |", "|---|---|---|---|---|"]
+    lines += ["| split | samples | runs | room visits | combat | wait |",
+              "|---|---|---|---|---|---|"]
     for sp, d in s["splits"].items():
-        lines.append(f"| {sp} | {d['samples']} | {len(d['runs'])} | "
+        lines.append(f"| {sp} | {d['samples']} | {d['runs']} | {d['rooms']} | "
                      f"{d['modes'].get('combat', 0)} | {d['modes'].get('wait', 0)} |")
     for head in ("move", "shoot", "shoot_combat_only"):
         lines += ["", f"**{head}** (fraction of samples, train / val)", ""]
@@ -303,16 +329,20 @@ def summary_markdown(s: dict) -> str:
         for sp in ("train", "val"):
             lines.append("| " + " | ".join(f"{s['splits'][sp][head][k]:.3f}" for k in names)
                          + " |")
-    lines += ["", "## Sessions", "", "| session | mod | steps | kept | dropped |",
-              "|---|---|---|---|---|"]
+    lines += ["", "## Sessions", "",
+              "| session | mod | steps | kept | runs | val rooms | val samples | dropped |",
+              "|---|---|---|---|---|---|---|---|"]
     for ss in s["sessions"]:
         dropped = ", ".join(f"{k} {v}" for k, v in sorted(ss["dropped"].items()))
+        rooms = ss["rooms"]["train"] + ss["rooms"]["val"]
+        share = ss["samples"]["val"] / max(ss["kept"], 1)
         lines.append(f"| {ss['name']} | {ss['mod_version']} | {ss['steps']} | {ss['kept']} | "
-                     f"{dropped} |")
+                     f"{ss['runs']} | {ss['rooms']['val']}/{rooms} | "
+                     f"{ss['samples']['val']} ({share:.0%}) | {dropped} |")
     if s["skipped_sessions"]:
         lines += ["", "Skipped: " + "; ".join(f"{k} ({v})"
                                               for k, v in s["skipped_sessions"].items())]
-    lines += ["", "Validation runs: " + (", ".join(s["splits"]["val"]["runs"]) or "none")]
+    lines += ["", f"Split by {s.get('split_unit', 'run')}, {s['val_pct']:g}% held out by hash."]
     return "\n".join(lines) + "\n"
 
 
@@ -322,7 +352,8 @@ def main(argv: list[str] | None = None) -> None:
                     help="session dirs, or folders of sessions (e.g. data/demos)")
     ap.add_argument("--name", default=None, help="output name under data/bc (default: timestamp)")
     ap.add_argument("--out-root", type=Path, default=OUT_ROOT)
-    ap.add_argument("--val-pct", type=float, default=15.0, help="share of runs held out")
+    ap.add_argument("--val-pct", type=float, default=15.0,
+                    help="share of room visits held out")
     ap.add_argument("--allow-old", action="store_true", help="include mod < 0.2 sessions")
     args = ap.parse_args(argv)
 

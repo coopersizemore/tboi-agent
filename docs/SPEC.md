@@ -395,7 +395,9 @@ Projectile speed and size, enemy speeds, fire rates, emitter parameters, enemy c
 ### 12.2 Behavior cloning
 - Data: `record`-mode demos (keyboard, character Isaac), plus `takeover` corrections later.
 - Loss: per-head cross-entropy. Use class weighting or focal loss, since "none" dominates.
-- Splits are by **run**, not by frame, to avoid leakage.
+- Splits are by **room visit** (session, run, n-th room entered), never by frame, to avoid leakage (decided 2026-12-18). Splitting by whole runs was too coarse: free play gives one run per game (6 runs in the first 52k samples), so the val set came out at 1% of the data, all from 3 room-eval challenges. Room visits are a few hundred samples each, so a hash split lands near the target share with every session represented.
+- Mirror augmentation (`train/augment.py`): rooms, physics and enemy AI are left/right and up/down symmetric, so each sample is randomly mirrored on each axis (positions, velocities, tile window, L-room corners, move/shoot labels and the previous action all flip).
+- The previous action is in `player`, and humans hold keys for many steps, so BC can score high by repeating it (the copycat problem). `model.prev_action = false` hides it; val reports accuracy on the steps where the human changed action. Which variant plays better is decided in the room suite.
 - Metrics: per-head accuracy on held-out runs, plus **real-game performance in the eval suite** (the one that actually matters).
 
 ### 12.3 PPO in the sim
@@ -407,9 +409,9 @@ Projectile speed and size, enemy speeds, fire rates, emitter parameters, enemy c
 - In `takeover` mode the human corrects the agent in the real game. Corrections are added to the BC dataset (upweighted) and also used to fine-tune the policy after sim PPO.
 
 ### 12.5 Experiment management
-- Every run is a YAML config. Outputs go to `runs/<name>/` (config, checkpoints, metrics, exported `.npz`).
+- Every run is a TOML config (`train/configs/*.toml`, overridable with `--set section.key=value`). Outputs go to `runs/<name>/` (resolved config, metrics, exported `policy.npz`, summary).
 - The same command runs on the laptop (WSL2) or the L40S VMs.
-- Exporting a policy: `train/export.py` writes weights plus an architecture descriptor that `agent/policy_numpy.py` loads.
+- Exporting a policy: the network's forward pass is written once in `agent/policy_net.py` against an array module (`numpy` or `jax.numpy`), so training and Windows inference run the same code. `policy_net.save` writes weights, input-normalization stats and an architecture descriptor into one `.npz` that `agent/policy_numpy.py` loads; `train/bc.py` saves its best checkpoint this way (no separate `export.py`).
 
 ---
 
@@ -492,7 +494,8 @@ tboi-agent/
 │   ├── wire.py                   # JSONL over TCP
 │   └── logger.py                 # session dirs: raw.jsonl.gz + chunk_*.npz
 ├── agent/                        # Python, Windows-side
-│   ├── policy_numpy.py
+│   ├── policy_net.py             # the policy network, NumPy/JAX-agnostic (forward, save/load)
+│   ├── policy_numpy.py           # NumPy inference for an exported policy.npz
 │   ├── room_controller.py
 │   ├── astar.py
 │   ├── damage.py
@@ -506,8 +509,10 @@ tboi-agent/
 │   ├── render.py
 │   └── scenarios/
 ├── train/                        # JAX, Linux/WSL2
-│   ├── bc.py, ppo.py, calibrate.py, export.py
-│   └── configs/
+│   ├── dataset.py                # demo sessions -> BC arrays (split by room visit)
+│   ├── augment.py                # mirror augmentation (NumPy/JAX)
+│   ├── bc.py, ppo.py, calibrate.py
+│   └── configs/                  # bc.toml, ...
 ├── eval/
 │   ├── suites/                   # room and floor suite definitions (basement.toml)
 │   ├── run_eval.py
@@ -568,6 +573,8 @@ No time estimates: each milestone is done when its exit criteria pass.
 **Decisions (2026-12-17):**
 - **Demos:** about 3 hours of human play first (Isaac, normal, Basement 1–2 plus Caves, random seeds), then more where the policy is weak. Never on eval seeds: `bridge.server` warns in the terminal and on screen when a run starts on one. Recording starts on mod 0.3; sessions are re-encoded after the schema review.
 - **Scope:** BC learns only the low level: frames where the room controller is in COMBAT (§2.1). `PolicyCombat` replaces `BaselineCombat`; the scripted mid and high levels are shared.
+- **First in-game test (2026-12-18, 10 rooms, `m3-first-prev-false`): 5/10 cleared, ~6 hits per room** (scripted: 140/147, 0.92). It stood still on 84% of combat steps. Cause: the copycat problem through the player's velocity, not just the previous-action input. Velocity is the result of the last key held, and when standing still the human stayed still 89% of the time, so the policy learned "still → stay still" (98%) and started moving on only 11% of the steps where the human did (`start recall`, now in `summary.md`). Removing all self-motion (`model.self_motion = false`: own velocity, previous action, and the relative part of enemy/projectile velocities) leaves move accuracy at 29%, no better than always predicting "none": with ~1 hour of demos, movement isn't predictable from the scene alone. Weighting the steps where the human changed action 5× (`train.change_weight`, now the default) raised start recall to 46–64% (23% false starts). Hiding the previous action made the shoot head flip direction on 23% of steps (human 6%), matching the "shoots randomly" report; with it, 8%.
+- **Built as (2026-12-18):** `agent/policy_combat.py` (`PolicyCombat`: the room controller's `combat`, moving in WAIT and moving + shooting in COMBAT; greedy by default, `--sample` to sample). The policy reads the encoder's observation, which the bridge passes to every controller through `Controller.on_encoded` before `act`, encoded with the previous action exactly as the demos are. The combat-stall watchdog (APPROACH) stays scripted and applies to both fighters. `--policy` on `agent.run`, `eval.run_rooms` and `eval.run_eval`; results record `low_level`.
 - **Data:** human demos only. Scripted-bot logs are for eval and debugging, not training (copying the bot would copy its weaknesses).
 - **Room suite:** built in M3 (§14.1): fixed fights against common Basement enemies plus the Basement bosses, with the scripted bot recorded as its baseline.
 - **Scripted fixes:** room-controller and strategy bugs are still fixed; the scripted fighter's dodging is frozen. Re-run the baseline after any change to the shared levels.
