@@ -235,6 +235,19 @@ COMMANDS: list[Command] = [
                   help="one SECTION.KEY=VALUE per line"),
         ],
         outputs="runs/<name>/{policy.npz, best.npz, summary.md, metrics.jsonl}"),
+    Command(
+        "sim_eval", "Evaluate policies in the sim (WSL2)", "Training",
+        "Greedy play on the same fixed sim rooms for each policy: clear rate, hits per room, "
+        "deaths. The sim half of the sim/real ranking check.",
+        module="train.sim_eval", side="wsl",
+        params=[
+            Param("policies", None, "str", None, required=True,
+                  help="run dirs or .npz files, space-separated"),
+            Param("rooms", "--rooms", "int", 1024),
+            Param("set", "--set", "lines", "", repeat_flag=True,
+                  help="one sim.KEY=VALUE per line"),
+        ],
+        outputs="printed"),
 
     # ---------------------------------------------------------------- dev
     Command("tests", "Tests", "Dev", "Run the test suite.", module="pytest",
