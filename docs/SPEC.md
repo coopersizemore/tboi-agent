@@ -592,6 +592,9 @@ No time estimates: each milestone is done when its exit criteria pass.
 - **Room suite:** built in M3 (§14.1): fixed fights against common Basement enemies plus the Basement bosses, with the scripted bot recorded as its baseline.
 - **Scripted fixes:** room-controller and strategy bugs are still fixed; the scripted fighter's dodging is frozen. Re-run the baseline after any change to the shared levels.
 
+- **Full room suite (2026-12-19, `eval/baselines/rooms-bc/`):** 3 runs of `m3-first-prev-false` (schema v5): **70/147 cleared (48%; normal rooms 70/117, bosses 0/30), 4.91 hits per room**, 74 deaths. The scripted bot: 140/147, 0.92 hits per room. Both gaps p < 0.001. This is the M4 bar; 88/147 or more would beat it on clears (Fisher p < 0.05).
+- **Floor suite:** not run yet (open: run once or waive; BC dies in every boss fight, so it can't leave Basement 1).
+
 **Exit:** BC policy evaluated on both suites vs. the scripted baseline (§14.3). Floor suite: 3 runs, compared with `eval.aggregate`.
 
 ### M4 — JAX simulator v1 and PPO
