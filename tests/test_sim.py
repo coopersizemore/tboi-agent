@@ -62,6 +62,8 @@ def scene(enemies=(), player=(7, 4), tiles=None, **player_over):
         en_hop_range=col("hop_range", 100.0), en_aim_err=col("aim_err", 0.0),
         en_ghost=col("ghost", 0.0) > 0, en_hop_height=col("hop_height", 40.0),
         en_boss=jnp.zeros(C.E_MAX, bool), en_champion=jnp.zeros(C.E_MAX, bool),
+        en_n_shots=col("n_shots", 1.0).astype(jnp.int32), en_spread=col("spread", 0.3),
+        en_ring=col("ring", 0.0) > 0,
         pl_soul=jnp.int32(0), pl_radius=jnp.float32(C.PLAYER_RADIUS),
         room_hp=jnp.float32(hp[:n].sum()) if n else jnp.float32(1.0),
     )
@@ -356,3 +358,28 @@ def test_spikes_cost_a_full_heart():
     s, out = run(s, [(E, 0)] * 8)
     assert sum(int(o[3]["hits"]) for o in out) == 1
     assert int(s.pl_hearts) == 6 - C.SPIKE_DAMAGE
+
+
+# --------------------------------------------------------------------------- volleys
+
+def _first_volley(enemy, steps=4):
+    s = scene([dict(col=7, row=1, arch=C.ARCH_SHOOTER, timer=2.0, proj_speed=2.0, **enemy)],
+              pl_iframes=jnp.int32(1000))
+    s, _ = run(s, [(0, 0)] * steps)
+    alive = np.asarray(s.pr_alive)
+    return np.asarray(s.pr_vel)[alive]
+
+
+def test_spread_volley_fans_around_the_aim():
+    v = _first_volley(dict(n_shots=3, spread=0.4))
+    assert len(v) == 3
+    ang = np.sort(np.arctan2(v[:, 1], v[:, 0]))
+    np.testing.assert_allclose(ang, np.pi / 2 + np.array([-0.4, 0.0, 0.4]), atol=1e-4)
+    np.testing.assert_allclose(np.linalg.norm(v, axis=1), 2.0, rtol=1e-5)
+
+
+def test_ring_volley_is_evenly_spaced():
+    v = _first_volley(dict(n_shots=6, ring=1.0))
+    assert len(v) == 6
+    ang = np.sort(np.mod(np.arctan2(v[:, 1], v[:, 0]) - np.pi / 2, 2 * np.pi))
+    np.testing.assert_allclose(np.diff(ang), 2 * np.pi / 6, atol=1e-4)

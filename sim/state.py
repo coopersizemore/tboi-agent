@@ -58,6 +58,9 @@ class State(NamedTuple):
     en_hop_height: Array  # peak height of a ghost hop, world units
     en_boss: Array        # bool `is_boss` (more HP; otherwise the same)
     en_champion: Array    # bool `is_champion` (more HP)
+    en_n_shots: Array     # int32 shots per volley (shooters): 1, a spread, or a ring
+    en_spread: Array      # float32 radians between spread shots
+    en_ring: Array        # bool: the volley is a ring around the shooter, not aimed
 
     # Enemy projectiles [P_MAX].
     pr_alive: Array

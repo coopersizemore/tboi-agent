@@ -99,6 +99,7 @@ def hop_height(arch, hop_left, hop_dur, hop_height_max, ghost):
 
 # --- enemy projectiles ---
 PROJ_LIFE = 120                        # updates; walls usually end them first
+SHOTS_MAX = 8                          # most shots in one volley (ring)
 PROJ_RADIUS = 5.0                      # Size 5 on 99.7% of logged shots
 
 
@@ -110,8 +111,10 @@ class SimConfig:
     """
 
     max_steps: int = 600               # decision steps (40 s) before truncation
-    n_enemies: tuple[int, int] = (1, 4)
-    arch_probs: tuple[float, float, float, float] = (0.4, 0.2, 0.2, 0.2)  # ARCH_NAMES order
+    # Real room-suite fights average 3.4 enemies and 1.3 projectiles on screen per step
+    # (docs/spikes.md "first PPO policy in the game"); v1 had 2.2 and 0.2.
+    n_enemies: tuple[int, int] = (1, 7)
+    arch_probs: tuple[float, float, float, float] = (0.35, 0.2, 0.25, 0.2)  # ARCH_NAMES order
     rock_density: tuple[float, float] = (0.0, 0.12)
     pit_density: tuple[float, float] = (0.0, 0.05)
     door_prob: float = 0.6
@@ -144,16 +147,20 @@ class SimConfig:
     proj_fall_accel: tuple[float, float] = (0.0, 1.0)
     proj_curved_prob: float = 0.15     # flag only: sim shots still fly straight
     shape_other_prob: float = 0.3      # report another room shape (layout stays 1x1)
-    start_frame: tuple[int, int] = (0, 300)   # room time already elapsed, updates
+    start_frame: tuple[int, int] = (0, 1800)  # room time already elapsed, updates (real fights run long)
 
     # Enemies.
     chaser_speed: tuple[float, float] = (1.8, 4.5)  # world units per update
     fly_speed: tuple[float, float] = (2.0, 4.3)
-    enemy_radius: tuple[float, float] = (11.0, 17.0)
+    enemy_radius: tuple[float, float] = (8.0, 24.0)
     enemy_hp: tuple[float, float] = (5.0, 25.0)
-    shot_period: tuple[float, float] = (40.0, 90.0)  # updates between shots
+    shot_period: tuple[float, float] = (30.0, 80.0)  # updates between volleys
     telegraph: tuple[float, float] = (10.0, 16.0)    # updates `attacking` shows before a shot
     proj_speed: tuple[float, float] = (5.0, 10.0)
+    shot_pattern_probs: tuple[float, float, float] = (0.5, 0.3, 0.2)  # single, spread, ring
+    spread_shots: tuple[int, int] = (2, 5)
+    spread_angle: tuple[float, float] = (0.15, 0.5)   # radians between neighbors
+    ring_shots: tuple[int, int] = (4, 8)
     hop_rest: tuple[float, float] = (8.0, 30.0)       # updates on the ground between hops
     hop_duration: tuple[float, float] = (12.0, 18.0)  # updates per hop
     hop_range: tuple[float, float] = (50.0, 160.0)    # longest hop, world units

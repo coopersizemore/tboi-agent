@@ -32,9 +32,33 @@ def assert_parity(state, obs, where=""):
         a, b = np.asarray(obs[name]), enc[name]
         if a.dtype == bool or b.dtype == bool or name == "active_item":
             assert np.array_equal(a, b), f"{where} {name}"
+        elif name == "projectiles":
+            np.testing.assert_allclose(_untie(a), _untie(b), atol=ATOL, err_msg=f"{where} {name}")
         else:
             np.testing.assert_allclose(a, b, atol=ATOL, err_msg=f"{where} {name}")
     return info
+
+
+def _untie(rows: np.ndarray) -> np.ndarray:
+    """Projectile rows with each run of equal sort keys put in a canonical order.
+
+    Shots of a volley that is symmetric about the aim line are exactly as far from
+    the player, and float32 (sim) and float64 (encoder) break such ties differently.
+    The order inside a tie is arbitrary (entity sets are pooled), the order between
+    keys is still checked.
+    """
+    pf = S.PROJECTILE_FEATURES
+    t = rows[:, pf.index("tca")] * S.TCA_HORIZON
+    dist = np.hypot(rows[:, pf.index("dx")], rows[:, pf.index("dy")])
+    key = np.where(rows[:, pf.index("dca")] < S.THREAT_DCA, t, S.TCA_HORIZON + 1 + dist)
+    out, i = rows.copy(), 0
+    while i < len(rows):
+        j = i + 1
+        while j < len(rows) and abs(key[j] - key[i]) < 1e-3:
+            j += 1
+        out[i:j] = rows[i:j][np.lexsort(np.round(rows[i:j], 3).T[::-1])]
+        i = j
+    return out
 
 
 def rollout(cfg, n_envs=32, n_steps=40, seed=0, check_every=5):

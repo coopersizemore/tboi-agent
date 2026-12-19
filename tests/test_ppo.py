@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from agent import policy_net as net
+from sim.config import SimConfig
 from train.ppo import load_config, n_updates, sim_config
 
 
@@ -16,7 +17,7 @@ def test_config_fills_sim_defaults_and_checks_overrides():
                                  "ppo.total_steps=262144"])
     sc = sim_config(cfg["sim"])
     assert sc.n_enemies == (1, 2) and sc.max_steps == 100
-    assert sc.arch_probs == (0.4, 0.2, 0.2, 0.2)       # untouched default
+    assert sc.arch_probs == SimConfig().arch_probs      # untouched default
     assert n_updates(cfg["ppo"]) == 2                   # 1024 envs x 128 steps each
     with pytest.raises(SystemExit):
         load_config(overrides=["sim.not_a_field=1"])

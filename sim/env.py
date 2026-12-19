@@ -107,6 +107,16 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
     shape = jnp.where(other_shape, jax.random.randint(kx[10], (), 2, len(S.ROOM_SHAPES) + 1), 1)
     frame0 = jax.random.randint(kx[11], (), cfg.start_frame[0], cfg.start_frame[1] + 1)
 
+    # Shot patterns: one aimed shot, an aimed spread, or a ring burst.
+    kp = jax.random.split(jax.random.fold_in(key, 6), 4)
+    pattern = jax.random.categorical(kp[0], jnp.log(jnp.array(cfg.shot_pattern_probs, F32)),
+                                     shape=(E,))
+    ring = pattern == 2
+    n_shots = jnp.where(pattern == 0, 1, jnp.where(
+        ring, jax.random.randint(kp[1], (E,), cfg.ring_shots[0], cfg.ring_shots[1] + 1),
+        jax.random.randint(kp[2], (E,), cfg.spread_shots[0], cfg.spread_shots[1] + 1)))
+    spread = _uniform(kp[3], cfg.spread_angle, (E,))
+
     hearts = jax.random.randint(ks[13], (), cfg.hearts[0], cfg.hearts[1] + 1)
     max_hearts = jnp.maximum(hearts + 2 * jax.random.randint(ks[14], (), 0, 3), 2)
     max_hearts = max_hearts + (max_hearts % 2)
@@ -139,6 +149,7 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         en_ghost=hopper & (jax.random.uniform(kh[4], (E,)) < cfg.hop_ghost_prob),
         en_hop_height=_uniform(kh[5], cfg.hop_height, (E,)),
         en_boss=boss, en_champion=champ,
+        en_n_shots=n_shots, en_spread=spread, en_ring=ring,
         pr_alive=jnp.zeros(P, bool), pr_pos=z2(P), pr_vel=z2(P),
         pr_radius=jnp.zeros(P, F32), pr_life=jnp.zeros(P, jnp.int32),
         pr_height=jnp.zeros(P, F32), pr_fall_speed=jnp.zeros(P, F32),
@@ -262,22 +273,35 @@ def _enemies(s: State, key, walk, fly, cfg):
     fire = shooter & (timer <= 0)
     timer = jnp.where(fire, s.en_period, timer)
     s = s._replace(en_pos=pos, en_vel=vel, en_timer=timer, en_hop_left=new_left)
-    return _spawn_projectiles(s, fire, s.en_pos, dirp * s.en_proj_speed[:, None], k_proj, cfg)
+    return _spawn_projectiles(s, fire, dirp, k_proj, cfg)
 
 
-def _spawn_projectiles(s: State, fire, pos, vel, key, cfg):
-    """One projectile per firing enemy, into free slots (dropped when full).
+def _spawn_projectiles(s: State, fire, aim, key, cfg):
+    """Each firing enemy's pattern (one aimed shot, an aimed spread, or a ring) into
+    free projectile slots; shots that don't fit are dropped.
 
     Height, fall speed/acceleration and the curved flag are drawn per shot so the
     policy sees real-looking values; they don't change the sim's straight flight.
     """
-    E = fire.shape[0]
+    E, K = fire.shape[0], C.SHOTS_MAX
+    k_i = jnp.arange(K, dtype=F32)[None, :]
+    n = s.en_n_shots.astype(F32)[:, None]
+    spread_off = (k_i - (n - 1) / 2) * s.en_spread[:, None]
+    ring_off = 2 * jnp.pi * k_i / n
+    theta = jnp.arctan2(aim[:, 1], aim[:, 0])[:, None] + jnp.where(
+        s.en_ring[:, None], ring_off, spread_off)
+    speed = s.en_proj_speed[:, None]
+    vel = jnp.stack([jnp.cos(theta) * speed, jnp.sin(theta) * speed], -1).reshape(E * K, 2)
+    pos = jnp.repeat(s.en_pos, K, axis=0)
+    fire = (fire[:, None] & (k_i < n)).reshape(E * K)
+
+    N = E * K
     k = jax.random.split(key, 5)
-    height = _uniform(k[0], cfg.proj_height, (E,))
-    fall = _uniform(k[1], cfg.proj_fall_speed, (E,))
-    accel = jnp.where(jax.random.uniform(k[2], (E,)) < cfg.proj_fall_accel_prob,
-                      _uniform(k[3], cfg.proj_fall_accel, (E,)), 0.0)
-    curved = jax.random.uniform(k[4], (E,)) < cfg.proj_curved_prob
+    height = _uniform(k[0], cfg.proj_height, (N,))
+    fall = _uniform(k[1], cfg.proj_fall_speed, (N,))
+    accel = jnp.where(jax.random.uniform(k[2], (N,)) < cfg.proj_fall_accel_prob,
+                      _uniform(k[3], cfg.proj_fall_accel, (N,)), 0.0)
+    curved = jax.random.uniform(k[4], (N,)) < cfg.proj_curved_prob
     P = C.P_MAX
     order = jnp.argsort(s.pr_alive, stable=True)          # free slots first
     rank = jnp.cumsum(fire) - 1
