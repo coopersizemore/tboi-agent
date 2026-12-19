@@ -11,11 +11,12 @@ from sim import config as C
 def solid_masks(tiles: jax.Array) -> tuple[jax.Array, jax.Array, jax.Array]:
     """(walk, fly, shot) solidity, each (H, W) bool.
 
-    Walkers are stopped by walls, closed doors, rocks and pits; flyers only by
-    walls and doors; tears and projectiles by walls, doors and rocks (they cross pits).
+    Walkers are stopped by walls, closed doors, rocks, poop, fires and pits; flyers only
+    by walls and doors; tears and projectiles by walls, doors, rocks, poop and fires
+    (they cross pits). Spikes block nothing.
     """
     wall = (tiles == C.WALL) | (tiles == C.DOOR)
-    rock = tiles == C.ROCK
+    rock = (tiles == C.ROCK) | (tiles == C.POOP) | (tiles == C.FIRE)
     pit = tiles == C.PIT
     return wall | rock | pit, wall, wall | rock
 
@@ -73,7 +74,8 @@ def flood(start: jax.Array, passable: jax.Array, iters: int = 64) -> jax.Array:
 
 
 def random_layout(key: jax.Array, cfg: C.SimConfig) -> jax.Array:
-    """A 1x1 room: wall ring, random closed doors, random rocks and pits inside."""
+    """A 1x1 room: wall ring, random closed doors; inside random rocks, pits, poop,
+    fireplaces and spikes."""
     k_rd, k_pd, k_r, k_p, k_d = jax.random.split(key, 5)
     rows = jnp.arange(C.ROOM_H)[:, None]
     cols = jnp.arange(C.ROOM_W)[None, :]
@@ -86,6 +88,12 @@ def random_layout(key: jax.Array, cfg: C.SimConfig) -> jax.Array:
     pit = (jax.random.uniform(k_p, tiles.shape) < pd) & ~rock
     tiles = jnp.where(~border & rock, C.ROCK, tiles)
     tiles = jnp.where(~border & pit, C.PIT, tiles)
+    k_o = jax.random.split(jax.random.fold_in(key, 1), 6)
+    for i, (code, rng) in enumerate(((C.POOP, cfg.poop_density), (C.FIRE, cfg.fire_density),
+                                     (C.SPIKES, cfg.spike_density))):
+        dens = jax.random.uniform(k_o[2 * i], (), minval=rng[0], maxval=rng[1])
+        put = (jax.random.uniform(k_o[2 * i + 1], tiles.shape) < dens) & (tiles == C.FLOOR)
+        tiles = jnp.where(~border & put, code, tiles)
 
     # Doors, with the tile just inside each one kept clear (rooms always have an entrance).
     has_door = jax.random.uniform(k_d, (len(C.DOOR_TILES),)) < cfg.door_prob

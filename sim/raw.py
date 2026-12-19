@@ -23,7 +23,11 @@ _GRID = {
     C.ROCK: (2, 3),         # GRID_ROCK, COLLISION_SOLID
     C.PIT: (7, 1),          # GRID_PIT, COLLISION_PIT
     C.DOOR: (16, 4),        # GRID_DOOR, COLLISION_WALL
+    C.POOP: (14, 3),        # GRID_POOP, COLLISION_SOLID (State shows the damage)
+    C.SPIKES: (8, 0),       # GRID_SPIKES, COLLISION_NONE
+    C.FIRE: (0, 0),         # floor: fireplaces are entities (EntityType 33), below
 }
+ENTITY_FIREPLACE = 33
 WEAPON_TEARS = 1            # WeaponType.WEAPON_TEARS
 PROJ_WIGGLE = 1 << 5        # ProjectileFlags.WIGGLE: one of schema.PROJ_CURVED
 
@@ -46,6 +50,8 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
     for code, (t, k) in _GRID.items():
         types[s.tiles == code] = t
         colls[s.tiles == code] = k
+    states = np.where(s.tiles == C.POOP,
+                      np.round(1000 - 250 * np.asarray(s.tile_hp)), 0).astype(np.int32)
     doors = [{"slot": i, "idx": int(r * w + c), "open": False, "locked": False}
              for i, (c, r) in enumerate(C.DOOR_TILES) if s.tiles[r, c] == C.DOOR]
     j = lambda a: ",".join(map(str, a.reshape(-1).tolist()))  # noqa: E731
@@ -71,6 +77,13 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
             "invinc": False, "coll": 0 if ghost[e] else 4, "visible": True, "state": state,
             "off_y": -float(height[e]), "champion": 0 if s.en_champion[e] else -1,
             "eflags": 0,
+        })
+    for r, c in zip(*np.nonzero(s.tiles == C.FIRE), strict=True):
+        npcs.append({
+            "x": gx + float(c) * C.TILE, "y": gy + float(r) * C.TILE, "vx": 0.0, "vy": 0.0,
+            "size": 13.0, "type": ENTITY_FIREPLACE, "var": 0, "sub": 0,
+            "hp": float(s.tile_hp[r, c]), "max_hp": C.FIRE_HP, "active": True, "vuln": True,
+            "boss": False, "flying": False, "invinc": False, "coll": 4, "visible": True,
         })
     projectiles = [{
         "x": gx + float(s.pr_pos[p, 0]), "y": gy + float(s.pr_pos[p, 1]),
@@ -111,6 +124,6 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
             "g0_x": gx, "g0_y": gy, "frame": frame, "clear": not bool(s.en_alive.any()),
             "ambush": False, "alive": len(npcs), "stage": 1, "stage_type": 0,
             "idx": room_idx, "doors": doors,
-            "grid": {"types": j(types), "states": j(np.zeros_like(types)), "colls": j(colls)},
+            "grid": {"types": j(types), "states": j(states), "colls": j(colls)},
         },
     }

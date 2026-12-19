@@ -34,7 +34,15 @@ TILE = S.TILE
 ROOM_W, ROOM_H = 15, 9                 # 1x1 room incl. walls (13x7 floor)
 
 # Tile codes of State.tiles.
-FLOOR, WALL, ROCK, PIT, DOOR = 0, 1, 2, 3, 4
+FLOOR, WALL, ROCK, PIT, DOOR, POOP, FIRE, SPIKES = 0, 1, 2, 3, 4, 5, 6, 7
+# Poop takes 4 tear hits (grid State 0 -> 250 -> 500 -> 750 -> 1000 = gone, collision 0);
+# fireplaces have 5 HP and lose tear damage (all variants in the logs). Both block
+# walkers, tears and shots until destroyed. Fires burn on contact (half a heart),
+# spikes cost a full heart (DAMAGE_SPIKES, amount 2) while stood on.
+POOP_HITS = 4.0
+FIRE_HP = 5.0
+SPIKE_DAMAGE = 2
+FIRE_DAMAGE = 1
 # Door positions (col, row) in the wall ring: top, left, right, bottom. Doors are
 # closed during combat, so they are solid and encode as `door_closed`.
 DOOR_TILES = ((7, 0), (0, 4), (14, 4), (7, 8))
@@ -107,6 +115,9 @@ class SimConfig:
     rock_density: tuple[float, float] = (0.0, 0.12)
     pit_density: tuple[float, float] = (0.0, 0.05)
     door_prob: float = 0.6
+    poop_density: tuple[float, float] = (0.0, 0.06)
+    fire_density: tuple[float, float] = (0.0, 0.03)
+    spike_density: tuple[float, float] = (0.0, 0.04)
     spawn_min_dist: float = 3.0        # tiles between the player and spawned enemies
 
     # Player stats (game units). Wide enough to cover the room suite's items.

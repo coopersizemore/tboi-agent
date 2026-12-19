@@ -22,7 +22,8 @@ from sim.state import State
 
 F32 = jnp.float32
 _CH = {n: i for i, n in enumerate(S.TILE_CHANNELS)}
-_TILE_CHANNEL = {C.WALL: "wall", C.ROCK: "rock", C.PIT: "pit", C.DOOR: "door_closed"}
+_TILE_CHANNEL = {C.WALL: "wall", C.ROCK: "rock", C.PIT: "pit", C.DOOR: "door_closed",
+                 C.POOP: "shootable", C.FIRE: "shootable", C.SPIKES: "spikes"}
 
 
 def _player(s: State) -> jax.Array:
@@ -115,7 +116,8 @@ def _projectiles(s: State):
 def _window(s: State) -> jax.Array:
     classes = jnp.zeros(s.tiles.shape + (len(S.TILE_CHANNELS),), F32)
     for code, ch in _TILE_CHANNEL.items():
-        classes = classes.at[..., _CH[ch]].set((s.tiles == code).astype(F32))
+        # .max, not .set: poop and fireplaces share the `shootable` channel.
+        classes = classes.at[..., _CH[ch]].max((s.tiles == code).astype(F32))
     ph, pw = S.WINDOW_H // 2, S.WINDOW_W // 2
     padded = jnp.pad(classes, ((ph, ph), (pw, pw), (0, 0)))
     outside = jnp.pad(jnp.zeros(s.tiles.shape, bool), ((ph, ph), (pw, pw)), constant_values=True)

@@ -14,6 +14,7 @@ from sim import config as C  # noqa: E402
 from sim.env import reset, step  # noqa: E402
 
 OPEN = C.SimConfig(rock_density=(0.0, 0.0), pit_density=(0.0, 0.0), door_prob=0.0,
+                   poop_density=(0.0, 0.0), fire_density=(0.0, 0.0), spike_density=(0.0, 0.0),
                    n_enemies=(1, 1))
 E = S.MOVE.index("E")
 W = S.MOVE.index("W")
@@ -43,8 +44,10 @@ def scene(enemies=(), player=(7, 4), tiles=None, **player_over):
         pos[i] = (e["col"] * C.TILE, e["row"] * C.TILE)
     arch = col("arch", C.ARCH_CHASER).astype(jnp.int32)
     hp = col("hp", 10.0)
+    t = s.tiles if tiles is None else jnp.asarray(tiles, jnp.int32)
     s = s._replace(
-        tiles=s.tiles if tiles is None else jnp.asarray(tiles, jnp.int32),
+        tiles=t,
+        tile_hp=jnp.where(t == C.POOP, C.POOP_HITS, jnp.where(t == C.FIRE, C.FIRE_HP, 0.0)),
         pl_pos=at(*player), pl_vel=jnp.zeros(2), pl_iframes=jnp.int32(0),
         pl_hearts=jnp.int32(6), pl_max_hearts=jnp.int32(6), pl_speed=jnp.float32(1.0),
         pl_fire_delay=jnp.float32(10.0), pl_shot_speed=jnp.float32(1.0),
@@ -316,3 +319,40 @@ def test_randomized_inputs_show_up_in_observations():
     assert len(pr) > 50 and pr[:, S.PROJECTILE_FEATURES.index("height")].std() > 0.1
     assert pr[:, S.PROJECTILE_FEATURES.index("curved")].any()
     assert (np.asarray(obs["room"])[:, rf.index("shape_1x1")] == 0).mean() > 0.15
+
+
+# --------------------------------------------------------------------------- poop, fires, spikes
+
+def test_poop_blocks_until_four_tears_break_it():
+    tiles = open_tiles()
+    tiles[4, 9] = C.POOP
+    s = scene([dict(col=11, row=4, arch=C.ARCH_SHOOTER, hp=100.0)], tiles=tiles,
+              pl_fire_delay=jnp.float32(9.0))
+    # Tears fire every 10 updates and need ~6 to reach the poop: hits at updates 7, 17, 27, 37.
+    s, _ = run(s, [(0, S.SHOOT.index("E"))] * 14)        # 28 updates: 3 hits, still standing
+    assert int(s.tiles[4, 9]) == C.POOP and float(s.tile_hp[4, 9]) == 1.0
+    assert float(s.en_hp[0]) == 100.0
+    s, _ = run(s, [(0, S.SHOOT.index("E"))] * 16)        # 4th breaks it; then tears land
+    assert int(s.tiles[4, 9]) == C.FLOOR
+    assert float(s.en_hp[0]) < 100.0
+    s, _ = run(s, [(E, 0)] * 15)                          # and the player walks through
+    assert float(s.pl_pos[0]) > 9 * C.TILE
+
+
+def test_fire_burns_on_contact_and_tears_put_it_out():
+    tiles = open_tiles()
+    tiles[4, 9] = C.FIRE
+    s = scene([dict(col=13, row=1, arch=C.ARCH_SHOOTER)], tiles=tiles)
+    s2, out = run(s, [(E, 0)] * 10)                       # walk into it
+    assert sum(int(o[3]["hits"]) for o in out) == 1 and int(s2.pl_hearts) == 5
+    s3, _ = run(s, [(0, S.SHOOT.index("E"))] * 12)        # 3.5 damage per tear vs 5 HP
+    assert int(s3.tiles[4, 9]) == C.FLOOR
+
+
+def test_spikes_cost_a_full_heart():
+    tiles = open_tiles()
+    tiles[4, 9] = C.SPIKES
+    s = scene([dict(col=13, row=1, arch=C.ARCH_SHOOTER)], tiles=tiles)
+    s, out = run(s, [(E, 0)] * 8)
+    assert sum(int(o[3]["hits"]) for o in out) == 1
+    assert int(s.pl_hearts) == 6 - C.SPIKE_DAMAGE

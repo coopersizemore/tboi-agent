@@ -50,6 +50,8 @@ def _pick_tiles(key, valid: jax.Array, n: int) -> jax.Array:
 def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
     ks = jax.random.split(key, 20)
     tiles = R.random_layout(ks[0], cfg)
+    tile_hp = jnp.where(tiles == C.POOP, C.POOP_HITS,
+                        jnp.where(tiles == C.FIRE, C.FIRE_HP, 0.0)).astype(F32)
     walk, fly, _ = R.solid_masks(tiles)
     floor = tiles == C.FLOOR
 
@@ -62,9 +64,9 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
     cols = jnp.arange(C.ROOM_W)[None, :]
     far = jnp.hypot(cols - pc, rows - pr) >= cfg.spawn_min_dist
     # Walkers and shooters only where the player can get to them; flyers anywhere open.
-    walker_ok = reach & far
+    walker_ok = reach & far & floor
     walker_ok = jnp.where(walker_ok.any(), walker_ok, reach)
-    flyer_ok = ~fly & ~(tiles == C.ROCK) & far
+    flyer_ok = (floor | (tiles == C.PIT)) & far
     flyer_ok = jnp.where(flyer_ok.any(), flyer_ok, walker_ok)
 
     E = C.E_MAX
@@ -112,7 +114,7 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
     P, T = C.P_MAX, C.T_MAX
     z2 = lambda k: jnp.zeros((k, 2), F32)  # noqa: E731
     state = State(
-        tiles=tiles,
+        tiles=tiles, tile_hp=tile_hp,
         pl_pos=pl_pos, pl_vel=jnp.zeros(2, F32),
         pl_hearts=hearts, pl_max_hearts=max_hearts, pl_iframes=jnp.int32(0),
         pl_fire_cd=F32(0.0),
@@ -186,7 +188,18 @@ def _tears(s: State, shot_solid):
     pos = s.te_pos + s.te_vel
     life = s.te_life - 1.0
     c, r = R.tile_of(pos)
-    alive = s.te_alive & (life > 0) & ~R.solid_at(shot_solid, c, r)
+    blocked = R.solid_at(shot_solid, c, r)
+    alive = s.te_alive & (life > 0) & ~blocked
+    # Tears that stop on poop or a fireplace damage it: poop counts hits, fires lose HP.
+    h, w = s.tiles.shape
+    rc, cc = jnp.clip(r, 0, h - 1), jnp.clip(c, 0, w - 1)
+    code = s.tiles[rc, cc]
+    breaks = s.te_alive & blocked & ((code == C.POOP) | (code == C.FIRE))
+    dmg = jnp.where(code == C.POOP, 1.0, s.te_damage) * breaks
+    tile_hp = s.tile_hp.at[rc, cc].add(-dmg)
+    gone = ((s.tiles == C.POOP) | (s.tiles == C.FIRE)) & (tile_hp <= 0)
+    s = s._replace(tiles=jnp.where(gone, C.FLOOR, s.tiles),
+                   tile_hp=jnp.where(gone, 0.0, tile_hp))
     d = jnp.linalg.norm(pos[:, None, :] - s.en_pos[None, :, :], axis=-1)
     hit = (alive[:, None] & (s.en_alive & _tangible(s))[None, :]
            & (d < C.TEAR_RADIUS + s.en_radius[None, :]))
@@ -296,13 +309,23 @@ def _player_damage(s: State):
     contact = s.en_alive & _tangible(s) & (d_e < s.en_radius + s.pl_radius)
     d_p = jnp.linalg.norm(s.pr_pos - s.pl_pos, axis=-1)
     proj = s.pr_alive & (d_p < s.pr_radius + s.pl_radius)
-    hit = (contact.any() | proj.any()) & (s.pl_iframes <= 0)
+    # Tiles: touching a fireplace burns; standing on spikes (the hitbox's inner half
+    # over the tile) costs a full heart.
+    rows = jnp.arange(s.tiles.shape[0])[:, None] * C.TILE
+    cols = jnp.arange(s.tiles.shape[1])[None, :] * C.TILE
+    ax, ay = jnp.abs(cols - s.pl_pos[0]), jnp.abs(rows - s.pl_pos[1])
+    reach = C.TILE / 2 + s.pl_radius + 1.0
+    fire = ((s.tiles == C.FIRE) & (ax < reach) & (ay < reach)).any()
+    inner = C.TILE / 2 + s.pl_radius / 2
+    spikes = ((s.tiles == C.SPIKES) & (ax < inner) & (ay < inner)).any()
+    hit = (contact.any() | proj.any() | fire | spikes) & (s.pl_iframes <= 0)
     # Projectiles that touch the player are absorbed even during invincibility [VERIFY].
     s = s._replace(pr_alive=s.pr_alive & ~proj)
-    return _take_hit(s, hit, 1), hit
+    amount = jnp.where(spikes, C.SPIKE_DAMAGE, jnp.where(fire, C.FIRE_DAMAGE, 1))
+    return _take_hit(s, hit, amount), hit
 
 
-def _take_hit(s: State, hit, amount: int) -> State:
+def _take_hit(s: State, hit, amount) -> State:
     """`amount` half-hearts, soul hearts first, then invincibility frames."""
     dmg = hit.astype(jnp.int32) * amount
     from_soul = jnp.minimum(dmg, s.pl_soul)

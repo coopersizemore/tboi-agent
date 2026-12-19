@@ -76,6 +76,14 @@ def test_parity_with_projectile_overflow():
     assert any(i.overflow.get("projectiles", 0) > 0 for i in infos)
 
 
+def test_parity_poop_fires_and_spikes():
+    # Dense obstacles, shot apart during the rollout (raw: poop/spikes grid cells with
+    # States, fireplaces as type-33 entities the encoder marks `shootable`).
+    cfg = C.SimConfig(poop_density=(0.1, 0.2), fire_density=(0.05, 0.1),
+                      spike_density=(0.05, 0.1), rock_density=(0.0, 0.05))
+    rollout(cfg, n_envs=16, n_steps=40, seed=5, check_every=4)
+
+
 def test_parity_hoppers_in_the_air():
     # All hoppers, half of them intangible in the air: jumping, is_intangible, height.
     cfg = C.SimConfig(n_enemies=(4, 10), arch_probs=(0.0, 0.0, 0.0, 1.0), hop_ghost_prob=0.5,

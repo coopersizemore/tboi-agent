@@ -14,6 +14,7 @@ Array = Any
 
 class State(NamedTuple):
     tiles: Array          # (H, W) int32 tile codes (config.FLOOR, WALL, ...)
+    tile_hp: Array        # (H, W) float32: poop hits left / fireplace HP (0 elsewhere)
 
     # Player.
     pl_pos: Array         # (2,) world units
