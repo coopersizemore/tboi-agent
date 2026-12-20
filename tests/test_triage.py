@@ -118,3 +118,30 @@ def test_full_report_and_session_lookup(tmp_path):
     assert t["failures"][0]["challenge"] == "r001"
     md = triage.report_markdown(t)
     assert "sim-missing" in md and "shooter that moves" in md and "r001" in md
+
+
+def test_tear_tracker_scores_hits_misses_and_lined_up_shots():
+    from eval.triage import TearTracker, aim_markdown
+
+    enemy = {"x": 200.0, "y": 100.0, "vx": 0.0, "vy": 0.0, "size": 13, "active": True,
+             "coll": 4, "vuln": True}
+    shell = {"x": 100.0, "y": 300.0, "vx": 0.0, "vy": 0.0, "size": 13, "active": True,
+             "coll": 4, "vuln": False}                          # can't be hurt right now
+    tr = TearTracker()
+    for k in range(8):
+        tears = []
+        if 20 * k < 100:                 # flies right into the enemy, gone once it lands
+            tears.append({"x": 100.0 + 20 * k, "y": 100.0, "vx": 10.0, "vy": 0.0, "size": 7})
+        tears.append({"x": 90.0 - 20 * k, "y": 100.0, "vx": -10.0, "vy": 0.0, "size": 7})
+        if k < 4:                        # down through the shell
+            tears.append({"x": 100.0, "y": 240.0 + 20 * k, "vx": 0.0, "vy": 10.0, "size": 7})
+        tr.step(tears, [enemy, shell])
+    tr.step([], [enemy, shell])
+    shots = sorted(tr.done, key=lambda s: (s.on_target, s.damaging))
+    assert len(shots) == 3
+    miss, blocked, hit = shots
+    assert not miss.on_target and not miss.lined_up
+    assert blocked.on_target and not blocked.damaging and blocked.lined_up
+    assert hit.on_target and hit.damaging and hit.lined_up and 2 < hit.dist < 3
+    text = "\n".join(aim_markdown({"r001": shots}))
+    assert "3 tears scored: **67% on target**" in text and "(33% on an enemy" in text

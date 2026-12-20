@@ -25,6 +25,13 @@ new enemies are triaged without editing this file. The thresholds are heuristics
 
 Failed challenges (death, timeout) are listed with their hits by bucket and, for
 timeouts, the enemies still alive at the end.
+
+Aim: every player tear the bot fired in the challenge room is followed from obs to
+obs (tears have no id: matched by predicted position) and counts as **on target** if
+its path crosses a tangible enemy (piercing tears count once), **damaging** if that
+enemy could be hurt then. Shots are broken down by the distance to the nearest enemy
+at firing, whether it was moving, and whether any enemy was **lined up** in the
+tear's path then (aiming at someone, as opposed to leading a target or spraying).
 """
 
 from __future__ import annotations
@@ -56,6 +63,10 @@ T_BOMB, T_LASER, T_PROJECTILE, T_FIREPLACE, T_EFFECT = 4, 7, 9, 33, 1000
 BUCKETS = ("sim-missing", "sim-partial", "demo-coverage", "policy")
 COVER_CACHE = ".triage_cover.json"
 COVER_VERSION = 1
+UPDATES_PER_OBS = 2             # one obs per decision step = 2 game updates
+TEAR_MATCH = 16.0               # world units between a tear's predicted and seen position
+TILE = 40.0
+AIM_BINS = ((0, 2, "< 2 tiles"), (2, 4, "2-4"), (4, 6, "4-6"), (6, 1e9, "6+"))
 
 
 # --------------------------------------------------------------------------- profiles
@@ -166,11 +177,96 @@ class Hit:
 
 
 @dataclass
+class Shot:
+    dist: float                  # tiles from the tear's first position to the nearest enemy edge
+    moving: bool                 # that enemy was moving
+    lined_up: bool               # some enemy was in the tear's path when it was first seen
+    on_target: bool = False      # the path crossed a tangible enemy
+    damaging: bool = False       # ... one that could be hurt
+
+
+def _seg_dist(ax: float, ay: float, bx: float, by: float, px: float, py: float) -> float:
+    """Distance from point p to the segment a-b."""
+    dx, dy = bx - ax, by - ay
+    L2 = dx * dx + dy * dy
+    t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / L2))
+    return math.hypot(ax + t * dx - px, ay + t * dy - py)
+
+
+def _targets(npcs: list[dict]) -> list[dict]:
+    return [n for n in npcs if n.get("active", True) and n.get("coll", 1) != 0]
+
+
+class TearTracker:
+    """Follows the player's tears across obs and scores each finished one (a Shot)."""
+
+    def __init__(self) -> None:
+        self.live: list[tuple[dict, Shot]] = []
+        self.done: list[Shot] = []
+
+    def step(self, tears: list[dict], npcs: list[dict]) -> None:
+        targets = _targets(npcs)
+        for t, shot in self.live:      # the path since the last obs, against this obs' enemies
+            ex = t["x"] + UPDATES_PER_OBS * t.get("vx", 0.0)
+            ey = t["y"] + UPDATES_PER_OBS * t.get("vy", 0.0)
+            for n in targets:
+                if _seg_dist(t["x"], t["y"], ex, ey, n["x"], n["y"]) <= n.get("size", 10) + \
+                        t.get("size", 7):
+                    shot.on_target = True
+                    shot.damaging |= bool(n.get("vuln", True)) and not n.get("invinc")
+        new = list(tears)
+        kept: list[tuple[dict, Shot]] = []
+        pairs = sorted(
+            ((math.hypot(t["x"] + UPDATES_PER_OBS * t.get("vx", 0.0) - u["x"],
+                         t["y"] + UPDATES_PER_OBS * t.get("vy", 0.0) - u["y"]), i, j)
+             for i, (t, _) in enumerate(self.live) for j, u in enumerate(new)),
+            key=lambda x: x[0])
+        used_i, used_j = set(), set()
+        for d, i, j in pairs:
+            if d > TEAR_MATCH or i in used_i or j in used_j:
+                continue
+            used_i.add(i)
+            used_j.add(j)
+            kept.append((new[j], self.live[i][1]))
+        self.done += [shot for i, (_, shot) in enumerate(self.live) if i not in used_i]
+        for j, u in enumerate(new):
+            if j not in used_j:
+                kept.append((u, self._fired(u, targets)))
+        self.live = kept
+
+    @staticmethod
+    def _fired(t: dict, targets: list[dict]) -> Shot:
+        if not targets:
+            return Shot(dist=float("inf"), moving=False, lined_up=False)
+        near = min(targets, key=lambda n: math.hypot(n["x"] - t["x"], n["y"] - t["y"])
+                   - n.get("size", 10))
+        dist = max(0.0, math.hypot(near["x"] - t["x"], near["y"] - t["y"])
+                   - near.get("size", 10)) / TILE
+        vx, vy = t.get("vx", 0.0), t.get("vy", 0.0)
+        speed = math.hypot(vx, vy)
+        lined = False
+        if speed > 0:
+            ux, uy = vx / speed, vy / speed
+            for n in targets:
+                rx, ry = n["x"] - t["x"], n["y"] - t["y"]
+                ahead = rx * ux + ry * uy
+                side = abs(rx * uy - ry * ux)
+                lined |= ahead > 0 and side <= n.get("size", 10) + t.get("size", 7)
+        moving = math.hypot(near.get("vx", 0.0), near.get("vy", 0.0)) > MOVING_SPEED
+        return Shot(dist=dist, moving=moving, lined_up=lined)
+
+    def close(self) -> None:
+        """Leaving the room or handing over: tears still in flight aren't scored."""
+        self.live = []
+
+
+@dataclass
 class Attempt:
     seed: str
     variant: int | None = None
     hits: list[Hit] = field(default_factory=list)
     alive_end: list[str] = field(default_factory=list)
+    shots: list[Shot] = field(default_factory=list)
 
 
 def _key(t, v) -> str:
@@ -188,6 +284,13 @@ def walk_session(session: Path) -> tuple[list[Attempt], dict[str, Profile]]:
     attempts: list[Attempt] = []
     cur: Attempt | None = None
     last: dict | None = None
+    tracker = TearTracker()
+
+    def end_tracking() -> None:
+        if cur is not None:
+            cur.shots += tracker.done
+        tracker.done = []
+        tracker.close()
 
     def prof(npc: dict) -> Profile:
         k = _key(npc.get("type"), npc.get("var"))
@@ -203,6 +306,7 @@ def walk_session(session: Path) -> tuple[list[Attempt], dict[str, Profile]]:
         if t == "event":
             name = m.get("name")
             if name == "game_started" and not m.get("continued"):
+                end_tracking()
                 cur = Attempt(str(m.get("seed", "")))
                 attempts.append(cur)
             elif name == "damage" and last is not None and cur is not None:
@@ -213,12 +317,15 @@ def walk_session(session: Path) -> tuple[list[Attempt], dict[str, Profile]]:
         elif t == "obs" and "player" in m:
             room = m.get("room", {})
             if int(room.get("idx", 0)) != ROOM_DEBUG_IDX or cur is None:
+                end_tracking()
                 last = m
                 continue
             cur.variant = room.get("variant", cur.variant)
             if m.get("mode") != "control":
+                end_tracking()
                 last = m          # the human played this step (F5): not the bot's
                 continue
+            tracker.step(m.get("tears", []), m.get("npcs", []))
             npcs = [n for n in m.get("npcs", []) if n.get("active")]
             spawners = {p.get("spawner") for p in m.get("projectiles", [])}
             for n in npcs:
@@ -234,6 +341,7 @@ def walk_session(session: Path) -> tuple[list[Attempt], dict[str, Profile]]:
                 p.flying |= bool(n.get("flying"))
             cur.alive_end = sorted({prof(n).name for n in npcs})
             last = m
+    end_tracking()
     for a in attempts:
         for h in a.hits:
             h.finalize(profiles)
@@ -414,6 +522,7 @@ def triage(results_dirs: list[Path], sessions: list[Path], demo_roots: list[Path
     results = [r for d in results_dirs for r in read_results(d)]
     cover, n_demo = demo_cover(demo_roots)
     hits: list[Hit] = []
+    shots: dict[str, list[Shot]] = defaultdict(list)     # challenge -> its shots
     failures: list[dict] = []
     profiles: dict[str, Profile] = {}
     for s in sessions:
@@ -426,6 +535,7 @@ def triage(results_dirs: list[Path], sessions: list[Path], demo_roots: list[Path
             r = rows.get(i)
             if r is None:
                 continue
+            shots[r["challenge"]] += a.shots
             for h in a.hits:
                 h.challenge = r["challenge"]
                 h.bucket = bucket(h, cover)
@@ -438,10 +548,50 @@ def triage(results_dirs: list[Path], sessions: list[Path], demo_roots: list[Path
                                  "alive_end": a.alive_end if r["outcome"] == "timeout" else []})
     fighters = sorted({r.get("low_level", "?") for r in results})
     return {"results_dirs": [str(d) for d in results_dirs], "sessions": [str(s) for s in sessions],
-            "fighters": fighters, "challenges": len(results), "hits": hits,
+            "fighters": fighters, "challenges": len(results), "hits": hits, "shots": shots,
             "failures": failures, "profiles": profiles, "demo_sessions": n_demo,
             "cover": cover, "results_hits": sum(int(r.get("hits", {}).get("low", 0))
                                                 for r in results)}
+
+
+def _pct(k: int, n: int) -> str:
+    return f"{k / n:.0%}" if n else "-"
+
+
+def aim_stats(shots: list[Shot]) -> dict:
+    n = len(shots)
+    return {"n": n, "on": sum(s.on_target for s in shots), "dmg": sum(s.damaging for s in shots),
+            "lined": sum(s.lined_up for s in shots)}
+
+
+def aim_markdown(by_challenge: dict[str, list[Shot]], worst: int = 6,
+                 min_shots: int = 20) -> list[str]:
+    shots = [s for ss in by_challenge.values() for s in ss]
+    if not shots:
+        return []
+    a = aim_stats(shots)
+    lines = ["", "## Aim (player tears)", "",
+             f"- {a['n']} tears scored: **{_pct(a['on'], a['n'])} on target** "
+             f"({_pct(a['dmg'], a['n'])} on an enemy that could be hurt); "
+             f"{_pct(a['lined'], a['n'])} had an enemy lined up when fired", "",
+             "| nearest enemy at firing | tears | on target | lined up | on target when lined up |",
+             "|---|---|---|---|---|"]
+    rows = [(label, [s for s in shots if lo <= s.dist < hi]) for lo, hi, label in AIM_BINS]
+    rows += [("moving", [s for s in shots if s.moving and s.dist < 1e9]),
+             ("still", [s for s in shots if not s.moving and s.dist < 1e9])]
+    for label, ss in rows:
+        st = aim_stats(ss)
+        lined = [s for s in ss if s.lined_up]
+        lines.append(f"| {label} | {st['n']} | {_pct(st['on'], st['n'])} | "
+                     f"{_pct(st['lined'], st['n'])} | "
+                     f"{_pct(sum(s.on_target for s in lined), len(lined))} |")
+    ranked = sorted(((c, aim_stats(ss)) for c, ss in by_challenge.items()
+                     if len(ss) >= min_shots), key=lambda kv: kv[1]["on"] / kv[1]["n"])
+    if ranked:
+        lines += ["", f"Least accurate challenges (at least {min_shots} tears): "
+                  + ", ".join(f"{c} {_pct(st['on'], st['n'])} of {st['n']}"
+                              for c, st in ranked[:worst])]
+    return lines
 
 
 def report_markdown(t: dict) -> str:
@@ -493,6 +643,8 @@ def report_markdown(t: dict) -> str:
     if odd_rooms:
         lines += ["", "Hits in non-1x1 rooms (the sim lays out 1x1 only): "
                       + ", ".join(f"shape {s} x{c}" for s, c in odd_rooms.most_common())]
+
+    lines += aim_markdown(t.get("shots") or {})
 
     if t["failures"]:
         lines += ["", "## Failed challenges", "",
