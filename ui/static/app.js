@@ -271,6 +271,23 @@ loaders.control = params => {
 function runPreset(cmd, values) { go("control", { cmd, values: JSON.stringify(values) }); }
 
 // ------------------------------------------------------------------ sessions
+// ------------------------------------------------------------------ archived (tools.archive)
+// What the current schema can't use, moved into _archive/ folders: shown in a
+// collapsed section under each list, details only (their actions would fail).
+let ARCH = { runs: [], datasets: [], sessions: [] };
+const isArchived = p => /(^|\/)_archive\//.test(p || "");
+function archivedSection(el, title, items, head, attrs, cells, isSel = () => false) {
+  el.hidden = !items.length;
+  if (!items.length) { el.innerHTML = ""; return; }
+  const open = el.open;
+  el.innerHTML = `<summary>${esc(title)} (${items.length})
+      <span class="muted small">· moved by tools.archive: on an older schema, so details only</span></summary>
+    <div class="tablewrap" style="max-height:40vh;margin-top:8px"><table><thead><tr>${head}<th>why</th><th>archived</th></tr></thead><tbody>
+      ${items.map(x => `<tr class="clickable${isSel(x) ? " sel" : ""}" ${attrs(x)}>${cells(x)}<td class="small">${esc(x.reason || "")}</td><td class="small">${esc(x.archived || "")}</td></tr>`).join("")}
+    </tbody></table></div>`;
+  el.open = open;
+}
+
 const sessionsEl = $("#tab-sessions");
 sessionsEl.innerHTML = `
   <div class="toolbar"><h2 style="margin:0">Sessions</h2>
@@ -278,10 +295,12 @@ sessionsEl.innerHTML = `
     <button id="s-analyze">Analyze unanalyzed</button><button id="s-refresh">Refresh</button>
     <span class="muted small" id="s-note"></span></div>
   <div class="card tablewrap" style="max-height:44vh"><table id="s-table"></table></div>
+  <details class="card archived" id="s-arch" hidden></details>
   <div id="s-detail" style="margin-top:14px"></div>`;
 
 async function loadSessions() {
-  const r = await api("/api/sessions");
+  const [r, arch] = await Promise.all([api("/api/sessions"), api("/api/archived")]);
+  ARCH = arch;
   S.sessions = r.sessions.map(s => ({ ...s, stale: s.schema != null && s.schema !== r.schema_version }));
   S.schema = r.schema_version;
   replay.setSessions(S.sessions, replay.path);
@@ -307,7 +326,14 @@ function renderSessionTable(selected) {
         <td class="num">${s.size_mb}</td>
         <td><button class="small" data-act="replay">Replay</button>${s.stale ? ' <button class="small" data-act="reencode">Re-encode</button>' : ""}</td></tr>`;
     }).join("") + "</tbody>";
+  archivedSection($("#s-arch"), "Archived sessions", ARCH.sessions.filter(s => !kind || s.kind === kind),
+    "<th>when</th><th>kind</th><th>session</th><th>schema</th><th class=\"num\">MB</th>",
+    s => `data-path="${esc(s.path)}"`,
+    s => `<td>${esc(s.when)}</td><td>${esc(s.kind)}</td><td class="mono">${esc(s.name)}</td>
+      <td>${s.schema == null ? "–" : `<span class="badge warn">v${s.schema}</span>`}</td><td class="num">${s.size_mb}</td>`,
+    s => s.path === selected);
 }
+$("#s-arch").onclick = e => { const tr = e.target.closest("tr[data-path]"); if (tr) go("sessions", { path: tr.dataset.path }); };
 
 $("#s-table").onclick = e => {
   const tr = e.target.closest("tr[data-path]"); if (!tr) return;
@@ -349,7 +375,8 @@ async function showSession(path) {
   el.innerHTML = `
     <div class="card stack">
       <div class="toolbar" style="margin:0"><h2 style="margin:0">${esc(path)}</h2>${Object.keys(s.players).map(chip).join(" ")}
-        <button class="primary" id="sd-replay" style="margin-left:auto">Open replay</button><button id="sd-refresh" class="small">Re-analyze</button></div>
+        ${isArchived(path) ? '<span class="badge warn">archived: older schema, so no replay (the original session has the same raw log)</span>' : ""}
+        ${isArchived(path) ? "" : '<button class="primary" id="sd-replay" style="margin-left:auto">Open replay</button>'}<button id="sd-refresh" class="small">Re-analyze</button></div>
       <div class="tiles">${tile("steps", s.steps)}${tile("minutes", s.minutes)}${tile("runs", s.episodes)}${tile("deaths", s.deaths)}
         ${tile("rooms", s.rooms)}${tile("hits", s.hits)}${tile("hits / room", num(s.hits_per_room))}${tile("max stage", s.max_stage)}
         ${tile("mean fps", s.fps ?? "–")}${tile("mod", s.mod)}</div>
@@ -370,7 +397,7 @@ async function showSession(path) {
   hbars($("#sd-room"), { title: "Hits by room type", items: items(a.hits_by.room), color: "var(--s3)" });
   lineChart($("#sd-fps"), { title: "Game speed (fps; 30 = full speed)", xLabel: "minute", series: [{ name: "fps", color: "var(--s1)", points: a.perf.map(r => [r.t, r.fps == null ? null : +r.fps.toFixed(1)]) }] });
   lineChart($("#sd-lua"), { title: "Mod Lua cost per obs (ms)", xLabel: "minute", yMin: 0, series: [{ name: "lua ms", color: "var(--s2)", points: a.perf.filter(r => r.lua_ms != null).map(r => [r.t, +r.lua_ms.toFixed(2)]) }] });
-  $("#sd-replay").onclick = () => go("replay", { path });
+  if ($("#sd-replay")) $("#sd-replay").onclick = () => go("replay", { path });
   $("#sd-refresh").onclick = async () => { await api(`/api/session/analysis?path=${encodeURIComponent(path)}&refresh=true`); showSession(path); };
   el.onclick = e => { const tr = e.target.closest("tr[data-step]"); if (tr) go("replay", { path, step: tr.dataset.step }); };
 }
@@ -450,11 +477,13 @@ trainEl.innerHTML = `
     <button class="primary" id="t-train">Train BC…</button><button id="t-dataset">Build dataset…</button>
     <span class="muted small">Tick runs to overlay their curves and diff their configs.</span></div>
   <div class="card tablewrap"><table id="t-table"></table></div>
+  <details class="card archived" id="t-arch" hidden></details>
   <div class="grid2" style="margin-top:14px"><div id="t-c1"></div><div id="t-c2"></div><div id="t-c3"></div><div id="t-c4"></div></div>
   <div id="t-diff" style="margin-top:14px"></div>
   <div id="t-detail" style="margin-top:14px"></div>
   <h2 style="margin-top:22px">BC datasets</h2>
   <div class="card tablewrap"><table id="t-data"></table></div>
+  <details class="card archived" id="t-data-arch" hidden></details>
   <div id="t-datadetail" style="margin-top:10px"></div>`;
 let RUNS = [], DATASETS = [];
 const runCache = {};
@@ -490,14 +519,34 @@ $("#t-table").onclick = e => {
   else if (act === "agent") runPreset("agent", { task: "fight", policy: r.policy });
   else go("training", { run: r.name });
 };
+function renderArchivedRuns(selected) {
+  archivedSection($("#t-arch"), "Archived runs", ARCH.runs,
+    "<th>run</th><th>data</th><th class=\"num\">epochs</th>",
+    r => `data-run="${esc(r.name)}"`,
+    r => `<td>${chip(r.label)}</td><td class="mono small">${esc(r.data || "")}</td><td class="num">${r.epochs}</td>`,
+    r => r.name === selected);
+  archivedSection($("#t-data-arch"), "Archived datasets", ARCH.datasets,
+    "<th>dataset</th><th>built</th><th>schema</th><th class=\"num\">sessions</th><th class=\"num\">train</th><th class=\"num\">val</th>",
+    d => `data-ds="${esc(d.path)}"`,
+    d => `<td class="mono">${esc(d.name)}</td><td>${esc(d.built || "")}</td><td><span class="badge warn">v${d.schema ?? "?"}</span></td>
+      <td class="num">${d.sessions.length}</td><td class="num">${d.samples.train}</td><td class="num">${d.samples.val}</td>`);
+}
+$("#t-arch").onclick = e => { const tr = e.target.closest("tr[data-run]"); if (tr) go("training", { run: tr.dataset.run }); };
+$("#t-data-arch").onclick = e => {
+  const tr = e.target.closest("tr[data-ds]"); if (!tr) return;
+  const d = ARCH.datasets.find(x => x.path === tr.dataset.ds);
+  $("#t-datadetail").innerHTML = `<div class="card"><span class="badge warn">archived: ${esc(d.reason || "older schema")}</span>${markdown(d.summary)}</div>`;
+};
 async function showRun(name) {
   const d = await runDetail(name);
+  const arch = isArchived(name) ? ARCH.runs.find(r => r.name === name) || {} : null;
+  const live = d.policy && !arch;      // an archived policy won't load: no game actions
   $("#t-detail").innerHTML = `<div class="card">
-    <div class="toolbar" style="margin:0">${chip(d.name)}${d.policy ? `<button class="primary" id="tr-rooms">Room eval with this policy</button><button id="tr-agent">Fight in game</button>` : ""}</div>
+    <div class="toolbar" style="margin:0">${chip(d.name)}${arch ? `<span class="badge warn">archived: ${esc(arch.reason || "older schema")}</span>` : ""}${live ? `<button class="primary" id="tr-rooms">Room eval with this policy</button><button id="tr-agent">Fight in game</button>` : ""}</div>
     ${d.evals.length ? `<h3>Evals with this fighter</h3><div class="tablewrap"><table><thead><tr><th>run</th><th>kind</th><th class="num">cleared</th><th class="num">hits/room</th></tr></thead><tbody>${d.evals.map(e => `<tr class="clickable" data-eval="${esc(e.path)}"><td class="mono">${esc(e.name)}</td><td>${esc(e.kind)}</td><td class="num">${e.k}/${e.n}</td><td class="num">${num(e.hpr)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="muted">Not evaluated in the game yet.</p>'}
     ${markdown(d.summary)}</div>`;
   $("#t-detail").onclick = e => { const tr = e.target.closest("[data-eval]"); if (tr) go("evals", { path: tr.dataset.eval }); };
-  if (d.policy) {
+  if (live) {
     $("#tr-rooms").onclick = () => runPreset("rooms", { policy: d.policy });
     $("#tr-agent").onclick = () => runPreset("agent", { task: "fight", policy: d.policy });
   }
@@ -517,10 +566,10 @@ $("#t-data").onclick = e => {
 $("#t-train").onclick = () => runPreset("bc", {});
 $("#t-dataset").onclick = () => runPreset("dataset", {});
 loaders.training = async params => {
-  [RUNS, DATASETS] = await Promise.all([api("/api/runs"), api("/api/datasets")]);
+  [RUNS, DATASETS, ARCH] = await Promise.all([api("/api/runs"), api("/api/datasets"), api("/api/archived")]);
   Object.keys(runCache).forEach(k => delete runCache[k]);
   const sel = params.get("run");
-  renderRuns(sel); renderDatasets();
+  renderRuns(sel); renderDatasets(); renderArchivedRuns(sel);
   if (sel) { const box = [...document.querySelectorAll(".tsel")].find(x => x.value === sel); if (box) box.checked = true; showRun(sel); }
   renderRunCharts();
 };
