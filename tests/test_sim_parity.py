@@ -108,6 +108,13 @@ def test_parity_poop_fires_and_spikes():
     rollout(cfg, n_envs=16, n_steps=40, seed=5, check_every=4)
 
 
+def test_parity_chargers_and_guards():
+    cfg = C.SimConfig(n_enemies=(6, 12), arch_probs=(0.1, 0.1, 0.4, 0.0, 0.4),
+                      guard_probs=(0.25, 0.25, 0.25, 0.25), shot_period=(10.0, 20.0),
+                      guard_open=(5.0, 15.0), guard_closed=(5.0, 15.0))
+    rollout(cfg, n_envs=16, n_steps=40, seed=21, check_every=4)
+
+
 def test_parity_hoppers_in_the_air():
     # All hoppers, half of them intangible in the air: jumping, is_intangible, height.
     cfg = C.SimConfig(n_enemies=(4, 10), arch_probs=(0.0, 0.0, 0.0, 1.0), hop_ghost_prob=0.5,

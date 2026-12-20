@@ -56,7 +56,9 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
              for i, (c, r) in enumerate(C.DOOR_TILES) if s.tiles[r, c] == C.DOOR]
     j = lambda a: ",".join(map(str, a.reshape(-1).tolist()))  # noqa: E731
 
-    attacking = C.attacking(s.en_arch, s.en_timer, s.en_telegraph)
+    attacking = C.attacking(s.en_arch, s.en_timer, s.en_telegraph, s.en_guard, s.en_open,
+                            s.en_dash)
+    vuln = C.vulnerable(s.en_guard, s.en_open)
     ghost = C.airborne_ghost(s.en_arch, s.en_hop_left, s.en_ghost)
     height = C.hop_height(s.en_arch, s.en_hop_left, s.en_hop_dur, s.en_hop_height, s.en_ghost)
     npcs = []
@@ -71,7 +73,7 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
             "size": float(s.en_radius[e]),
             "type": C.ARCH_ENTITY_TYPE[arch], "var": 0, "sub": 0,
             "hp": float(s.en_hp[e]), "max_hp": float(s.en_max_hp[e]),
-            "active": True, "vuln": True, "boss": bool(s.en_boss[e]),
+            "active": True, "vuln": bool(vuln[e]), "boss": bool(s.en_boss[e]),
             "flying": bool(s.en_flying[e]),
             # EntityCollisionClass 0 (none) in the air, 4 (all) otherwise.
             "invinc": False, "coll": 0 if ghost[e] else 4, "visible": True, "state": state,
