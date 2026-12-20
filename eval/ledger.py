@@ -31,6 +31,8 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
+from eval.suite_id import suite_of
+
 ROOT = Path(__file__).resolve().parents[1]
 UNSCORED = ("empty", "setup_failed", "retried")
 
@@ -155,6 +157,7 @@ def pool_results(dirs: list[Path]) -> tuple[dict, dict, list[str]]:
         if "challenge" in rows[0]:
             ids = sorted({r["challenge"] for r in rows})
             label = (f"{ids[0]}-{ids[-1]} ({len(ids)})" if ids else "-")
+            label = f"{suite_of(rows)}: {label}"
             g = rooms.setdefault((policy, label), {"rows": [], "dirs": []})
         else:
             g = floors.setdefault((policy, len(rows)), {"rows": [], "dirs": []})

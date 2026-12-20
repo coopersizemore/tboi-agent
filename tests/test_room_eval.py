@@ -6,7 +6,7 @@ import json
 
 from bridge.server import Bridge, Controller
 from eval.catalog import ITEM_ACTIVE, Catalog, CatalogController
-from eval.room_suite import draw_items, generate, load_holdout, write_suite
+from eval.room_suite import draw_items, generate, generate_full, load_holdout, room_key, write_suite
 from eval.run_rooms import ROOM_DEBUG_IDX, RoomEvalController, RoomSuite
 from tests.fixtures import raw_obs
 
@@ -98,7 +98,7 @@ def test_holdout_rooms_and_seeds_are_not_reused(tmp_path):
         tr = generate(cat, 10, rng_seed=1, holdout=(held_rooms, held_seeds))
     except ValueError:
         return    # the tiny fixture catalog can run out: that is the point of the check
-    assert not {(c["stage"], c["goto"]) for c in tr} & held_rooms
+    assert not {room_key(c) for c in tr} & held_rooms
     assert not {c["seed"] for c in tr} & held_seeds
 
 
@@ -308,3 +308,103 @@ def test_repeat_one_is_unchanged(tmp_path):
     ctl.act(raw_obs(room={"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": False}), 1)
     ctl.on_event(_ev("game_end", gameover=True))
     assert ctl.state == "done" and ctl.out_dirs == [tmp_path]
+
+
+# --------------------------------------------------------------------------- full-run floors
+
+def _full_catalog() -> Catalog:
+    from eval.catalog import FULL_FLOORS
+    cat = _catalog()
+    for i, (stage, stype) in enumerate(FULL_FLOORS):
+        cat.levels.append({"seed": f"FULL {i:04d}", "stage": stage, "stage_type": stype,
+                           "curses": 0, "rooms": [
+                               _room(2000 + i, stage_id=10 + i),
+                               _room(2000 + i, rtype=5, ents=(19,), stage_id=0)]})
+    return cat
+
+
+def test_stage_command_letters_and_chapters():
+    from eval.catalog import chapter, stage_command
+    assert [stage_command(1), stage_command(1, 1), stage_command(3, 4), stage_command(5, 5),
+            stage_command(10, 1)] == ["stage 1", "stage 1a", "stage 3c", "stage 5d", "stage 10a"]
+    assert [chapter(s) for s in range(1, 12)] == [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6]
+
+
+def test_generate_full_spreads_challenges_over_chapters_and_floors():
+    from eval.catalog import chapter
+    cat = _full_catalog()
+    cs = generate_full(cat, 60, rng_seed=0)
+    assert cs == generate_full(cat, 60, rng_seed=0)
+    assert [c["depth"] for c in cs] == [(i % 6) + 1 for i in range(60)]
+    assert sum(c["boss"] for c in cs) == 12
+    assert {c["depth"] for c in cs if c["boss"]} == set(range(1, 7))
+    for c in cs:
+        assert chapter(c["stage"]) == c["depth"] and len(c["items"]) == 2 * c["depth"]
+    assert any(c["stage_type"] for c in cs)                         # alt floors drawn too
+    # a holdout on the same goto but another floor is a different room
+    held = {(c["stage"], c["stage_type"], c["goto"]) for c in cs}
+    tr = generate_full(cat, 30, rng_seed=1, holdout=(held, set()))
+    assert not {room_key(c) for c in tr} & held
+
+
+def test_alt_floor_challenge_stages_with_a_letter_and_waits_for_its_stage_type():
+    suite = _suite(1)
+    suite.challenges[0] |= {"stage": 3, "stage_type": 4}
+    ctl = RoomEvalController(suite, None, agent=StubAgent())
+    ctl.act(raw_obs(), 0)
+    ctl.on_event(_ev("game_started", seed="RAND 0000", continued=False))
+    ctl.on_event(_ev("game_started", seed="ABCD EFGH", continued=False))
+    assert ctl.take_commands()[-1] == "stage 3c"
+    ctl.on_event(_ev("new_level", stage=3, stage_type=0))              # wrong floor: wait
+    assert ctl.state == "staging"
+    ctl.on_event(_ev("new_level", stage=3, stage_type=4))
+    assert ctl.state == "entering"
+
+
+def test_results_name_their_suite_and_old_rows_are_recognized(tmp_path):
+    from eval.suite_id import fingerprint, suite_of
+    suite = _suite(1)
+    suite.fingerprint = fingerprint(suite.challenges)
+    ctl = RoomEvalController(suite, tmp_path, agent=StubAgent())
+    _setup(ctl)
+    ctl.on_event(_ev("game_end", gameover=True))
+    row = json.loads((tmp_path / "results.jsonl").read_text().splitlines()[0])
+    assert row["suite"] == "t" and row["suite_fp"] == suite.fingerprint
+    assert suite_of([row]) == "t"
+    old = {"challenge": "r001", "goto": "d.1027", "run_seed": "9ZQ1 KQVF"}   # rooms.toml r001
+    assert suite_of([old]) == "rooms"
+    assert suite_of([{"challenge": "r001", "goto": "d.1", "run_seed": "X"}]) == "unknown"
+    assert suite_of([{"seed": "ABCD"}]) is None                             # a floor eval
+
+
+def test_aggregate_refuses_to_compare_runs_from_different_suites(tmp_path):
+    import pytest
+
+    from eval.aggregate import main
+    base = {"hits": {}, "hits_total": 0, "hits_per_room": 0, "rooms_entered": 1,
+            "floors_cleared": 0, "stage_reached": 1, "counts": {}, "outcome": "success"}
+    for name, suite in (("a", "rooms"), ("b", "rooms-wide")):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "results.jsonl").write_text(json.dumps(
+            base | {"seed": "r001", "challenge": "r001", "suite": suite}))
+    with pytest.raises(SystemExit, match="different room suites"):
+        main([str(tmp_path / "a"), "--vs", str(tmp_path / "b")])
+
+
+def test_catalog_controller_harvests_alt_floors(tmp_path):
+    ctl = CatalogController(Catalog(items=[{"id": 1}]), runs=1, path=tmp_path / "c.json",
+                            floors=[(1, 0), (3, 4)])
+    ctl.act(raw_obs(), 0)
+    ctl.on_event(_ev("game_started", seed="AAAA BBBB", continued=False))
+    assert ctl.take_commands() == ["restart 0", "stage 1"]
+    ctl.on_event(_ev("new_level", stage=1, stage_type=0))
+    ctl.on_event(_ev("catalog_rooms", seed="AAAA BBBB", stage=1, stage_type=0, curses=0,
+                     rooms=[_room(7)]))
+    assert ctl.take_commands()[-1] == "stage 3c"
+    ctl.on_event(_ev("new_level", stage=3, stage_type=4))
+    ctl.on_event(_ev("catalog_rooms", seed="AAAA BBBB", stage=3, stage_type=4, curses=0,
+                     rooms=[_room(8)]))
+    assert ctl.state == "done"
+    cat = Catalog.load(tmp_path / "c.json")
+    assert cat.floors() == [(1, 0), (3, 4)]
+    assert [r.goto for r in cat.floor_rooms(3, 4, False)] == ["d.8"]

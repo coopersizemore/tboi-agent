@@ -27,12 +27,12 @@ def test_pool_dedupes_baseline_copies_and_skips_assisted(tmp_path):
     assert [d.name for d in dirs].count("20261220-100000-a") == 1
     rooms, floors, skipped = ledger.pool_results(dirs)
     assert skipped == ["20261220-120000-a-takeover"] and not floors
-    a = rooms[("a", "r001-r002 (2)")]
+    a = rooms[("a", "unknown: r001-r002 (2)")]
     assert a["dirs"] == ["20261220-100000-a", "20261220-110000-a"]
     st = ledger.room_stats(a["rows"])
     assert (st["n"], st["cleared"], st["deaths"]) == (3, 2, 1)         # "empty" isn't scored
     assert st["hits"] == 2.0
-    b = ledger.room_stats(rooms[("b", "r001-r002 (2)")]["rows"])
+    b = ledger.room_stats(rooms[("b", "unknown: r001-r002 (2)")]["rows"])
     assert b["boss"] == (0, 1) and b["timeouts"] == 1
 
 

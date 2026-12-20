@@ -43,7 +43,9 @@ from agent.policy_combat import add_policy_args, combat_from_args
 from bridge import schema as S
 from bridge.server import Controller, serve
 from eval.aggregate import UNSCORED
+from eval.catalog import stage_command
 from eval.run_eval import RESULTS, count_summary, same_seed
+from eval.suite_id import fingerprint
 from tools.provenance import git_rev
 
 SUITES = Path(__file__).parent / "suites"
@@ -63,6 +65,7 @@ class RoomSuite:
     boss_steps: int
     enter_steps: int
     challenges: list[dict] = field(default_factory=list)
+    fingerprint: str = ""     # of the whole suite, before --start/--only
 
     @classmethod
     def load(cls, path: Path | str) -> RoomSuite:
@@ -71,9 +74,10 @@ class RoomSuite:
             c = tomllib.load(f)
         if c.get("kind") != "rooms":
             raise SystemExit(f"{path} is not a room suite (kind = \"rooms\")")
+        cs = list(c.get("challenge", []))
         return cls(path, c["name"], c.get("purpose", "eval"), int(c.get("character", 0)),
                    int(c["room_steps"]), int(c["boss_steps"]), int(c["enter_steps"]),
-                   list(c.get("challenge", [])))
+                   cs, fingerprint(cs))
 
 
 class RoomEvalController(Controller):
@@ -155,7 +159,7 @@ class RoomEvalController(Controller):
             elif self.state == "seeding":
                 if same_seed(seed, c["seed"]):
                     self._set("staging")
-                    self.commands.append(f"stage {c['stage']}")
+                    self.commands.append(stage_command(c["stage"], c.get("stage_type", 0)))
                 elif self.seed_tries < SEED_TRIES:
                     self.seed_tries += 1
                     print(f"got seed {seed!r}, wanted {c['seed']!r}; retrying")
@@ -163,7 +167,8 @@ class RoomEvalController(Controller):
                 else:
                     self._finish("setup_failed")
         elif name == "new_level" and self.state == "staging":
-            if int(msg.get("stage", 0)) == int(c["stage"]):
+            if (int(msg.get("stage", 0)) == int(c["stage"])
+                    and int(msg.get("stage_type", 0)) == int(c.get("stage_type", 0))):
                 self._set("entering")
                 self.commands.extend(f"giveitem c{i}" for i in c["items"])
                 self.commands.append(f"goto {c['goto']}")
@@ -294,9 +299,11 @@ class RoomEvalController(Controller):
         if not self.control_steps:
             counts = {}
         r = {
-            "seed": c["id"], "challenge": c["id"], "outcome": outcome, "player": self.player,
+            "seed": c["id"], "challenge": c["id"], "suite": self.suite.name,
+            "suite_fp": self.suite.fingerprint, "outcome": outcome, "player": self.player,
             "low_level": self.low_level, "run": self.run,
             "boss": c["boss"], "depth": c["depth"], "stage_reached": c["stage"],
+            "stage_type": int(c.get("stage_type", 0)),
             "goto": c["goto"], "run_seed": c["seed"], "items": c["items"],
             "variant_ok": self.variant_ok, "curses": self.curses,
             "steps": self.run_steps, "control_steps": self.control_steps,
@@ -348,8 +355,9 @@ class RoomEvalController(Controller):
             dirs = " ".join(d.as_posix() for d in self.out_dirs)
             print(f"all {len(self.out_dirs)} runs: {dirs}")
             print(f"pool them:   python -m eval.aggregate {dirs}")
-            if self.suite.path and self.suite.path.name == "rooms.toml":
-                print("vs scripted: python -m eval.aggregate eval/baselines/rooms-scripted/2* "
+            base = {"rooms": "rooms-scripted"}.get(self.suite.name)
+            if base:
+                print(f"vs scripted: python -m eval.aggregate eval/baselines/{base}/2* "
                       f"--vs {dirs}")
         print("room eval finished: type `quit`")
 
@@ -362,13 +370,14 @@ def summarize(results: list[dict], suite: RoomSuite, player: str, rev: str | Non
     lines = [
         f"# Room eval: {suite.name} ({player})",
         "",
+        f"- suite `{suite.name}` (fingerprint `{suite.fingerprint}`)",
         f"- commit `{rev or git_rev()}`, schema v{S.SCHEMA_VERSION}",
         f"- fighter (low level, when the bot plays): {low_level}",
         f"- challenges played: {len(results)}/{len(suite.challenges)}",
         f"- cleared: **{_ok(scored)}/{len(scored)}** "
         f"(normal {_ok(normal)}/{len(normal)}, boss {_ok(boss)}/{len(boss)})",
     ]
-    for d in (1, 2, 3):
+    for d in sorted({r["depth"] for r in scored}):
         rs = [r for r in scored if r["depth"] == d]
         if rs:
             lines.append(f"- depth {d}: {_ok(rs)}/{len(rs)}, hits per room "

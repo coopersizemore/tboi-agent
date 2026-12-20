@@ -1,16 +1,18 @@
 """Room and item catalog for the room eval, harvested from the real game.
 
-    python -m eval.catalog --runs 30        # game running, mod connected (~3 min)
+    python -m eval.catalog --runs 15        # game running, mod connected; every floor
+    python -m eval.catalog --runs 30 --floors classic   # Basement/Caves/Depths only (~3 min)
     -> eval/catalog/catalog.json            (appends to what is already there)
 
 The game's room and item data are packed (the bundled ResourceExtractor crashes
 on the current archives), and vanilla Lua can't list room configs. So the
 catalog is taken from floors the game actually generates: for each run,
-`restart 0`, then `stage 1`, `stage 3`, `stage 5` (Basement, Caves, Depths:
-depth 1-3, StageType 0 since `stage N` without a letter forces it), and after
-each the mod dumps every room on the floor (RoomConfig type, variant, shape,
-stage file, spawn entity types). Every room seen this way can be loaded again
-with `goto` on the same stage. The item config table is dumped once.
+`restart 0`, then `stage <n><letter>` for each floor in the list (`classic`:
+1, 3, 5 = Basement, Caves, Depths; `full`: every floor of a normal run, alt
+floors included, see FULL_FLOORS), and after each the mod dumps every room on
+the floor (RoomConfig type, variant, shape, stage file, spawn entity types).
+Every room seen this way can be loaded again with `goto` on the same floor
+(stage and StageType). The item config table is dumped once.
 
 Also exported: the pools the suite generator (eval/room_suite.py) draws from.
 """
@@ -32,6 +34,30 @@ ITEMS_TOML = Path(__file__).resolve().parents[1] / "agent" / "config" / "items.t
 
 # Depth (1 Basement, 2 Caves, 3 Depths) -> the LevelStage the rooms come from.
 DEPTH_STAGE = {1: 1, 2: 3, 3: 5}
+
+# StageType (enums.lua: ORIGINAL 0, WOTL 1, AFTERBIRTH 2, REPENTANCE 4, REPENTANCE_B 5)
+# -> the console's `stage` letter. `stage N` alone forces StageType 0.
+STAGE_LETTER = {0: "", 1: "a", 2: "b", 4: "c", 5: "d"}
+# A floor is (LevelStage, StageType). Chapters 1-3 (stages 1-6): the original floor, its
+# two Rebirth alts and the two Repentance alts (e.g. Basement, Cellar, Burning Basement,
+# Downpour, Dross). Womb (7-8): Womb, Utero, Scarred Womb, Corpse. Then Blue Womb (9),
+# Sheol / Cathedral (10), Dark Room / Chest (11). Left out: the Void (12: its rooms come
+# from other floors' files, so `goto d.N` there is not the catalogued room) and Home.
+CLASSIC_FLOORS = [(1, 0), (3, 0), (5, 0)]
+FULL_FLOORS = ([(s, t) for s in range(1, 7) for t in (0, 1, 2, 4, 5)]
+               + [(s, t) for s in (7, 8) for t in (0, 1, 2, 4)]
+               + [(9, 0), (10, 0), (10, 1), (11, 0), (11, 1)])
+
+
+def stage_command(stage: int, stage_type: int = 0) -> str:
+    return f"stage {int(stage)}{STAGE_LETTER[int(stage_type)]}"
+
+
+def chapter(stage: int) -> int:
+    """The run's chapter: 1-4 for stages 1-8 (two floors each), 5 for Blue Womb and
+    Sheol/Cathedral (9-10), 6 for Dark Room/Chest (11)."""
+    stage = int(stage)
+    return (stage + 1) // 2 if stage <= 8 else (5 if stage <= 10 else 6)
 
 ROOM_DEFAULT, ROOM_BOSS = 1, 5                    # RoomType
 ITEM_PASSIVE, ITEM_ACTIVE, ITEM_FAMILIAR = 1, 3, 4  # ItemType
@@ -79,6 +105,8 @@ class RoomEntry:
     stage_id: int
     name: str
     enemies: int          # spawn points holding an enemy type
+
+    stage_type: int = 0
 
     @property
     def boss(self) -> bool:
@@ -148,6 +176,38 @@ class Catalog:
                 out[(e.stage_id, e.type, e.variant)] = e
         return [out[k] for k in sorted(out)]
 
+    def floors(self) -> list[tuple[int, int]]:
+        """(stage, StageType) of every floor with a room dump, sorted."""
+        return sorted({(int(lv["stage"]), int(lv.get("stage_type", 0)))
+                       for lv in self.levels if lv.get("rooms")})
+
+    def floor_rooms(self, stage: int, stage_type: int, boss: bool) -> list[RoomEntry]:
+        """Like `rooms`, for one floor (stage, StageType); `depth` is its chapter."""
+        out: dict[tuple, RoomEntry] = {}
+        for lv in self.levels:
+            if (int(lv["stage"]), int(lv.get("stage_type", 0))) != (stage, stage_type):
+                continue
+            for r in lv.get("rooms") or []:
+                rtype = int(r.get("type", 0))
+                if rtype != (ROOM_BOSS if boss else ROOM_DEFAULT):
+                    continue
+                ents = r.get("ents") or []
+                enemies = sum(1 for t in ents if 10 <= int(t) < 1000 and int(t) not in NOT_ENEMIES)
+                if not boss and enemies == 0:
+                    continue
+                e = RoomEntry(chapter(stage), stage, rtype, int(r["variant"]),
+                              int(r.get("subtype", 0)), int(r.get("shape", 1)),
+                              int(r.get("stage_id", -1)), str(r.get("name", "")), enemies,
+                              stage_type)
+                out[(e.stage_id, e.type, e.variant)] = e
+        return [out[k] for k in sorted(out)]
+
+    def floor_seeds(self, stage: int, stage_type: int) -> list[str]:
+        """Seeds whose floor (stage, StageType) had no curse (sorted)."""
+        return sorted({lv["seed"] for lv in self.levels
+                       if (int(lv["stage"]), int(lv.get("stage_type", 0))) == (stage, stage_type)
+                       and lv.get("rooms") and lv.get("seed") and int(lv.get("curses", 0)) == 0})
+
     def seeds(self, depth: int) -> list[str]:
         """Seeds whose floor at this depth had no curse (sorted)."""
         return sorted({lv["seed"] for lv in self._levels(depth)
@@ -176,6 +236,12 @@ class Catalog:
                          f"{len(self.rooms(depth, False))} normal rooms, "
                          f"{len(self.rooms(depth, True))} boss rooms, "
                          f"{len(self.seeds(depth))} curse-free seeds")
+        extra = [f for f in self.floors() if f not in CLASSIC_FLOORS]
+        if extra:
+            normal = sum(len(self.floor_rooms(s, t, False)) for s, t in self.floors())
+            boss = sum(len(self.floor_rooms(s, t, True)) for s, t in self.floors())
+            lines.append(f"  all floors: {len(self.floors())} kinds ({len(extra)} beyond "
+                         f"the classic 3), {normal} normal rooms, {boss} boss rooms")
         if self.items:
             lines.append(f"  item pool: {len(self.item_pool())} "
                          f"({sum(int(i['type']) == ITEM_ACTIVE for i in self.item_pool())} active)")
@@ -190,18 +256,19 @@ def agent_blocklist(path: Path = ITEMS_TOML) -> set[int]:
 # --------------------------------------------------------------------------- harvest
 
 class CatalogController(Controller):
-    """restart -> stage 1 -> dump -> stage 3 -> dump -> stage 5 -> dump, `runs` times."""
+    """restart -> for each floor: `stage <n><letter>` -> dump; `runs` times."""
 
     HOTKEYS: dict[str, str] = {}
     STATE_STEPS = 600            # steps (40 s) in one state before starting over
 
-    def __init__(self, catalog: Catalog, runs: int, path: Path = CATALOG):
+    def __init__(self, catalog: Catalog, runs: int, path: Path = CATALOG,
+                 floors: list[tuple[int, int]] | None = None):
         self.catalog = catalog
         self.runs = runs
         self.path = path
         self.done_runs = 0
         self.state = "init"      # init | restarting | staging | dumping | done
-        self.stages = list(DEPTH_STAGE.values())
+        self.floors = list(floors or CLASSIC_FLOORS)
         self.stage_i = 0
         self.seed = ""
         self.commands: list[str | dict] = []
@@ -236,7 +303,11 @@ class CatalogController(Controller):
             self.stage_i = 0
             self._stage()
         elif name == "new_level" and self.state == "staging":
-            if int(msg.get("stage", 0)) == self.stages[self.stage_i]:
+            stage, stype = self.floors[self.stage_i]
+            if int(msg.get("stage", 0)) == stage:
+                got = int(msg.get("stage_type", stype))
+                if got != stype:
+                    print(f"catalog: `{stage_command(stage, stype)}` gave StageType {got}")
                 self._set("dumping")
                 self.commands.append({"name": "catalog", "args": {"what": "rooms"}})
         elif name == "catalog_rooms" and self.state == "dumping":
@@ -251,9 +322,9 @@ class CatalogController(Controller):
             level = {k: msg.get(k) for k in ("seed", "stage", "stage_type", "curses")}
             level["rooms"] = msg.get("rooms") or []
             if self.catalog.add_level(level):
-                self.added[level["stage"]] += 1
+                self.added[f"{level['stage']}.{level['stage_type']}"] += 1
         self.stage_i += 1
-        if self.stage_i < len(self.stages):
+        if self.stage_i < len(self.floors):
             self._stage()
             return
         self.done_runs += 1
@@ -281,7 +352,7 @@ class CatalogController(Controller):
 
     def _stage(self) -> None:
         self._set("staging")
-        self.commands.append(f"stage {self.stages[self.stage_i]}")
+        self.commands.append(stage_command(*self.floors[self.stage_i]))
 
     def _finish(self) -> None:
         self._set("done")
@@ -300,7 +371,9 @@ class CatalogController(Controller):
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Harvest the room/item catalog from the game")
-    p.add_argument("--runs", type=int, default=30, help="runs to harvest (3 floors each)")
+    p.add_argument("--runs", type=int, default=15, help="runs to harvest (each visits every floor)")
+    p.add_argument("--floors", choices=("full", "classic"), default="full",
+                   help="full: every floor of a run, alt floors included; classic: 1, 3, 5")
     p.add_argument("--catalog", default=str(CATALOG))
     p.add_argument("--port", type=int, default=S.DEFAULT_PORT)
     p.add_argument("--show", action="store_true", help="print the catalog summary and exit")
@@ -311,7 +384,9 @@ def main(argv: list[str] | None = None) -> None:
         return
     print(f"catalog: {cat.summary()}")
     args.mode, args.out, args.delay_ms, args.no_log = "control", "data/eval", 0.0, True
-    serve(args, CatalogController(cat, args.runs, Path(args.catalog)))
+    floors = FULL_FLOORS if args.floors == "full" else CLASSIC_FLOORS
+    print(f"catalog: {len(floors)} floors per run")
+    serve(args, CatalogController(cat, args.runs, Path(args.catalog), floors))
 
 
 if __name__ == "__main__":

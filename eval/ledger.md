@@ -1,6 +1,6 @@
 # Checkpoint ledger
 
-Generated 2026-12-20 00:35 by `python -m eval.ledger`. Real-game results are the source of truth; sim numbers are each run's own training sim (not comparable across sim versions).
+Generated 2026-12-20 01:09 by `python -m eval.ledger`. Real-game results are the source of truth; sim numbers are each run's own training sim (not comparable across sim versions).
 
 ## Policies
 
@@ -19,7 +19,7 @@ Generated 2026-12-20 00:35 by `python -m eval.ledger`. Real-game results are the
 
 Pooled over runs; normal and boss as cleared/played.
 
-### Challenges r001-r010 (10)
+### Challenges rooms: r001-r010 (10)
 
 | policy | runs | cleared | normal | boss | hits/room | deaths | timeouts |
 |---|---|---|---|---|---|---|---|
@@ -36,7 +36,7 @@ Pooled over runs; normal and boss as cleared/played.
 
 Sim (`20261220-003544.json`) vs real over 4 policies, Kendall's tau (+1 = same order): hits per room +1.00, clear rate +0.67.
 
-### Challenges r001-r050 (50)
+### Challenges rooms: r001-r050 (50)
 
 | policy | runs | cleared | normal | boss | hits/room | deaths | timeouts |
 |---|---|---|---|---|---|---|---|
@@ -45,13 +45,13 @@ Sim (`20261220-003544.json`) vs real over 4 policies, Kendall's tau (+1 = same o
 | `ppo-v12-400m` | 3 | 124/147 (84%) | 106/117 | 18/30 | 1.47 | 18 | 5 |
 | `m3-first-prev-false` | 3 | 70/147 (48%) | 70/117 | 0/30 | 4.91 | 74 | 2 |
 
-### Challenges r001-r001 (1)
+### Challenges rooms: r001-r001 (1)
 
 | policy | runs | cleared | normal | boss | hits/room | deaths | timeouts |
 |---|---|---|---|---|---|---|---|
 | `m3v2-cw20-prevoff` | 2 | 1/2 (50%) | 1/2 | 0/0 | 4.00 | 1 | 0 |
 
-### Challenges r001-r003 (3)
+### Challenges rooms: r001-r003 (3)
 
 | policy | runs | cleared | normal | boss | hits/room | deaths | timeouts |
 |---|---|---|---|---|---|---|---|

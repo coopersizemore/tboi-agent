@@ -34,6 +34,7 @@ class Run:
     commit: str
     results: list[dict]
     unscored: dict[str, int] | None = None
+    suite: str | None = None      # room suite name (eval/suite_id.py); None for floor evals
 
 
 def load_run(arg: str) -> Run:
@@ -52,7 +53,9 @@ def load_run(arg: str) -> Run:
     for r in results:
         if r["outcome"] in UNSCORED:
             unscored[r["outcome"]] = unscored.get(r["outcome"], 0) + 1
-    return Run(path.name, commit, [r for r in results if r["outcome"] not in UNSCORED], unscored)
+    from eval.suite_id import suite_of
+    return Run(path.name, commit, [r for r in results if r["outcome"] not in UNSCORED], unscored,
+               suite_of(results))
 
 
 def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
@@ -213,7 +216,15 @@ def main(argv: list[str] | None = None) -> None:
     def runs(xs: list[str]) -> list[Run]:
         return [load_run(x) for x in xs if not Path(x).is_file()]
 
-    text = report(runs(args.runs), runs(args.vs) if args.vs else None)
+    a, b = runs(args.runs), runs(args.vs) if args.vs else None
+    suites = {r.suite for r in a + (b or []) if r.suite}
+    if len(suites) > 1:
+        names = ", ".join(f"{r.name}: {r.suite}" for r in a + (b or []))
+        raise SystemExit(f"these runs come from different room suites ({names}); "
+                         "challenge ids only line up within one suite")
+    if suites:
+        print(f"suite: {suites.pop()}\n")
+    text = report(a, b)
     print(text)
     if args.out:
         Path(args.out).write_text(text, encoding="utf-8")

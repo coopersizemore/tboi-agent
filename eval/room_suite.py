@@ -10,6 +10,13 @@ a random normal room seen on that depth's floors (every `--boss-every`th
 challenge a random boss room instead), 2*N random items with at most one
 active, and a seed whose floor at that depth has no curse. A `--holdout` suite's
 rooms and seeds are never reused, so demos on a training suite stay off the eval.
+
+`--floors full` draws from every catalogued floor instead (alt floors, Womb,
+Blue Womb, Sheol/Cathedral, Dark Room/Chest): challenge i goes to chapter
+((i - 1) mod 6) + 1 (eval/catalog.py `chapter`), so chapters are equally
+represented, then a random floor of that chapter (e.g. Caves, Flooded Caves or
+Mines), room and seed. Its `depth` is the chapter (items: 2 per chapter) and
+it records `stage_type`; the eval stages it with the console letter.
 """
 
 from __future__ import annotations
@@ -21,7 +28,7 @@ import time
 import tomllib
 from pathlib import Path
 
-from eval.catalog import CATALOG, DEPTH_STAGE, ITEM_ACTIVE, Catalog, RoomEntry
+from eval.catalog import CATALOG, DEPTH_STAGE, ITEM_ACTIVE, Catalog, RoomEntry, chapter
 
 SUITES = Path(__file__).parent / "suites"
 ROOM_STEPS = 1800      # 2 min of decisions for a normal room
@@ -53,9 +60,57 @@ def load_holdout(paths: list[str]) -> tuple[set[tuple], set[str]]:
         with open(p, "rb") as f:
             suite = tomllib.load(f)
         for c in suite.get("challenge", []):
-            rooms.add((int(c["stage"]), c["goto"]))
+            rooms.add(room_key(c))
             seeds.add(str(c["seed"]))
     return rooms, seeds
+
+
+def room_key(c: dict) -> tuple[int, int, str]:
+    """A room's identity for holdouts: `goto d.N` means different rooms on different floors."""
+    return int(c["stage"]), int(c.get("stage_type", 0)), str(c["goto"])
+
+
+def generate_full(cat: Catalog, count: int, rng_seed: int, boss_every: int = 5,
+                  items_per_depth: int = 2, holdout: tuple[set, set] = (set(), set()),
+                  use_blocklist: bool = True) -> list[dict]:
+    """Challenges spread evenly over the run's chapters, from every catalogued floor."""
+    rng = random.Random(rng_seed)
+    held_rooms, held_seeds = holdout
+    pool = cat.item_pool(use_blocklist)
+    floors: dict[tuple[int, bool], list[tuple[int, int, list[RoomEntry], list[str]]]] = {}
+    for stage, stype in cat.floors():
+        seeds = [s for s in cat.floor_seeds(stage, stype) if s not in held_seeds]
+        if not seeds:
+            continue
+        for boss in (False, True):
+            rooms = [r for r in cat.floor_rooms(stage, stype, boss)
+                     if (stage, stype, r.goto) not in held_rooms]
+            if rooms:
+                floors.setdefault((chapter(stage), boss), []).append((stage, stype, rooms, seeds))
+    chapters = sorted({ch for ch, _ in floors})
+    if not chapters:
+        raise ValueError("no rooms or seeds left in the catalog")
+    out = []
+    for i in range(1, count + 1):
+        boss = boss_every > 0 and i % boss_every == 0
+        ch = chapters[(i - 1) % len(chapters)]
+        options = floors.get((ch, boss)) or [f for (c2, b), fs in floors.items()
+                                             if b == boss for f in fs]
+        if not options:
+            raise ValueError(f"no {'boss' if boss else 'normal'} rooms left in the catalog")
+        stage, stype, rooms, seeds = rng.choice(options)
+        room = rng.choice(rooms)
+        depth = chapter(stage)
+        items = draw_items(rng, pool, items_per_depth * depth)
+        out.append({
+            "id": f"r{i:03d}", "boss": boss, "depth": depth, "stage": stage,
+            "stage_type": stype, "seed": rng.choice(seeds), "goto": room.goto,
+            "room_type": room.type, "variant": room.variant, "shape": room.shape,
+            "room_name": room.name, "enemies": room.enemies,
+            "items": [int(it["id"]) for it in items],
+            "item_names": [str(it.get("name", "")) for it in items],
+        })
+    return out
 
 
 def generate(cat: Catalog, count: int, rng_seed: int, boss_every: int = 5,
@@ -70,7 +125,7 @@ def generate(cat: Catalog, count: int, rng_seed: int, boss_every: int = 5,
         seeds[depth] = [s for s in cat.seeds(depth) if s not in held_seeds]
         for boss in (False, True):
             rooms[depth, boss] = [r for r in cat.rooms(depth, boss)
-                                  if (stage, r.goto) not in held_rooms]
+                                  if (stage, 0, r.goto) not in held_rooms]
     out = []
     for i in range(1, count + 1):
         boss = boss_every > 0 and i % boss_every == 0
@@ -148,6 +203,9 @@ def main(argv: list[str] | None = None) -> None:
                    help="suites whose rooms and seeds must not be reused")
     p.add_argument("--allow-blocklisted", action="store_true",
                    help="also grant items the scripted agent can't use (agent/config/items.toml)")
+    p.add_argument("--floors", choices=("classic", "full"), default="classic",
+                   help="classic: Basement/Caves/Depths (depth 1-3); full: every catalogued "
+                        "floor, spread evenly over the run's 6 chapters")
     p.add_argument("--catalog", default=str(CATALOG))
     p.add_argument("--out", help="default: eval/suites/<name>.toml")
     args = p.parse_args(argv)
@@ -156,11 +214,13 @@ def main(argv: list[str] | None = None) -> None:
     if not cat.levels or not cat.items:
         p.error(f"{args.catalog} is empty: run `python -m eval.catalog` with the game open first")
     print(cat.summary())
-    challenges = generate(cat, args.count, args.rng, args.boss_every, args.items_per_depth,
-                          load_holdout(args.holdout), not args.allow_blocklisted)
+    gen = generate_full if args.floors == "full" else generate
+    challenges = gen(cat, args.count, args.rng, args.boss_every, args.items_per_depth,
+                     load_holdout(args.holdout), not args.allow_blocklisted)
     out = Path(args.out) if args.out else SUITES / f"{args.name}.toml"
     write_suite(out, args.name, args.purpose, args.rng, challenges, _rel(args.catalog))
-    by_depth = {d: sum(c["depth"] == d for c in challenges) for d in DEPTH_STAGE}
+    by_depth = {d: sum(c["depth"] == d for c in challenges)
+                for d in sorted({c["depth"] for c in challenges})}
     print(f"wrote {len(challenges)} challenges to {out} "
           f"({sum(c['boss'] for c in challenges)} boss; by depth {by_depth})")
 
