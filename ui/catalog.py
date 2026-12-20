@@ -301,7 +301,7 @@ def options() -> dict[str, list[str]]:
     demos = ["data/demos"] + [s for s in sess if s.startswith("data/demos/")]
     return {
         "suites": suites,
-        "policies": [r["policy"] for r in runs() if r["policy"]],
+        "policies": [p for r in runs() for p in (r["ppo"].get("best"), r["policy"]) if p],
         "sessions": sess,
         "demo_paths": demos,
         "evals": [rel(d) for d in sorted(eval_dirs(), key=lambda d: d.name, reverse=True)],

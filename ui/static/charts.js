@@ -1,6 +1,8 @@
 // Small SVG charts with hover tooltips and a table view; no libraries, so the
 // dashboard works offline. Colors are categorical CSS slots (--s1..--s8),
-// assigned per entity (a player or run name), never by rank.
+// assigned per entity (a player or run name), never by rank: human and scripted
+// keep 1 and 2, the fighters selected in the picker (fighters.js) take the rest.
+// Anyone else is grey, so a slot never goes to whichever name is drawn first.
 import { esc } from "./md.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -11,7 +13,6 @@ export function setColorOrder(names) {
   ["human", "scripted", ...names].forEach(n => { if (!slots.has(n) && slots.size < 8) slots.set(n, slots.size + 1); });
 }
 export function colorFor(name) {
-  if (!slots.has(name) && slots.size < 8) slots.set(name, slots.size + 1);
   return slots.has(name) ? `var(--s${slots.get(name)})` : "var(--text-muted)";
 }
 

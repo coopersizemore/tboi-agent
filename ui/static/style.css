@@ -145,3 +145,23 @@ td.heat { text-align: center; font-variant-numeric: tabular-nums; min-width: 64p
 .chip i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 details > summary { cursor: pointer; color: var(--text-2); }
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+
+/* fighter picker (fighters.js): one selection shared by every tab */
+.picker { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; margin-bottom: 14px; }
+.pk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.pk-title { margin-right: 2px; }
+.pk-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.pk-kind { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--text-muted); border: none; background: none; padding: 2px 4px; }
+.pk-kind:hover { color: var(--text); background: none; }
+.pk { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 2px 9px; border-radius: 999px; color: var(--text-muted); }
+.pk i { width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--text-muted); }
+.pk.on { color: var(--text); border-color: var(--text-muted); background: var(--surface-2); }
+.pk.on i { border-color: transparent; }
+.pk-actions { margin-left: auto; }
+.picker details { margin-top: 6px; }
+.picker details .pk-row { margin-top: 6px; }
+.chip .share { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+tr.total td { border-bottom: 2px solid var(--border); }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.seg button { border: none; border-radius: 0; padding: 4px 12px; }
+.seg button.on { background: var(--surface-2); font-weight: 600; }

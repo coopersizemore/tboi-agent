@@ -1,4 +1,5 @@
-import { colorFor, groupedBars, hbars, lineChart, setColorOrder } from "./charts.js";
+import { colorFor, groupedBars, hbars, lineChart } from "./charts.js";
+import { algoOf, filterOptions, focused, initFighters, isFocused, matchFilter, noteFighters, onFocusChange, picker } from "./fighters.js";
 import { esc, markdown } from "./md.js";
 import { createReplay } from "./replay.js";
 
@@ -25,7 +26,13 @@ const num = (v, d = 2) => v == null ? "–" : (+v).toFixed(d);
 const ago = t => { const s = Date.now() / 1000 - t; return s < 60 ? `${s | 0}s ago` : s < 3600 ? `${s / 60 | 0}m ago` : s < 86400 ? `${s / 3600 | 0}h ago` : new Date(t * 1000).toLocaleString(); };
 const dur = (a, b) => { const s = ((b || Date.now() / 1000) - a) | 0; return s < 60 ? `${s}s` : s < 3600 ? `${s / 60 | 0}m ${s % 60}s` : `${s / 3600 | 0}h ${(s % 3600) / 60 | 0}m`; };
 const tile = (k, v) => `<div class="tile"><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`;
-const chip = name => `<span class="chip"><i style="background:${colorFor(name)}"></i>${esc(name)}</span>`;
+const chip = (name, share) => `<span class="chip"><i style="background:${colorFor(name)}"></i>${esc(name)}${share != null ? ` <span class="share">${share}</span>` : ""}</span>`;
+// A session's players, most steps first, with each one's share when there are several.
+function playerChips(players) {
+  const tot = Object.values(players).reduce((a, b) => a + b, 0) || 1;
+  const es = Object.entries(players).sort((a, b) => b[1] - a[1]);
+  return es.map(([n, v]) => chip(n, es.length > 1 ? (v / tot < 0.01 ? "<1%" : pct(v / tot)) : null)).join(" ");
+}
 const $ = sel => document.querySelector(sel);
 
 const S = { commands: [], options: {}, schema: 0, jobs: [], job: null, ws: null, sessions: [], cmd: null, tab: null };
@@ -274,7 +281,7 @@ function runPreset(cmd, values) { go("control", { cmd, values: JSON.stringify(va
 const sessionsEl = $("#tab-sessions");
 sessionsEl.innerHTML = `
   <div class="toolbar"><h2 style="margin:0">Sessions</h2>
-    <select id="s-kind"><option value="">all kinds</option><option>demos</option><option>agent</option><option>eval</option></select>
+    <select id="s-kind"><option value="">all kinds</option></select><select id="s-who" title="who played the session"></select>
     <button id="s-analyze">Analyze unanalyzed</button><button id="s-refresh">Refresh</button>
     <span class="muted small" id="s-note"></span></div>
   <div class="card tablewrap" style="max-height:44vh"><table id="s-table"></table></div>
@@ -284,19 +291,23 @@ async function loadSessions() {
   const r = await api("/api/sessions");
   S.sessions = r.sessions.map(s => ({ ...s, stale: s.schema != null && s.schema !== r.schema_version }));
   S.schema = r.schema_version;
+  noteFighters(S.sessions.flatMap(s => Object.keys(s.summary?.players || {})));
+  const kinds = [...new Set(S.sessions.map(s => s.kind))], k = $("#s-kind").value;
+  $("#s-kind").innerHTML = `<option value="">all kinds</option>` + kinds.map(x => `<option ${x === k ? "selected" : ""}>${esc(x)}</option>`).join("");
   replay.setSessions(S.sessions, replay.path);
   return S.sessions;
 }
 
 function renderSessionTable(selected) {
-  const kind = $("#s-kind").value;
-  const rows = S.sessions.filter(s => !kind || s.kind === kind);
-  $("#s-note").textContent = `${rows.length} sessions · current schema v${S.schema}`;
+  const kind = $("#s-kind").value, who = $("#s-who").value;
+  $("#s-who").innerHTML = filterOptions(new Set(S.sessions.flatMap(s => Object.keys(s.summary?.players || {}))), who);
+  const rows = S.sessions.filter(s => (!kind || s.kind === kind) && (!who || matchFilter(who, Object.keys(s.summary?.players || {}))));
+  $("#s-note").textContent = `${rows.length} of ${S.sessions.length} sessions · current schema v${S.schema}`;
   $("#s-table").innerHTML = `<thead><tr><th>when</th><th>kind</th><th>session</th><th>played by</th><th class="num">steps</th><th class="num">min</th>
     <th class="num">runs</th><th class="num">rooms</th><th class="num">hits/room</th><th class="num">fps</th><th>schema</th><th class="num">MB</th><th></th></tr></thead><tbody>` +
     rows.map(s => {
       const m = s.summary;
-      const players = m ? Object.keys(m.players).map(chip).join(" ") : '<span class="muted small">not analyzed</span>';
+      const players = m ? playerChips(m.players) : '<span class="muted small">not analyzed</span>';
       const fpsCls = m?.fps != null && m.fps < 27 ? "bad" : "";
       return `<tr class="clickable ${selected === s.path ? "sel" : ""}" data-path="${esc(s.path)}">
         <td>${esc(s.when)}</td><td>${esc(s.kind)}</td><td class="mono">${esc(s.name)}</td><td>${players}</td>
@@ -317,6 +328,8 @@ $("#s-table").onclick = e => {
   else go("sessions", { path: p });
 };
 $("#s-kind").onchange = () => renderSessionTable();
+$("#s-who").onchange = () => renderSessionTable();
+onFocusChange(() => { if (S.sessions.length) renderSessionTable(new URLSearchParams(location.hash.split("?")[1] || "").get("path")); });
 $("#s-refresh").onclick = async () => { await loadSessions(); renderSessionTable(); };
 $("#s-analyze").onclick = () => analyzeMissing(S.sessions.filter(s => !s.summary).map(s => s.path), $("#s-note"), async () => { await loadSessions(); renderSessionTable(); });
 
@@ -348,7 +361,7 @@ async function showSession(path) {
   const s = a.summary;
   el.innerHTML = `
     <div class="card stack">
-      <div class="toolbar" style="margin:0"><h2 style="margin:0">${esc(path)}</h2>${Object.keys(s.players).map(chip).join(" ")}
+      <div class="toolbar" style="margin:0"><h2 style="margin:0">${esc(path)}</h2>${playerChips(s.players)}${s.setup_steps ? ` <span class="muted small" title="steps the eval harness drove: restart, seed, goto, between challenges, idle after the suite">+ ${s.setup_steps} setup steps</span>` : ""}
         <button class="primary" id="sd-replay" style="margin-left:auto">Open replay</button><button id="sd-refresh" class="small">Re-analyze</button></div>
       <div class="tiles">${tile("steps", s.steps)}${tile("minutes", s.minutes)}${tile("runs", s.episodes)}${tile("deaths", s.deaths)}
         ${tile("rooms", s.rooms)}${tile("hits", s.hits)}${tile("hits / room", num(s.hits_per_room))}${tile("max stage", s.max_stage)}
@@ -394,15 +407,16 @@ loaders.replay = async params => {
 const evalsEl = $("#tab-evals");
 evalsEl.innerHTML = `
   <div class="toolbar"><h2 style="margin:0">Evals</h2>
-    <select id="e-kind"><option value="">all</option><option value="rooms">room evals</option><option value="floors">floor evals</option></select>
+    <select id="e-kind"><option value="">all</option><option value="rooms">room evals</option><option value="floors">floor evals</option></select><select id="e-who"></select>
     <button id="e-compare" class="primary">Compare A vs B</button><button id="e-pool">Pool A</button>
     <span class="muted small">Tick runs into group A (e.g. a baseline's 3 runs) and B (the candidate's). One run is too noisy: use 3 per side.</span></div>
   <div class="card tablewrap" style="max-height:46vh"><table id="e-table"></table></div>
   <div id="e-detail" style="margin-top:14px"></div>`;
 let EVALS = [];
 function renderEvals(selected) {
-  const kind = $("#e-kind").value;
-  const rows = EVALS.filter(e => !kind || e.kind === kind);
+  const kind = $("#e-kind").value, who = $("#e-who").value;
+  $("#e-who").innerHTML = filterOptions(new Set(EVALS.map(e => e.fighter)), who);
+  const rows = EVALS.filter(e => (!kind || e.kind === kind) && matchFilter(who, [e.fighter]));
   $("#e-table").innerHTML = `<thead><tr><th>A</th><th>B</th><th>when</th><th>run</th><th>where</th><th>kind</th><th>fighter</th><th class="num">cleared</th><th class="num">rate</th><th class="num">hits/room</th><th class="num">min</th><th>commit</th></tr></thead><tbody>` +
     rows.map(e => `<tr class="clickable ${selected === e.path ? "sel" : ""}" data-path="${esc(e.path)}">
       <td><input type="checkbox" class="ga" value="${esc(e.path)}"></td><td><input type="checkbox" class="gb" value="${esc(e.path)}"></td>
@@ -411,6 +425,8 @@ function renderEvals(selected) {
       <td class="num">${num(e.hpr)}</td><td class="num">${e.wall_min}</td><td class="mono small">${esc(e.commit)}</td></tr>`).join("") + "</tbody>";
 }
 $("#e-kind").onchange = () => renderEvals();
+$("#e-who").onchange = () => renderEvals();
+onFocusChange(() => { if (EVALS.length && S.tab === "evals") renderEvals(); });
 $("#e-table").onclick = e => {
   if (e.target.matches("input")) return;
   const tr = e.target.closest("tr[data-path]"); if (tr) go("evals", { path: tr.dataset.path });
@@ -437,6 +453,7 @@ async function showEval(path) {
 }
 loaders.evals = async params => {
   EVALS = await api("/api/evals");
+  noteFighters(EVALS.map(e => e.fighter));
   EVALS.sort((x, y) => (x.group === "results" ? 0 : 1) - (y.group === "results" ? 0 : 1) || y.name.localeCompare(x.name));
   const p = params.get("path");
   renderEvals(p);
@@ -444,62 +461,112 @@ loaders.evals = async params => {
 };
 
 // ------------------------------------------------------------------ training
+// BC and PPO runs log different things (epochs and validation accuracy vs. env
+// steps and sim clear rate), so each gets its own table and curves.
 const trainEl = $("#tab-training");
 trainEl.innerHTML = `
   <div class="toolbar"><h2 style="margin:0">Training runs</h2>
-    <button class="primary" id="t-train">Train BC…</button><button id="t-dataset">Build dataset…</button>
-    <span class="muted small">Tick runs to overlay their curves and diff their configs.</span></div>
+    <span class="seg" id="t-algo"><button data-algo="ppo">PPO</button><button data-algo="bc">BC</button></span>
+    <button class="primary" id="t-train">Train BC…</button><button id="t-ppo">Train PPO…</button><button id="t-dataset">Build dataset…</button>
+    <span class="muted small">Tick runs to overlay their curves and diff their configs. The fighters selected on Insights start ticked.</span></div>
   <div class="card tablewrap"><table id="t-table"></table></div>
   <div class="grid2" style="margin-top:14px"><div id="t-c1"></div><div id="t-c2"></div><div id="t-c3"></div><div id="t-c4"></div></div>
   <div id="t-diff" style="margin-top:14px"></div>
   <div id="t-detail" style="margin-top:14px"></div>
-  <h2 style="margin-top:22px">BC datasets</h2>
+  <div id="t-datasets"><h2 style="margin-top:22px">BC datasets</h2>
   <div class="card tablewrap"><table id="t-data"></table></div>
-  <div id="t-datadetail" style="margin-top:10px"></div>`;
-let RUNS = [], DATASETS = [];
+  <div id="t-datadetail" style="margin-top:10px"></div></div>`;
+let RUNS = [], DATASETS = [], ALGO = null;
 const runCache = {};
 async function runDetail(name) { return runCache[name] ||= api(`/api/run?name=${encodeURIComponent(name)}`); }
+const millions = v => v == null ? "–" : v >= 1e6 ? (v / 1e6).toFixed(v >= 1e8 ? 0 : 1) + "M" : String(v);
+// The policy a run plays with: PPO's best sim checkpoint when there is one.
+const playPolicy = r => r.ppo?.best || r.policy;
 function renderRuns(selected) {
-  $("#t-table").innerHTML = `<thead><tr><th></th><th>run</th><th>data</th><th class="num">epochs</th><th class="num">best</th><th class="num">val loss</th><th class="num">move bal acc</th><th class="num">shoot bal acc</th><th class="num">start recall</th><th>policy</th><th></th></tr></thead><tbody>` +
-    RUNS.map((r, k) => `<tr class="clickable ${selected === r.name ? "sel" : ""}" data-run="${esc(r.name)}">
-      <td><input type="checkbox" class="tsel" value="${esc(r.name)}" ${k < 3 ? "checked" : ""}></td><td>${chip(r.name)}</td><td class="mono small">${esc(r.data || "")}</td>
-      <td class="num">${r.epochs}</td><td class="num">${r.best_epoch ?? "–"}</td><td class="num">${num(r.val_loss, 3)}</td>
-      <td class="num">${pct(r.move_bal)}</td><td class="num">${pct(r.shoot_bal)}</td><td class="num">${pct(r.start_recall)}</td>
-      <td>${r.policy ? '<span class="badge good">npz</span>' : r.finished ? "" : '<span class="badge accent">training</span>'}</td>
-      <td>${r.policy ? `<button class="small" data-act="rooms">Room eval</button> <button class="small" data-act="agent">Fight</button>` : ""}</td></tr>`).join("") + "</tbody>";
+  document.querySelectorAll("#t-algo button").forEach(b => b.classList.toggle("on", b.dataset.algo === ALGO));
+  $("#t-datasets").hidden = ALGO !== "bc";
+  $("#t-train").classList.toggle("primary", ALGO === "bc");
+  $("#t-ppo").classList.toggle("primary", ALGO === "ppo");
+  const rows = RUNS.filter(r => r.algo === ALGO);
+  const ticked = new Set(rows.filter(r => isFocused(r.name)).map(r => r.name));
+  if (!ticked.size) rows.slice(0, 3).forEach(r => ticked.add(r.name));
+  if (selected) ticked.add(selected);
+  const box = r => `<td><input type="checkbox" class="tsel" value="${esc(r.name)}" ${ticked.has(r.name) ? "checked" : ""}></td>`;
+  const acts = r => `<td>${r.policy ? `<button class="small" data-act="rooms">Room eval</button> <button class="small" data-act="agent">Fight</button>` : ""}</td>`;
+  const npz = r => r.policy ? `<span class="badge good">${r.ppo?.best ? "best.npz" : "npz"}</span>` : r.finished || r.algo === "ppo" ? "" : '<span class="badge accent">training</span>';
+  if (ALGO === "ppo") {
+    $("#t-table").innerHTML = `<thead><tr><th></th><th>run</th><th>init</th><th class="num">steps</th><th class="num">clear (last)</th><th class="num">hits/ep</th><th class="num">deaths</th><th class="num">best sim clear</th><th class="num">best hits/room</th><th>policy</th><th></th></tr></thead><tbody>` +
+      rows.map(r => { const q = r.ppo || {}; return `<tr class="clickable ${selected === r.name ? "sel" : ""}" data-run="${esc(r.name)}">${box(r)}<td>${chip(r.name)}</td>
+        <td class="mono small">${esc((q.init || "").replace(/^runs\//, "").replace(/\/(policy|best)\.npz$/, "") || "scratch")}</td>
+        <td class="num" title="${q.steps ?? ""} of ${q.target_steps ?? "?"}">${millions(q.steps)}${q.target_steps && q.steps < q.target_steps * 0.99 ? ` <span class="muted">/ ${millions(q.target_steps)}</span>` : ""}</td>
+        <td class="num">${pct(q.clear_rate)}</td><td class="num">${num(q.hits_per_ep)}</td><td class="num">${pct(q.death_rate)}</td>
+        <td class="num">${pct(q.best_clear)}</td><td class="num">${num(q.best_hpr)}</td><td>${npz(r)}</td>${acts(r)}</tr>`; }).join("") + "</tbody>";
+  } else {
+    $("#t-table").innerHTML = `<thead><tr><th></th><th>run</th><th>data</th><th class="num">epochs</th><th class="num">best</th><th class="num">val loss</th><th class="num">move bal acc</th><th class="num">shoot bal acc</th><th class="num">start recall</th><th>policy</th><th></th></tr></thead><tbody>` +
+      rows.map(r => `<tr class="clickable ${selected === r.name ? "sel" : ""}" data-run="${esc(r.name)}">${box(r)}<td>${chip(r.name)}</td><td class="mono small">${esc(r.data || "")}</td>
+        <td class="num">${r.epochs}</td><td class="num">${r.best_epoch ?? "–"}</td><td class="num">${num(r.val_loss, 3)}</td>
+        <td class="num">${pct(r.move_bal)}</td><td class="num">${pct(r.shoot_bal)}</td><td class="num">${pct(r.start_recall)}</td>
+        <td>${npz(r)}</td>${acts(r)}</tr>`).join("") + "</tbody>";
+  }
+  if (!rows.length) $("#t-table").innerHTML += `<tbody><tr><td class="muted" colspan="11">no ${ALGO.toUpperCase()} runs</td></tr></tbody>`;
+}
+// PPO logs every update (thousands of rows): average into at most ~300 bins of
+// env steps shared by all ticked runs, so their points line up in the tooltip.
+function binned(ds, key) {
+  const maxSteps = Math.max(1, ...ds.flatMap(d => d.metrics.map(m => m.steps || 0)));
+  const bin = Math.max(1e6, Math.ceil(maxSteps / 300 / 1e6) * 1e6);
+  return ds.map(d => {
+    const acc = new Map();
+    d.metrics.forEach(m => { if (m[key] == null) return; const b = Math.round(m.steps / bin) * bin / 1e6; const a = acc.get(b) || [0, 0]; a[0] += +m[key]; a[1]++; acc.set(b, a); });
+    return { name: d.name, points: [...acc].sort((a, b) => a[0] - b[0]).map(([x, [sum, n]]) => [x, +(sum / n).toFixed(4)]) };
+  });
 }
 async function renderRunCharts() {
   const names = [...document.querySelectorAll(".tsel:checked")].map(x => x.value);
   const ds = await Promise.all(names.map(runDetail));
-  const series = key => ds.map(d => ({ name: d.name, points: d.metrics.filter(m => m[key] != null).map(m => [m.epoch, +(+m[key]).toFixed(4)]) }));
-  lineChart($("#t-c1"), { title: "Validation loss", xLabel: "epoch", series: series("val_loss") });
-  lineChart($("#t-c2"), { title: "Train loss", xLabel: "epoch", series: series("train_loss") });
-  lineChart($("#t-c3"), { title: "Move balanced accuracy (val)", xLabel: "epoch", series: series("val_move_bal"), yFormat: v => (v * 100).toFixed(0) + "%" });
-  lineChart($("#t-c4"), { title: "Shoot balanced accuracy (val)", xLabel: "epoch", series: series("val_shoot_bal"), yFormat: v => (v * 100).toFixed(0) + "%" });
+  const p100 = v => (v * 100).toFixed(0) + "%";
+  if (ALGO === "ppo") {
+    lineChart($("#t-c1"), { title: "Sim eval clear rate (greedy, fixed rooms)", xLabel: "env steps (M)", series: binned(ds, "eval_clear_rate"), yFormat: p100 });
+    lineChart($("#t-c2"), { title: "Sim eval hits per room", xLabel: "env steps (M)", series: binned(ds, "eval_hits_per_room"), yMin: 0 });
+    lineChart($("#t-c3"), { title: "Rollout clear rate (sampled actions)", xLabel: "env steps (M)", series: binned(ds, "clear_rate"), yFormat: p100 });
+    lineChart($("#t-c4"), { title: "Policy entropy", xLabel: "env steps (M)", series: binned(ds, "entropy") });
+  } else {
+    const series = key => ds.map(d => ({ name: d.name, points: d.metrics.filter(m => m[key] != null).map(m => [m.epoch, +(+m[key]).toFixed(4)]) }));
+    lineChart($("#t-c1"), { title: "Validation loss", xLabel: "epoch", series: series("val_loss") });
+    lineChart($("#t-c2"), { title: "Train loss", xLabel: "epoch", series: series("train_loss") });
+    lineChart($("#t-c3"), { title: "Move balanced accuracy (val)", xLabel: "epoch", series: series("val_move_bal"), yFormat: p100 });
+    lineChart($("#t-c4"), { title: "Shoot balanced accuracy (val)", xLabel: "epoch", series: series("val_shoot_bal"), yFormat: p100 });
+  }
   // config diff
   const flat = (o, pre = "") => Object.entries(o || {}).flatMap(([k, v]) => v && typeof v === "object" && !Array.isArray(v) ? flat(v, pre + k + ".") : [[pre + k, JSON.stringify(v)]]);
   const cfgs = ds.map(d => Object.fromEntries(flat(d.config).filter(([k]) => k !== "name")));
   const keys = [...new Set(cfgs.flatMap(c => Object.keys(c)))].filter(k => new Set(cfgs.map(c => c[k])).size > 1).sort();
   $("#t-diff").innerHTML = ds.length < 2 ? "" : `<div class="card"><h3 style="margin-top:0">Config differences between the ticked runs</h3>${keys.length ? `<div class="tablewrap"><table><thead><tr><th>key</th>${ds.map(d => `<th>${chip(d.name)}</th>`).join("")}</tr></thead><tbody>${keys.map(k => `<tr><td class="mono">${esc(k)}</td>${cfgs.map(c => `<td class="mono">${esc(c[k] ?? "–")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : '<div class="muted">identical configs</div>'}</div>`;
 }
+$("#t-algo").onclick = e => {
+  const b = e.target.closest("[data-algo]"); if (!b || b.dataset.algo === ALGO) return;
+  ALGO = b.dataset.algo; localStorage.setItem("tboi.trainAlgo", ALGO);
+  $("#t-detail").innerHTML = ""; renderRuns(); renderRunCharts();
+};
 $("#t-table").onclick = e => {
   if (e.target.matches("input")) { renderRunCharts(); return; }
   const tr = e.target.closest("tr[data-run]"); if (!tr) return;
   const r = RUNS.find(x => x.name === tr.dataset.run), act = e.target.closest("[data-act]")?.dataset.act;
-  if (act === "rooms") runPreset("rooms", { policy: r.policy });
-  else if (act === "agent") runPreset("agent", { task: "fight", policy: r.policy });
+  if (act === "rooms") runPreset("rooms", { policy: playPolicy(r) });
+  else if (act === "agent") runPreset("agent", { task: "fight", policy: playPolicy(r) });
   else go("training", { run: r.name });
 };
 async function showRun(name) {
   const d = await runDetail(name);
+  const pol = playPolicy(d);
   $("#t-detail").innerHTML = `<div class="card">
-    <div class="toolbar" style="margin:0">${chip(d.name)}${d.policy ? `<button class="primary" id="tr-rooms">Room eval with this policy</button><button id="tr-agent">Fight in game</button>` : ""}</div>
+    <div class="toolbar" style="margin:0">${chip(d.name)}${pol ? `<button class="primary" id="tr-rooms">Room eval with this policy</button><button id="tr-agent">Fight in game</button><span class="muted small mono">${esc(pol)}</span>` : ""}</div>
     ${d.evals.length ? `<h3>Evals with this fighter</h3><div class="tablewrap"><table><thead><tr><th>run</th><th>kind</th><th class="num">cleared</th><th class="num">hits/room</th></tr></thead><tbody>${d.evals.map(e => `<tr class="clickable" data-eval="${esc(e.path)}"><td class="mono">${esc(e.name)}</td><td>${esc(e.kind)}</td><td class="num">${e.k}/${e.n}</td><td class="num">${num(e.hpr)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="muted">Not evaluated in the game yet.</p>'}
     ${markdown(d.summary)}</div>`;
   $("#t-detail").onclick = e => { const tr = e.target.closest("[data-eval]"); if (tr) go("evals", { path: tr.dataset.eval }); };
-  if (d.policy) {
-    $("#tr-rooms").onclick = () => runPreset("rooms", { policy: d.policy });
-    $("#tr-agent").onclick = () => runPreset("agent", { task: "fight", policy: d.policy });
+  if (pol) {
+    $("#tr-rooms").onclick = () => runPreset("rooms", { policy: pol });
+    $("#tr-agent").onclick = () => runPreset("agent", { task: "fight", policy: pol });
   }
 }
 function renderDatasets() {
@@ -515,83 +582,100 @@ $("#t-data").onclick = e => {
   else $("#t-datadetail").innerHTML = `<div class="card">${markdown(d.summary)}</div>`;
 };
 $("#t-train").onclick = () => runPreset("bc", {});
+$("#t-ppo").onclick = () => runPreset("ppo", {});
 $("#t-dataset").onclick = () => runPreset("dataset", {});
 loaders.training = async params => {
   [RUNS, DATASETS] = await Promise.all([api("/api/runs"), api("/api/datasets")]);
   Object.keys(runCache).forEach(k => delete runCache[k]);
-  const sel = params.get("run");
+  const sel = params.get("run"), selRun = RUNS.find(r => r.name === sel);
+  ALGO = selRun?.algo || ALGO || localStorage.getItem("tboi.trainAlgo") || RUNS[0]?.algo || "ppo";
   renderRuns(sel); renderDatasets();
-  if (sel) { const box = [...document.querySelectorAll(".tsel")].find(x => x.value === sel); if (box) box.checked = true; showRun(sel); }
+  if (sel) showRun(sel);
   renderRunCharts();
 };
 
 // ------------------------------------------------------------------ insights
+// Everything here shows the fighters selected in the picker (shared with the
+// other tabs); fetched once, re-drawn when the selection changes.
 const insEl = $("#tab-insights");
 insEl.innerHTML = `
   <div class="toolbar"><h2 style="margin:0">Insights</h2><span class="muted small" id="i-note"></span><button id="i-analyze">Analyze the rest</button></div>
+  <div id="i-picker"></div>
   <div class="stack">
     <div class="card"><h3 style="margin-top:0">Does the policy act like the human it cloned?</h3>
-      <p class="muted small" style="margin-top:0">Action frequencies on steps with an active enemy in the room, pooled over all analyzed sessions. Human = record-mode steps; scripted and policy runs = agent-controlled steps. A BC policy that matches the human will have bars of similar height.</p>
+      <p class="muted small" style="margin-top:0">Action frequencies on steps with an active enemy in the room, pooled over all analyzed sessions. Human = record-mode steps; scripted and policy runs = agent-controlled steps (eval setup excluded). Fighters with fewer than 200 such steps are left out. A BC policy that matches the human will have bars of similar height.</p>
       <div class="grid2"><div id="i-move"></div><div id="i-shoot"></div></div></div>
     <div class="card"><h3 style="margin-top:0">Where do hits happen?</h3>
-      <p class="muted small" style="margin-top:0">Share of each player's hits by what the agent was doing when hit (from the logged <code>dbg.mode</code>).</p>
+      <p class="muted small" style="margin-top:0">Share of each fighter's hits by what the agent was doing when hit (from the logged <code>dbg.mode</code>).</p>
       <div id="i-hits"></div></div>
     <div class="card"><h3 style="margin-top:0">Room-eval results by challenge</h3>
-      <p class="muted small" style="margin-top:0">Clears / attempts per challenge and fighter, pooled over runs. Stronger blue = cleared more often. Hover a cell for mean hits.</p>
+      <p class="muted small" style="margin-top:0">Clears / attempts per challenge and fighter, pooled over runs; totals first. Stronger blue = cleared more often. Hover a cell for mean hits.</p>
       <div id="i-rooms"></div></div>
     <div class="grid2"><div id="i-progress-rooms"></div><div id="i-progress-floors"></div></div>
     <div id="i-perf"></div>
   </div>`;
-let insightsBusy = false;
+picker($("#i-picker"));
+let insightsBusy = false, INS = null;
+onFocusChange(() => { if (INS && S.tab === "insights") renderInsights(); });
 loaders.insights = async () => {
   if (insightsBusy) return;
-  const d = await api("/api/insights");
+  const d = INS = await api("/api/insights");
+  noteFighters([...Object.keys(d.actions.players || {}), ...Object.keys(d.hits_by_mode), ...d.evals.map(e => e.fighter)]);
   $("#i-note").textContent = `${d.analyzed} sessions analyzed${d.missing.length ? `, ${d.missing.length} not yet` : ""}`;
   $("#i-analyze").hidden = !d.missing.length;
   $("#i-analyze").onclick = async () => {
     insightsBusy = true;
     await analyzeMissing(d.missing, $("#i-note"), async () => { insightsBusy = false; await loadSessions(); loaders.insights(); });
   };
-  const players = Object.entries(d.actions.players || {}).filter(([, p]) => p.n >= 200);
-  const groups = key => players.map(([name, p]) => { const tot = p[key].reduce((a, b) => a + b, 0) || 1; return { name, values: p[key].map(v => v / tot), n: p.n, sessions: p.sessions, raw: p[key] }; });
+  renderInsights();
+};
+// Fighters in picker order, so bars and columns keep one order everywhere.
+const byFocus = names => focused().filter(n => names.includes(n));
+function renderInsights() {
+  const d = INS;
+  const hidden = n => `<span class="muted small">${n} more not selected</span>`;
+  const acts = d.actions.players || {};
+  const shown = byFocus(Object.keys(acts)).filter(n => acts[n].n >= 200);
+  const groups = key => shown.map(name => { const p = acts[name]; const tot = p[key].reduce((a, b) => a + b, 0) || 1; return { name, values: p[key].map(v => v / tot), n: p.n, sessions: p.sessions, raw: p[key] }; });
   const note = (g, i) => `<div class="muted">${g.raw[i]} of ${g.raw.reduce((a, b) => a + b, 0)} steps · ${g.sessions} sessions</div>`;
   groupedBars($("#i-move"), { title: "Move", categories: d.actions.move_labels || [], groups: groups("move"), note });
   groupedBars($("#i-shoot"), { title: "Shoot", categories: d.actions.shoot_labels || [], groups: groups("shoot"), note });
-  const hb = d.hits_by_mode, modes = [...new Set(Object.values(hb).flatMap(o => Object.keys(o)))].filter(m => m !== "human");
-  const hg = Object.entries(hb).filter(([p]) => p !== "human").map(([name, o]) => { const tot = Object.values(o).reduce((a, b) => a + b, 0) || 1; return { name, values: modes.map(m => (o[m] || 0) / tot), raw: modes.map(m => o[m] || 0), tot }; });
+  const hb = d.hits_by_mode, hp = byFocus(Object.keys(hb)).filter(p => p !== "human");
+  const modes = [...new Set(hp.flatMap(p => Object.keys(hb[p])))];
+  const hg = hp.map(name => { const o = hb[name]; const tot = Object.values(o).reduce((a, b) => a + b, 0) || 1; return { name, values: modes.map(m => (o[m] || 0) / tot), raw: modes.map(m => o[m] || 0), tot }; });
   groupedBars($("#i-hits"), { title: "Hits by agent mode", categories: modes, groups: hg, note: (g, i) => `<div class="muted">${g.raw[i]} of ${g.tot} hits</div>` });
-  // room matrix
+  // room matrix: selected fighters as columns, the totals row on top
   const seq = r => r == null ? "transparent" : `var(--seq-${Math.min(4, Math.round(r * 4))})`;
-  $("#i-rooms").innerHTML = Object.entries(d.rooms).map(([suite, s]) => `
-    <h4>${esc(suite)} <span class="muted small">${s.rows.length} challenges</span></h4>
-    <div class="tablewrap" style="max-height:420px"><table><thead><tr><th>challenge</th><th>room</th><th>kind</th><th class="num">depth</th>${s.fighters.map(f => `<th class="num">${chip(f)}</th>`).join("")}</tr></thead><tbody>
-    ${(() => {
-      const tot = Object.fromEntries(s.fighters.map(f => [f, { k: 0, n: 0, hits: 0 }]));
-      const body = s.rows.map(r => `<tr><td class="mono">${esc(r.id)}</td><td class="mono small">${esc(r.room || "")}</td><td>${r.boss ? "boss" : "room"}</td><td class="num">${r.depth ?? ""}</td>${s.fighters.map(f => {
-        const c = r.cells[f]; if (!c) return "<td></td>";
-        tot[f].k += c.k; tot[f].n += c.n; tot[f].hits += c.hits;
-        const rate = c.k / c.n;
-        return `<td class="heat" style="background:${seq(rate)};color:${rate >= 0.6 ? "var(--seq-ink)" : "inherit"}" title="${esc(f)}: ${c.k}/${c.n} cleared, ${(c.hits / c.n).toFixed(1)} hits per attempt">${c.k}/${c.n}</td>`;
-      }).join("")}</tr>`).join("");
-      return body + `<tr><td><b>total</b></td><td></td><td></td><td></td>${s.fighters.map(f => `<td class="num"><b>${tot[f].k}/${tot[f].n}</b> ${tot[f].n ? pct(tot[f].k / tot[f].n) : ""}</td>`).join("")}</tr>`;
-    })()}</tbody></table></div>`).join("") || '<div class="muted">no room evals yet</div>';
+  $("#i-rooms").innerHTML = Object.entries(d.rooms).map(([suite, s]) => {
+    const fs = byFocus(s.fighters), off = s.fighters.length - fs.length;
+    const head = `<h4>${esc(suite)} <span class="muted small">${s.rows.length} challenges</span> ${off ? hidden(off) : ""}</h4>`;
+    if (!fs.length) return head + `<div class="muted small">none of the selected fighters played this suite: ${s.fighters.map(esc).join(", ")}</div>`;
+    const tot = Object.fromEntries(fs.map(f => [f, { k: 0, n: 0, hits: 0 }]));
+    const body = s.rows.map(r => `<tr><td class="mono">${esc(r.id)}</td><td class="mono small">${esc(r.room || "")}</td><td>${r.boss ? "boss" : "room"}</td><td class="num">${r.depth ?? ""}</td>${fs.map(f => {
+      const c = r.cells[f]; if (!c) return "<td></td>";
+      tot[f].k += c.k; tot[f].n += c.n; tot[f].hits += c.hits;
+      const rate = c.k / c.n;
+      return `<td class="heat" style="background:${seq(rate)};color:${rate >= 0.6 ? "var(--seq-ink)" : "inherit"}" title="${esc(f)}: ${c.k}/${c.n} cleared, ${(c.hits / c.n).toFixed(1)} hits per attempt">${c.k}/${c.n}</td>`;
+    }).join("")}</tr>`).join("");
+    const total = `<tr class="total"><td><b>total</b></td><td></td><td></td><td></td>${fs.map(f => `<td class="num" title="${tot[f].n ? (tot[f].hits / tot[f].n).toFixed(2) : "–"} hits per attempt"><b>${tot[f].k}/${tot[f].n}</b> ${tot[f].n ? pct(tot[f].k / tot[f].n) : ""}</td>`).join("")}</tr>`;
+    return head + `<div class="tablewrap" style="max-height:420px"><table><thead><tr><th>challenge</th><th>room</th><th>kind</th><th class="num">depth</th>${fs.map(f => `<th class="num">${chip(f)}</th>`).join("")}</tr></thead><tbody>${total}${body}</tbody></table></div>`;
+  }).join("") || '<div class="muted">no room evals yet</div>';
   // progress
   for (const kind of ["rooms", "floors"]) {
-    const evs = d.evals.filter(e => e.kind === kind && e.n).sort((a, b) => a.name.localeCompare(b.name));
+    const evs = d.evals.filter(e => e.kind === kind && e.n && isFocused(e.fighter)).sort((a, b) => a.name.localeCompare(b.name));
     hbars($(`#i-progress-${kind}`), { title: `${kind === "rooms" ? "Room" : "Floor"} eval clear rate, oldest first`, format: v => pct(v),
       items: evs.map(e => ({ label: `${e.name} · ${e.fighter}`, value: e.k / e.n, color: colorFor(e.fighter) })) });
   }
   const stamp = p => p.split("/").pop();
-  const perf = d.perf.sort((a, b) => stamp(a.path).localeCompare(stamp(b.path))).slice(-30);
-  hbars($("#i-perf"), { title: "Mean game fps per session (below 27 = the game was slow; check power mode and windowed)", format: v => v.toFixed(1),
+  const perf = d.perf.slice().sort((a, b) => stamp(a.path).localeCompare(stamp(b.path))).slice(-30);
+  hbars($("#i-perf"), { title: "Mean game fps per session, last 30 (below 27 = the game was slow; check power mode and windowed)", format: v => v.toFixed(1),
     items: perf.map(p => ({ label: p.path, value: p.fps, color: p.fps < 27 ? "var(--bad)" : "var(--s1)" })) });
-};
+}
 
 // ------------------------------------------------------------------ boot
 (async () => {
-  const [c, runs] = await Promise.all([api("/api/commands"), api("/api/runs")]);
+  const [c] = await Promise.all([api("/api/commands"), initFighters(api)]);
   S.commands = c.commands; S.options = c.options; S.schema = c.schema_version;
-  setColorOrder(runs.slice().reverse().map(r => r.name));
   renderCmdList();
   await refreshJobs();
   setInterval(async () => {
