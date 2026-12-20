@@ -100,8 +100,6 @@ def coverage(prof: Profile | None) -> tuple[str, str]:
     if prof is None:
         return "partial", "unknown enemy (never seen in an obs)"
     st = prof.stats()
-    if st["invulnerable"] and not prof.boss:
-        return "missing", "invulnerable enemy (every sim enemy can be killed)"
     if prof.segment:
         return "missing", "segmented enemy (worm, chain)"
     if st["shoots"] and st["moves"] and not prof.boss:
@@ -109,7 +107,10 @@ def coverage(prof: Profile | None) -> tuple[str, str]:
     if prof.boss:
         return "partial", "boss pattern (sim: archetypes with a boss flag and more HP)"
     if st["dashes"]:
-        return "partial", "dash/charge (sim enemies move at a steady speed)"
+        return "partial", "dash (sim chargers only dash along an axis to a wall)"
+    if st["invulnerable"]:
+        # sim v1.3 guards: timed, opens when the player is near (Host), never (Death's Head)
+        return "modeled", "guarded enemy"
     if st["shoots"]:
         return "modeled", "stationary shooter"
     if st["jumps"]:

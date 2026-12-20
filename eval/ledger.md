@@ -1,6 +1,6 @@
 # Checkpoint ledger
 
-Generated 2026-12-19 18:03 by `python -m eval.ledger`. Real-game results are the source of truth; sim numbers are each run's own training sim (not comparable across sim versions).
+Generated 2026-12-20 00:35 by `python -m eval.ledger`. Real-game results are the source of truth; sim numbers are each run's own training sim (not comparable across sim versions).
 
 ## Policies
 
@@ -12,6 +12,8 @@ Generated 2026-12-19 18:03 by `python -m eval.ledger`. Real-game results are the
 | `ppo-v11-100m` | ppo | scratch | sim n_enemies=[1, 4], max_steps=600 | - | 91.0% / 0.52 / 1.8% | - |
 | `ppo-v12-100m` | ppo | scratch | sim n_enemies=[1, 7], max_steps=600 | - | 75.0% / 1.29 / 3.5% | - |
 | `ppo-v12-400m` | ppo | ppo-v12-100m | sim n_enemies=[1, 7], max_steps=600 | - | 91.0% / 0.47 / 0.6% | - |
+| `ppo-v12-500m-boot` | ppo | ppo-v12-400m | sim n_enemies=[1, 7], max_steps=600 | 19df402* | 93.0% / 0.40 / 1.2% | - |
+| `ppo-v13-200m` | ppo | ppo-v12-500m-boot | sim n_enemies=[1, 7], max_steps=600 | b39771c | 89.6% / 0.55 / 1.2% | - |
 
 ## Room suite (real game)
 
@@ -32,18 +34,15 @@ Pooled over runs; normal and boss as cleared/played.
 | `m3-cw5-prevoff` | 1 | 1/10 (10%) | 1/8 | 0/2 | 6.60 | 9 | 0 |
 | `m3-cw5-prevon` | 1 | 0/10 (0%) | 0/8 | 0/2 | 2.10 | 3 | 0 |
 
-### Challenges r001-r012 (12)
-
-| policy | runs | cleared | normal | boss | hits/room | deaths | timeouts |
-|---|---|---|---|---|---|---|---|
-| `ppo-v12-400m` | 1 | 12/12 (100%) | 10/10 | 2/2 | 0.58 | 0 | 0 |
+Sim (`20261220-003544.json`) vs real over 4 policies, Kendall's tau (+1 = same order): hits per room +1.00, clear rate +0.67.
 
 ### Challenges r001-r050 (50)
 
 | policy | runs | cleared | normal | boss | hits/room | deaths | timeouts |
 |---|---|---|---|---|---|---|---|
 | `scripted` | 3 | 140/147 (95%) | 114/117 | 26/30 | 0.92 | 4 | 3 |
-| `ppo-v12-400m` | 1 | 39/49 (80%) | 34/39 | 5/10 | 1.45 | 8 | 2 |
+| `ppo-v13-200m` | 3 | 133/147 (90%) | 110/117 | 23/30 | 1.33 | 11 | 3 |
+| `ppo-v12-400m` | 3 | 124/147 (84%) | 106/117 | 18/30 | 1.47 | 18 | 5 |
 | `m3-first-prev-false` | 3 | 70/147 (48%) | 70/117 | 0/30 | 4.91 | 74 | 2 |
 
 ### Challenges r001-r001 (1)

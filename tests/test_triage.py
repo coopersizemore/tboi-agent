@@ -74,7 +74,7 @@ def test_profiles_and_hit_classification(tmp_path):
     shot, chaser, poky, creep = hits
     assert shot.source == "12.0" and shot.status == "missing" and "moves" in shot.mechanic
     assert chaser.status == "modeled" and chaser.mechanic == "chaser" and chaser.enemy
-    assert poky.status == "missing" and "invulnerable" in poky.mechanic
+    assert poky.status == "modeled" and poky.mechanic == "guarded enemy"     # sim v1.3 guards
     assert creep.status == "missing" and creep.mechanic == "creep" and not creep.enemy
 
 
