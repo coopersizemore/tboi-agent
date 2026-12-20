@@ -11,11 +11,12 @@ one bucket, checked in this order:
   explosions, curved/homing shots, segmented enemies). The fix is a sim feature:
   sim/ and a new PPO run.
 - **sim-partial**: the sim has a rough version (bosses are bigger, usually armed
-  archetypes with more HP, without scripted attack phases; arcing shots are straight
-  in the sim). Fix in the sim when it keeps showing up.
+  archetypes with generic moves since v1.7, not each boss's own attacks; arcing shots
+  are straight in the sim). Fix in the sim when it keeps showing up.
 
 Modeled since: guarded enemies and axis chargers v1.3, big and L rooms v1.4, creep
-(damaging, slowing, slippery) v1.5, shooters that move (armed movers) v1.6.
+(damaging, slowing, slippery) v1.5, shooters that move (armed movers) v1.6, boss
+movesets (windup, slam, dash, burst, summon) v1.7.
 - **demo-coverage**: the sim has it, but the human demos and corrections have few
   steps with this enemy type in the room (< LOW_DEMO_STEPS). Matters for BC and BC
   fine-tuning: collect takeover corrections in rooms with it.
@@ -117,7 +118,7 @@ def coverage(prof: Profile | None) -> tuple[str, str]:
     if prof.segment:
         return "missing", "segmented enemy (worm, chain)"
     if prof.boss:
-        return "partial", "boss pattern (sim: bigger, usually armed archetypes; no phases)"
+        return "partial", "boss pattern (sim: generic slam/dash/burst/summon moves)"
     if st["shoots"] and st["moves"] and not st["dashes"]:
         return "modeled", "shooter that moves"     # sim v1.6 armed movers
     if st["dashes"]:

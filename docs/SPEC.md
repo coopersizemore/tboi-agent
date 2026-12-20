@@ -701,6 +701,15 @@ No time estimates: each milestone is done when its exit criteria pass.
 - Triage labels now count creep and moving shooters as modeled; re-triaged v13 wide: sim-missing 20%, sim-partial 55% (boss patterns 145, other dashes 63), policy 16% (creep 43: v15 is trained on it).
 - `ppo-v15-200m` on 1024 v1.6 rooms: 87.7% / 0.65 hits / 1.7% deaths (v1.5 rooms: 87.6% / 0.47). Training `ppo-v16-200m` from `ppo-v15-200m/best.npz`.
 - `ppo-v16-200m` on the same 1024 v1.6 rooms: 87.0% / 0.61 hits / 2.0% deaths (v15 87.9% / 0.65 / 1.7%; v14 79.3% / 1.27 / 6.5%). A small gain: 200M steps of fine-tuning barely moved it (its in-training eval read 0.43 hits, on fewer rooms). Real-game evals queued after v15's.
+- `ppo-v14-200m` in the game (3 runs each): rooms-wide 134/177 cleared, 10/33 bosses, 2.05 hits per room (v13 135/177, 10/33, 2.18; scripted 142/177, 16/33, 1.65; r040 left out); rooms 136/147, 1.28 (v13 133/147, 1.33: p 0.68 / 0.82). Its sim gain over v13 (v1.5 rooms: 80% vs 71% clears, 1.15 vs 1.33 hits) didn't carry over.
+
+**Sim v1.7 (2026-12-20): boss movesets** (measurements in `docs/spikes.md`, "Boss movesets").
+- Why: boss patterns are the largest triage bucket (145 of 387 v13 wide hits). Of 627 logged boss contact hits, 35% came just after the boss was in the air (a jump landing), 25% in a dash (> 6 units/update), 34% while it walked. Boss hits are 62% contact, 38% shots (a third of those homing). Bosses go through ~5 NpcStates per fight, spend 45% of the time in attack states, and 68% of fights get minions spawned. Speed and fire rate don't change with HP, so there are no HP phases.
+- *Moves:* a boss acts as its archetype for 20-80 updates, then winds up (`attacking`, its telegraph) and does one move it knows (each with probability 0.5-0.65, at least one): **slam** (14-48 updates in the air, intangible, flies to a spot near the player, stops dead; armed bosses land with a ring of at least 6), **dash** (straight at the player in any direction, 6-13 units/update, 10-36 updates or a wall), **burst** (2-5 volleys of its pattern standing still, 8-20 updates apart; armed bosses only), **summon** (1-3 flies or chasers from its body into free slots, 2-6 per boss; they count for the clear). Fields `en_moves/move/mnext/mtimer/mcount/summons`; no schema change.
+- In the air the raw NpcState is JUMP even if also attacking (one state); the sim's `attacking` is masked the same way.
+- Sim mix (boss-only rooms, idle player): base 65%, windup 17%, slam 8%, burst 8%, dash 2%; airborne 13%, > 6 units/update 5% (logged 8.5% / 8.2%).
+- `ppo-v16-200m` on v1.7: 1024 default rooms 86.5% / 0.72 hits / 3.1% deaths (v1.6: 0.61); boss-only rooms (1-3 enemies) 67.2% / 1.55 / 7.4% vs 69.2% / 0.95 / 3.7% with the moves off.
+- Sim tests: the two sim test files clear JAX's compile cache per module; together they hit WSL's memory-map limit (65530) and LLVM failed with "Cannot allocate memory".
 
 Open: whether fine-tuning PPO policies with BC on corrections helps at all, or corrections should only steer which sim mechanics to add; anchor and correction weights; takeover in full-floor play (it would make mid-level hits human too).
 

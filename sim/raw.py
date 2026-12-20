@@ -63,15 +63,17 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
     j = lambda a: ",".join(map(str, a.reshape(-1).tolist()))  # noqa: E731
 
     attacking = C.attacking(s.en_arch, s.en_timer, s.en_telegraph, s.en_guard, s.en_open,
-                            s.en_dash, s.en_armed, s.en_gun_t)
+                            s.en_dash, s.en_armed, s.en_gun_t, s.en_move)
     vuln = C.vulnerable(s.en_guard, s.en_open)
     ghost = C.airborne_ghost(s.en_arch, s.en_hop_left, s.en_ghost)
     height = C.hop_height(s.en_arch, s.en_hop_left, s.en_hop_dur, s.en_hop_height, s.en_ghost)
     npcs = []
     for e in np.flatnonzero(s.en_alive):
         arch = int(s.en_arch[e])
-        state = (C.NPC_STATE_ATTACK if attacking[e]
-                 else C.NPC_STATE_JUMP if ghost[e]
+        # One NpcState: in the air it's JUMP even when also attacking (an open Host-like
+        # guard on a slamming boss); obs.py masks `attacking` the same way.
+        state = (C.NPC_STATE_JUMP if ghost[e]
+                 else C.NPC_STATE_ATTACK if attacking[e]
                  else C.NPC_STATE_IDLE if arch == C.ARCH_SHOOTER else C.NPC_STATE_MOVE)
         npcs.append({
             "x": gx + float(s.en_pos[e, 0]), "y": gy + float(s.en_pos[e, 1]),

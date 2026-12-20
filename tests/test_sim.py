@@ -22,6 +22,15 @@ E = S.MOVE.index("E")
 W = S.MOVE.index("W")
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _fresh_jit_cache():
+    """Drop compiled programs from earlier test modules: each sim config compiles its own
+    step, and one pytest process with all of them hit WSL's memory-map limit (65530;
+    "LLVM compilation error: Cannot allocate memory")."""
+    jax.clear_caches()
+    yield
+
+
 def at(col: float, row: float):
     return jnp.array([col * C.TILE, row * C.TILE], jnp.float32)
 
@@ -63,7 +72,7 @@ def scene(enemies=(), player=(7, 4), tiles=None, **player_over):
         en_hop_left=jnp.zeros(C.E_MAX), en_hop_dur=col("hop_dur", 15.0),
         en_hop_range=col("hop_range", 100.0), en_aim_err=col("aim_err", 0.0),
         en_ghost=col("ghost", 0.0) > 0, en_hop_height=col("hop_height", 40.0),
-        en_boss=jnp.zeros(C.E_MAX, bool), en_champion=jnp.zeros(C.E_MAX, bool),
+        en_boss=col("boss", 0.0) > 0, en_champion=jnp.zeros(C.E_MAX, bool),
         en_n_shots=col("n_shots", 1.0).astype(jnp.int32), en_spread=col("spread", 0.3),
         en_ring=col("ring", 0.0) > 0, en_armed=col("armed", 0.0) > 0,
         en_gun_t=col("gun_t", 1000.0), en_gun_period=col("gun_period", 60.0),
@@ -73,6 +82,11 @@ def scene(enemies=(), player=(7, 4), tiles=None, **player_over):
         en_dir=jnp.tile(jnp.array([[1.0, 0.0]]), (C.E_MAX, 1)), en_dash=jnp.zeros(C.E_MAX),
         en_turn=col("turn", 1000.0), en_charge_speed=col("charge_speed", 8.0),
         en_align=col("align", 20.0), en_charge_range=col("charge_range", 400.0),
+        en_creep=jnp.full(C.E_MAX, -1, jnp.int32),
+        en_moves=col("moves", 0.0).astype(jnp.int32),
+        en_move=jnp.zeros(C.E_MAX, jnp.int32), en_mnext=jnp.zeros(C.E_MAX, jnp.int32),
+        en_mtimer=col("mtimer", 1000.0), en_mcount=jnp.zeros(C.E_MAX),
+        en_summons=col("summons", 0.0).astype(jnp.int32),
         pl_soul=jnp.int32(0), pl_radius=jnp.float32(C.PLAYER_RADIUS),
         room_hp=jnp.float32(hp[:n].sum()) if n else jnp.float32(1.0),
     )
@@ -677,3 +691,102 @@ def test_reset_rolls_trails_and_puddles():
     assert int(s.cr_alive.sum()) == 2
     assert (np.asarray(s.en_creep)[np.asarray(s.en_alive)] >= 0).all()
     assert int(np.asarray(obs["hazards_mask"]).sum()) == 2
+
+
+# --------------------------------------------------------------------------- boss moves (v1.7)
+
+def _boss(**kw):
+    e = {"col": 3, "row": 4, "arch": C.ARCH_CHASER, "speed": 0.0, "boss": 1.0, "radius": 20.0,
+         "hp": 200.0, "mtimer": 1.0, "telegraph": 4.0, "hop_dur": 20.0, "hop_range": 450.0,
+         "aim_err": 0.0, "hop_height": 50.0}
+    e.update(kw)
+    return e
+
+
+def _feat(obs, name, row=0):
+    return float(obs["enemies"][row, S.ENEMY_FEATURES.index(name)])
+
+
+def test_boss_winds_up_then_slams_onto_the_player_and_lands_with_a_ring():
+    s = scene([_boss(moves=1, ghost=1.0, armed=1.0, n_shots=1)], player=(11, 4))
+    s, out = run(s, [(0, 0)] * 14)
+    att = [_feat(o[0], "attacking") for o in out]
+    air = [_feat(o[0], "is_intangible") for o in out]
+    assert att[0] == 1.0 and air[0] == 0.0                 # winding up on the ground
+    assert sum(air) >= 8                                    # ~20 updates in the air
+    assert max(_feat(o[0], "height") for o in out) > 0
+    # Landed on the (still) player: a hit, and a ring of at least SLAM_RING_MIN shots.
+    assert np.linalg.norm(np.asarray(s.en_pos[0] - s.pl_pos)) < 30
+    assert sum(o[3]["hits"] for o in out) >= 1
+    assert int(s.en_move[0]) == C.MOVE_BASE
+    # A slam that falls short (range 160 of 320): a ring of SLAM_RING_MIN around it.
+    s = scene([_boss(moves=1, ghost=1.0, armed=1.0, n_shots=1, hop_range=160.0)],
+              player=(11, 4))
+    s, out = run(s, [(0, 0)] * 14)
+    assert abs(float(s.en_pos[0, 0]) - 7 * C.TILE) < 5
+    assert max(int(np.asarray(o[0]["projectiles_mask"]).sum()) for o in out) == C.SLAM_RING_MIN
+
+
+def test_tears_pass_under_a_slamming_boss():
+    s = scene([_boss(moves=1, ghost=1.0, col=7, hop_dur=60.0, hop_range=1.0)], player=(11, 4))
+    s, _ = run(s, [(0, 0)] * 3)                             # windup done, in the air
+    assert int(s.en_move[0]) == C.MOVE_SLAM
+    hp0 = float(s.en_hp[0])
+    s, _ = run(s, [(0, S.SHOOT.index("W"))] * 8)
+    assert float(s.en_hp[0]) == hp0
+
+
+def test_boss_dash_goes_straight_at_the_player_off_axis():
+    s = scene([_boss(moves=2, charge_speed=10.0)], player=(11, 7))
+    p0 = np.asarray(s.en_pos[0])
+    s, out = run(s, [(0, 0)] * 5)
+    d = np.asarray(s.en_pos[0]) - p0
+    to_p = np.asarray(s.pl_pos) - p0
+    cos = d @ to_p / (np.linalg.norm(d) * np.linalg.norm(to_p))
+    assert np.linalg.norm(d) > 40 and cos > 0.98           # diagonal, not along an axis
+    assert any(_feat(o[0], "attacking") for o in out[2:])
+
+
+def test_boss_burst_fires_volleys_standing_still():
+    s = scene([_boss(moves=4, armed=1.0, n_shots=3, spread=0.3)], player=(11, 4))
+    p0 = np.asarray(s.en_pos[0])
+    import dataclasses
+    cfg = dataclasses.replace(OPEN, boss_burst_volleys=(3, 3), boss_burst_gap=(6.0, 6.0),
+                              boss_base_time=(1000.0, 1000.0))
+    s, out = run(s, [(0, 0)] * 14, cfg=cfg)
+    assert np.allclose(np.asarray(s.en_pos[0]), p0)
+    shots = [int(np.asarray(o[0]["projectiles_mask"]).sum()) for o in out]
+    assert max(shots) == 9                                  # 3 volleys of 3
+    assert int(s.en_move[0]) == C.MOVE_BASE
+
+
+def test_boss_summons_minions_that_must_die_for_the_clear():
+    s = scene([_boss(moves=8, summons=2)], player=(11, 4))
+    import dataclasses
+    cfg = dataclasses.replace(OPEN, boss_summon_n=(3, 3), boss_base_time=(2.0, 2.0))
+    s, _ = run(s, [(0, 0)] * 12, cfg=cfg)
+    alive = np.asarray(s.en_alive)
+    assert alive.sum() == 3                                 # the budget allows only 2
+    assert not np.asarray(s.en_boss)[1:3].any() and int(s.en_summons[0]) == 0
+    s = s._replace(en_alive=s.en_alive.at[0].set(False))      # the boss dies
+    _, out = run(s, [(0, 0)])
+    assert not out[-1][3]["cleared"]
+    s = s._replace(en_alive=jnp.zeros(C.E_MAX, bool))
+    _, out = run(s, [(0, 0)])
+    assert out[-1][3]["cleared"]
+
+
+def test_reset_gives_every_boss_a_move_and_bursts_only_to_armed_ones():
+    cfg = C.SimConfig(boss_prob=1.0, n_enemies=(16, 16), boss_armed_prob=0.5)
+    ss, _ = jax.vmap(lambda k: reset(k, cfg))(jax.random.split(jax.random.PRNGKey(0), 16))
+    moves, armed = np.asarray(ss.en_moves), np.asarray(ss.en_armed)
+    shooter = np.asarray(ss.en_arch) == C.ARCH_SHOOTER
+    assert (moves > 0).all()
+    assert not ((moves & 4) > 0)[~armed & ~shooter].any()
+    for i, m in enumerate(C.BOSS_MOVES):
+        assert ((moves >> i) & 1).any(), m
+    slams = (moves & 1) > 0
+    assert np.asarray(ss.en_ghost)[slams].all()
+    cfg0 = C.SimConfig(boss_prob=0.0)
+    s0, _ = reset(jax.random.PRNGKey(1), cfg0)
+    assert (np.asarray(s0.en_moves) == 0).all()

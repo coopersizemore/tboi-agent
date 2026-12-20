@@ -23,6 +23,15 @@ from sim.raw import to_raw, unbatch  # noqa: E402
 ATOL = 1e-4
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _fresh_jit_cache():
+    """Drop compiled programs from earlier test modules (test_sim.py's): one pytest
+    process with all of them hit WSL's memory-map limit (65530; "LLVM compilation
+    error: Cannot allocate memory")."""
+    jax.clear_caches()
+    yield
+
+
 def assert_parity(state, obs, where=""):
     raw = to_raw(state)
     enc, info = Encoder().encode(raw, (int(state.prev_move), int(state.prev_shoot)))
@@ -181,3 +190,12 @@ def test_parity_creep_trails_and_puddles():
     cfg = C.SimConfig(creep_enemy_prob=0.8, puddle_prob=1.0, puddles=(3, 4), n_enemies=(4, 8),
                       arch_probs=(0.5, 0.0, 0.1, 0.1, 0.1, 0.2))
     rollout(cfg, n_envs=16, n_steps=40, seed=41, check_every=4)
+
+
+def test_parity_boss_movesets():
+    # Every enemy a boss with short base stretches: windups, slams (intangible, height),
+    # dashes, bursts and summoned minions all pass through the raw message.
+    cfg = C.SimConfig(n_enemies=(2, 6), boss_prob=1.0, boss_base_time=(4.0, 12.0),
+                      boss_move_probs=(0.6, 0.6, 0.6, 0.6), hearts=(200, 200))
+    infos = rollout(cfg, n_envs=16, n_steps=48, seed=41, check_every=3)
+    assert sum(i.jumping for i in infos) > 10

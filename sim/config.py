@@ -144,6 +144,15 @@ GUARD_NEAR = 2      # Host-like: closed until the player comes near, then open (
 GUARD_NEVER = 3     # never hurtable (Stoney, Poky, Death's Head): doesn't count for the
                     # clear and dies with the room, like Death's Head
 
+# Boss moves (sim v1.7; docs/spikes.md "Boss movesets"). A boss acts as its archetype
+# (MOVE_BASE) for a while, then winds up (`attacking`, `telegraph` updates) and does one
+# move it knows: slam (jump, intangible, land near the player; armed bosses fire a ring
+# on landing), dash straight at the player, a burst of volleys standing still, or a
+# summon of minions. Logged boss contact hits: 35% just after a jump, 25% in a dash.
+MOVE_BASE, MOVE_WINDUP, MOVE_SLAM, MOVE_DASH, MOVE_BURST, MOVE_SUMMON = 0, 1, 2, 3, 4, 5
+BOSS_MOVES = (MOVE_SLAM, MOVE_DASH, MOVE_BURST, MOVE_SUMMON)   # bit i of `en_moves`
+SLAM_RING_MIN = 6                      # shots in a landing ring at least
+
 
 # These work on NumPy and JAX arrays alike, so `obs.py` and `raw.py` share the rules.
 
@@ -152,24 +161,29 @@ def vulnerable(guard, open_):
     return (guard == GUARD_NONE) | (((guard == GUARD_TIMED) | (guard == GUARD_NEAR)) & open_)
 
 
-def attacking(arch, timer, telegraph, guard, open_, dash, armed, gun_t):
+def attacking(arch, timer, telegraph, guard, open_, dash, armed, gun_t, move):
     """NpcState ATTACK: a shooter's (or an armed walker's or flyer's) last `telegraph`
     updates before a shot (not while its guard is closed), a Host-like guard while open,
-    a charger while charging. Armed hoppers fire on landing, with no telegraph."""
+    a charger (or a dashing boss) while charging, a boss winding up a move or firing a
+    burst. Armed hoppers fire on landing, with no telegraph."""
     closed = ((guard == GUARD_TIMED) | (guard == GUARD_NEAR)) & ~open_
-    gun = armed & (arch != ARCH_HOPPER) & (gun_t <= telegraph)
-    return ((((arch == ARCH_SHOOTER) & (timer <= telegraph)) | gun) & ~closed
+    busy = move != MOVE_BASE
+    gun = armed & (arch != ARCH_HOPPER) & (gun_t <= telegraph) & ~busy
+    return ((((arch == ARCH_SHOOTER) & (timer <= telegraph) & ~busy) | gun) & ~closed
             | ((guard == GUARD_NEAR) & open_)
-            | ((arch == ARCH_CHARGER) & (dash > 0)))
+            | (dash > 0)
+            | (move == MOVE_WINDUP) | (move == MOVE_BURST))
 
 
 def airborne_ghost(arch, hop_left, ghost):
-    """A ghost hopper in the air: intangible, NpcState JUMP."""
-    return (arch == ARCH_HOPPER) & ghost & (hop_left > 0)
+    """A ghost hopper (or a slamming boss) in the air: intangible, NpcState JUMP.
+    Only hoppers and slamming bosses ever have `hop_left` > 0; `arch` is unused."""
+    return ghost & (hop_left > 0)
 
 
 def hop_height(arch, hop_left, hop_dur, hop_height_max, ghost):
-    """World units above the floor: a parabola over the hop for ghost hoppers, else 0."""
+    """World units above the floor: a parabola over the hop for ghost hoppers (and
+    slamming bosses), else 0."""
     frac = hop_left / (hop_dur + (hop_dur <= 0))
     return airborne_ghost(arch, hop_left, ghost) * 4.0 * hop_height_max * frac * (1.0 - frac)
 
@@ -232,6 +246,24 @@ class SimConfig:
     boss_armed_prob: float = 0.85      # bosses that aren't shooters carry a gun
     boss_ring_shots: tuple[int, int] = (6, 12)
     boss_spread_shots: tuple[int, int] = (3, 7)
+    # Boss movesets (sim v1.7). Logged bosses (372 fights): idle/move 45% of the time
+    # (runs p50 ~30-40 updates), attack states 45% (p50 ~40), airborne 8.5% (p50 14,
+    # p90 48 updates), dashing >6 units/update 8% (p50 8, p90 34), minions spawned in
+    # 68% of fights; speed and fire rate don't change with HP, so no HP phases.
+    boss_move_probs: tuple[float, float, float, float] = (0.5, 0.65, 0.6, 0.45)  # BOSS_MOVES
+    boss_base_time: tuple[float, float] = (20.0, 80.0)    # updates of archetype behavior
+    boss_slam_air: tuple[float, float] = (14.0, 48.0)     # updates in the air
+    boss_slam_aim_error: tuple[float, float] = (10.0, 60.0)
+    boss_slam_range: tuple[float, float] = (200.0, 450.0)
+    boss_dash_speed: tuple[float, float] = (6.0, 13.0)
+    boss_dash_time: tuple[float, float] = (10.0, 36.0)   # updates; a wall ends it first
+    boss_burst_volleys: tuple[int, int] = (2, 5)
+    boss_burst_gap: tuple[float, float] = (8.0, 20.0)    # updates between burst volleys
+    boss_summon_n: tuple[int, int] = (1, 3)              # minions per summon
+    boss_summons: tuple[int, int] = (2, 6)               # minions per boss in all
+    minion_hp: tuple[float, float] = (3.0, 10.0)
+    minion_radius: tuple[float, float] = (8.0, 13.0)
+    minion_fly_prob: float = 0.5                         # flies, else chasers
     champion_prob: float = 0.1         # per enemy: `is_champion`, with more HP
     champion_hp_mult: tuple[float, float] = (1.0, 2.0)
     proj_height: tuple[float, float] = (-50.0, -10.0)  # world units (logged p10-p90)

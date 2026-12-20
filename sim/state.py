@@ -79,6 +79,12 @@ class State(NamedTuple):
     en_creep: Array       # int32 creep kind the enemy trails (config.CREEP_*), -1 = none
     en_creep_cd: Array    # float32 updates until its next blob
     en_creep_size: Array  # radius of its blobs
+    en_moves: Array       # int32 bosses: bit i set = knows config.BOSS_MOVES[i] (0 = none)
+    en_move: Array        # int32 config.MOVE_*: what the boss is doing now
+    en_mnext: Array       # int32 the move a windup leads to
+    en_mtimer: Array      # float32 updates left: base stretch, windup, gap to the next volley
+    en_mcount: Array      # float32 burst volleys left
+    en_summons: Array     # int32 minions the boss may still summon
 
     # Enemy projectiles [P_MAX].
     pr_alive: Array

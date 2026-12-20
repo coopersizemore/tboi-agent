@@ -167,6 +167,26 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
                        0.0)
     counts = alive & (guard != C.GUARD_NEVER)        # what the clear (and reward scale) needs
 
+    # Boss movesets: each boss knows some of slam / dash / burst / summon (bursts need a
+    # gun), at least one; slams are intangible in the air, like a ghost hopper's hops.
+    km = jax.random.split(jax.random.fold_in(key, 12), 10)
+    know = jax.random.uniform(km[0], (E, 4)) < jnp.array(cfg.boss_move_probs, F32)
+    know = know.at[:, 2].set(know[:, 2] & (armed | (arch == C.ARCH_SHOOTER)))
+    know = know.at[:, 0].set(know[:, 0] | ~know.any(1))
+    moves = jnp.where(boss, (know * (1 << jnp.arange(4))).sum(1), 0).astype(jnp.int32)
+    slams = boss & ((moves & 1) > 0)
+    base_t = _uniform(km[1], cfg.boss_base_time, (E,))
+    mtimer = jax.random.uniform(km[2], (E,), F32) * base_t
+    summons = jax.random.randint(km[3], (E,), cfg.boss_summons[0], cfg.boss_summons[1] + 1)
+    hop_dur = jnp.where(boss, _uniform(km[4], cfg.boss_slam_air, (E,)),
+                        _uniform(kh[1], cfg.hop_duration, (E,)))
+    hop_range = jnp.where(boss, _uniform(km[5], cfg.boss_slam_range, (E,)),
+                          _uniform(kh[2], cfg.hop_range, (E,)))
+    aim_err = jnp.where(boss, _uniform(km[6], cfg.boss_slam_aim_error, (E,)),
+                        _uniform(kh[3], cfg.hop_aim_error, (E,)))
+    charge_speed = jnp.where(boss, _uniform(km[7], cfg.boss_dash_speed, (E,)),
+                             _uniform(kg[10], cfg.charge_speed, (E,)))
+
     # Creep: trails behind some walking enemies, and puddles on some floors.
     kc = jax.random.split(jax.random.fold_in(key, 9), 12)
     kind_logits = jnp.log(jnp.array(cfg.creep_kind_probs, F32))
@@ -211,10 +231,8 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         en_timer=timer, en_period=period, en_telegraph=telegraph,
         en_proj_speed=_uniform(jax.random.fold_in(key, 2), cfg.proj_speed, (E,)),
         en_hop_left=jnp.zeros(E, F32),
-        en_hop_dur=_uniform(kh[1], cfg.hop_duration, (E,)),
-        en_hop_range=_uniform(kh[2], cfg.hop_range, (E,)),
-        en_aim_err=_uniform(kh[3], cfg.hop_aim_error, (E,)),
-        en_ghost=hopper & (jax.random.uniform(kh[4], (E,)) < cfg.hop_ghost_prob),
+        en_hop_dur=hop_dur, en_hop_range=hop_range, en_aim_err=aim_err,
+        en_ghost=(hopper & (jax.random.uniform(kh[4], (E,)) < cfg.hop_ghost_prob)) | slams,
         en_hop_height=_uniform(kh[5], cfg.hop_height, (E,)),
         en_boss=boss, en_champion=champ,
         en_n_shots=n_shots, en_spread=spread, en_ring=ring,
@@ -224,11 +242,13 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         en_gtrigger=_uniform(kg[8], cfg.guard_trigger, (E,)),
         en_dir=en_dir, en_dash=jnp.zeros(E, F32),
         en_turn=_uniform(kg[9], cfg.wander_turn, (E,)),
-        en_charge_speed=_uniform(kg[10], cfg.charge_speed, (E,)),
+        en_charge_speed=charge_speed,
         en_align=_uniform(kg[11], cfg.charge_align, (E,)),
         en_charge_range=_uniform(kg[12], cfg.charge_range, (E,)),
         en_creep=en_creep.astype(jnp.int32), en_creep_cd=en_creep_cd,
         en_creep_size=en_creep_size,
+        en_moves=moves, en_move=jnp.zeros(E, jnp.int32), en_mnext=jnp.zeros(E, jnp.int32),
+        en_mtimer=mtimer, en_mcount=jnp.zeros(E, F32), en_summons=summons.astype(jnp.int32),
         cr_alive=cr_alive, cr_pos=jnp.where(cr_alive[:, None], cr_pos, 0.0),
         cr_radius=jnp.where(cr_alive, cr_radius, 0.0),
         cr_life=jnp.where(cr_alive, C.PUDDLE_LIFE, 0.0).astype(F32),
@@ -350,6 +370,38 @@ def _enemies(s: State, key, walk, fly, cfg, field):
     g_closed = guarded & ~g_open
     dirp = to_p / jnp.maximum(dist, 1e-3)
     sp = s.en_speed[:, None]
+    aim = s.pl_pos[None, :] + jax.random.normal(k_aim, s.en_pos.shape, F32) * s.en_aim_err[:, None]
+    jump = aim - s.en_pos
+    jump_len = jnp.linalg.norm(jump, axis=-1, keepdims=True)
+    jump = jump * jnp.minimum(1.0, s.en_hop_range[:, None] / jnp.maximum(jump_len, 1e-3))
+
+    # Boss moves: a base stretch of archetype behavior, then a windup, then the move.
+    # `busy` bosses skip their archetype's moving and shooting this update.
+    km = jax.random.split(jax.random.fold_in(key, 13), 6)
+    boss = s.en_alive & (s.en_moves > 0)
+    mt = s.en_mtimer - 1.0
+    move = s.en_move
+    pick = (boss & (move == C.MOVE_BASE) & (mt <= 0) & (s.en_hop_left <= 0)
+            & (s.en_dash <= 0))
+    bits = ((s.en_moves[:, None] >> jnp.arange(4)) & 1) > 0
+    choice = jnp.array(C.BOSS_MOVES)[jax.random.categorical(km[0], jnp.where(bits, 0.0, -1e9))]
+    move = jnp.where(pick, C.MOVE_WINDUP, move)
+    mnext = jnp.where(pick, choice, s.en_mnext)
+    mt = jnp.where(pick, s.en_telegraph, mt)
+    go = boss & (move == C.MOVE_WINDUP) & (mt <= 0)
+    slam0, dash0 = go & (mnext == C.MOVE_SLAM), go & (mnext == C.MOVE_DASH)
+    burst0, summon = go & (mnext == C.MOVE_BURST), go & (mnext == C.MOVE_SUMMON)
+    move = jnp.where(slam0, C.MOVE_SLAM, jnp.where(dash0, C.MOVE_DASH, jnp.where(
+        burst0, C.MOVE_BURST, jnp.where(summon, C.MOVE_BASE, move))))
+    base_t = _uniform(km[1], cfg.boss_base_time, mt.shape)
+    mt = jnp.where(summon, base_t, jnp.where(burst0, 0.0, mt))
+    mcount = jnp.where(burst0, jax.random.randint(
+        km[2], mt.shape, cfg.boss_burst_volleys[0], cfg.boss_burst_volleys[1] + 1).astype(F32),
+        s.en_mcount)
+    hop_left0 = jnp.where(slam0, s.en_hop_dur, s.en_hop_left)
+    dash_in = jnp.where(dash0, _uniform(km[3], cfg.boss_dash_time, mt.shape), s.en_dash)
+    dir_in = jnp.where(dash0[:, None], dirp, s.en_dir)
+    busy = boss & (move != C.MOVE_BASE)
 
     # Chasers walk the walking-distance field (around rocks, pits and an L's corner);
     # in open floor that is straight at the player.
@@ -363,62 +415,70 @@ def _enemies(s: State, key, walk, fly, cfg, field):
 
     # Hoppers rest on the ground for `period` updates, then hop for `hop_dur` updates at
     # a constant velocity toward a spot near the player (at most `hop_range` away).
-    hopper = s.en_alive & (s.en_arch == C.ARCH_HOPPER)
-    grounded = s.en_hop_left <= 0
+    hopper = s.en_alive & (s.en_arch == C.ARCH_HOPPER) & ~busy
+    grounded = hop_left0 <= 0
     timer = jnp.where(hopper & grounded, s.en_timer - 1.0, s.en_timer)
     start = hopper & grounded & (timer <= 0)
-    aim = s.pl_pos[None, :] + jax.random.normal(k_aim, s.en_pos.shape, F32) * s.en_aim_err[:, None]
-    jump = aim - s.en_pos
-    jump_len = jnp.linalg.norm(jump, axis=-1, keepdims=True)
-    jump = jump * jnp.minimum(1.0, s.en_hop_range[:, None] / jnp.maximum(jump_len, 1e-3))
-    hop_left = jnp.where(start, s.en_hop_dur, s.en_hop_left)
-    hop_v = jnp.where(start[:, None], jump / s.en_hop_dur[:, None], s.en_vel)
+    hop_left = jnp.where(start, s.en_hop_dur, hop_left0)
+    hop_v = jnp.where((start | slam0)[:, None], jump / s.en_hop_dur[:, None], s.en_vel)
     vel = jnp.where((arch == C.ARCH_HOPPER), jnp.where(hop_left[:, None] > 0, hop_v, 0.0), vel)
 
     # Chargers: wander along an axis (turning on a timer or at a wall); when rested and
     # the player is lined up on an axis within range, charge that way until a wall.
-    charger = s.en_alive & (s.en_arch == C.ARCH_CHARGER)
-    axis_walker = charger | (s.en_alive & (s.en_arch == C.ARCH_WANDERER))   # wanderers: no charge
+    charger = s.en_alive & (s.en_arch == C.ARCH_CHARGER) & ~busy
+    axis_walker = charger | (s.en_alive & (s.en_arch == C.ARCH_WANDERER) & ~busy)
     ax, ay = jnp.abs(to_p[:, 0]), jnp.abs(to_p[:, 1])
     line_h, line_v = ay < s.en_align, ax < s.en_align
-    go = (charger & (s.en_dash <= 0) & (timer <= 0) & (line_h | line_v)
-          & (dist[:, 0] < s.en_charge_range))
+    go_c = (charger & (dash_in <= 0) & (timer <= 0) & (line_h | line_v)
+            & (dist[:, 0] < s.en_charge_range))
     horiz = line_h & (~line_v | (ax >= ay))
     zero = jnp.zeros_like(ax)
     cdir = jnp.where(horiz[:, None], jnp.stack([jnp.sign(to_p[:, 0]), zero], -1),
                      jnp.stack([zero, jnp.sign(to_p[:, 1])], -1))
-    dash = jnp.where(go, float(C.CHARGE_MAX), s.en_dash)
+    dash = jnp.where(go_c, float(C.CHARGE_MAX), dash_in)
     turn = jnp.where(axis_walker, s.en_turn - 1.0, s.en_turn)
     retarget = axis_walker & (dash <= 0) & (turn <= 0)
     rdir = jnp.array(C.CARDINALS, F32)[jax.random.randint(k_dir, turn.shape, 0, 4)]
-    cdir = jnp.where(go[:, None], cdir, jnp.where(retarget[:, None], rdir, s.en_dir))
+    cdir = jnp.where(go_c[:, None], cdir, jnp.where(retarget[:, None], rdir, dir_in))
     turn = jnp.where(retarget, _uniform(k_turn, cfg.wander_turn, turn.shape), turn)
     c_speed = jnp.where(dash > 0, s.en_charge_speed, s.en_speed)
     vel = jnp.where(axis_walker[:, None], cdir * c_speed[:, None], vel)
+
+    # Busy bosses: still while winding up or bursting, flying at the landing spot in a
+    # slam, straight at where the player was in a dash.
+    slamming = busy & (move == C.MOVE_SLAM)
+    b_dashing = busy & (move == C.MOVE_DASH)
+    b_vel = jnp.where(slamming[:, None], hop_v,
+                      jnp.where(b_dashing[:, None], cdir * s.en_charge_speed[:, None], 0.0))
+    vel = jnp.where(busy[:, None], b_vel, vel)
     vel = jnp.where(s.en_alive[:, None], vel, 0.0)
 
-    solid = jnp.where(s.en_flying[:, None, None], fly[None], walk[None])
+    # Slamming bosses fly over everything, like flyers.
+    solid = jnp.where((s.en_flying | slamming)[:, None, None], fly[None], walk[None])
     pos, blocked = jax.vmap(R.move_box)(s.en_pos, vel, s.en_radius, solid)
     vel = jnp.where(blocked, 0.0, vel)
 
     hit_wall = axis_walker & blocked.any(-1)
     dashing = charger & (dash > 0)
     timer = jnp.where(charger & ~dashing, timer - 1.0, timer)
-    dash = jnp.where(dashing, dash - 1.0, dash)
+    dash = jnp.where(dashing | b_dashing, dash - 1.0, dash)
     ended = dashing & ((dash <= 0) | hit_wall)
-    dash = jnp.where(ended, 0.0, dash)
+    b_ended = b_dashing & ((dash <= 0) | blocked.any(-1))
+    dash = jnp.where(ended | b_ended, 0.0, dash)
     timer = jnp.where(ended, s.en_period, timer)
     turn = jnp.where(axis_walker & ~dashing & hit_wall, 0.0, turn)   # walked into a wall: turn
 
-    in_air = hopper & (hop_left > 0)
+    in_air = (hopper | slamming) & (hop_left > 0)
     new_left = jnp.where(in_air, hop_left - 1.0, hop_left)
     landed = in_air & (new_left <= 0)
+    slam_landed = landed & slamming
+    landed = landed & hopper
     timer = jnp.where(landed, s.en_period, timer)
     new_left = jnp.maximum(new_left, 0.0)
 
     # Shooters: count down, show `attacking` for the last `telegraph` updates, fire at 0.
     # A closed guard holds the count; a Host-like guard fires soon after it opens.
-    shooter = s.en_alive & (s.en_arch == C.ARCH_SHOOTER)
+    shooter = s.en_alive & (s.en_arch == C.ARCH_SHOOTER) & ~busy
     timer = jnp.where(shooter & g_opened & (s.en_guard == C.GUARD_NEAR),
                       jnp.minimum(timer, s.en_telegraph), timer)
     timer = jnp.where(shooter & ~g_closed, timer - 1.0, timer)
@@ -427,30 +487,89 @@ def _enemies(s: State, key, walk, fly, cfg, field):
     # Armed movers: walkers, flyers and chargers on their own gun timer (charging or not);
     # armed hoppers when they land.
     armed = s.en_alive & s.en_armed
-    gunner = armed & ~hopper
+    gunner = armed & ~hopper & ~busy & (s.en_arch != C.ARCH_HOPPER)
     gun_t = jnp.where(gunner & ~g_closed, s.en_gun_t - 1.0, s.en_gun_t)
     gun_fire = gunner & ~g_closed & (gun_t <= 0)
     gun_t = jnp.where(gun_fire, s.en_gun_period, gun_t)
     fire = fire | gun_fire | (armed & hopper & landed & ~g_closed)
+
+    # Burst volleys every `boss_burst_gap` updates; armed bosses land a slam with a ring.
+    bursting = busy & (move == C.MOVE_BURST)
+    b_fire = bursting & (mt <= 0)
+    mcount = jnp.where(b_fire, mcount - 1.0, mcount)
+    mt = jnp.where(b_fire, _uniform(km[4], cfg.boss_burst_gap, mt.shape), mt)
+    shoots = armed | (s.en_arch == C.ARCH_SHOOTER)
+    ring_fire = slam_landed & shoots
+    done = (b_fire & (mcount <= 0)) | slam_landed | b_ended
+    move = jnp.where(done, C.MOVE_BASE, move)
+    mt = jnp.where(done, base_t, mt)
+    vel = jnp.where((slam_landed | b_ended)[:, None], 0.0, vel)   # no slide after a landing
+
     s = s._replace(en_pos=pos, en_vel=vel, en_timer=timer, en_hop_left=new_left, en_gun_t=gun_t,
-                   en_open=g_open, en_gtimer=g_timer, en_dir=cdir, en_dash=dash, en_turn=turn)
-    return _spawn_projectiles(s, fire, dirp, k_proj, cfg)
+                   en_open=g_open, en_gtimer=g_timer, en_dir=cdir, en_dash=dash, en_turn=turn,
+                   en_move=move, en_mnext=mnext, en_mtimer=mt, en_mcount=mcount)
+    s = _spawn_projectiles(s, fire | b_fire | ring_fire, dirp, k_proj, cfg,
+                           force_ring=ring_fire)
+    return _summon(s, summon, km[5], cfg)
 
 
-def _spawn_projectiles(s: State, fire, aim, key, cfg):
+def _summon(s: State, summon, key, cfg) -> State:
+    """The first summoning boss puts up to `boss_summon_n` minions (flies or chasers)
+    into free enemy slots, inside its own body; each boss has a budget of minions."""
+    E = C.E_MAX
+    k = jax.random.split(key, 6)
+    who = jnp.argmax(summon)
+    any_ = summon.any()
+    n = jnp.minimum(jax.random.randint(k[0], (), cfg.boss_summon_n[0], cfg.boss_summon_n[1] + 1),
+                    s.en_summons[who]) * any_
+    free = ~s.en_alive
+    put = free & ((jnp.cumsum(free) - 1) < n)
+    r = s.en_radius[who]
+    pos = s.en_pos[who][None, :] + jax.random.uniform(k[1], (E, 2), F32, -1.0, 1.0) * r * 0.5
+    # A flying boss (maybe over a pit) only puts out flies.
+    flying = (jax.random.uniform(k[2], (E,)) < cfg.minion_fly_prob) | s.en_flying[who]
+    speed = jnp.where(flying, _uniform(k[3], cfg.fly_speed, (E,)),
+                      _uniform(k[4], cfg.chaser_speed, (E,)))
+    hp = _uniform(k[5], cfg.minion_hp, (E,))
+    radius = _uniform(jax.random.fold_in(key, 1), cfg.minion_radius, (E,))
+    w = lambda new, old: jnp.where(put.reshape((E,) + (1,) * (old.ndim - 1)), new, old)  # noqa: E731
+    i32 = lambda v: jnp.full(E, v, jnp.int32)  # noqa: E731
+    f = lambda v: jnp.full(E, v, F32)  # noqa: E731
+    b = lambda v: jnp.full(E, v, bool)  # noqa: E731
+    spent = (jnp.arange(E) == who) * put.sum()
+    return s._replace(
+        en_alive=s.en_alive | put,
+        en_arch=w(jnp.where(flying, C.ARCH_FLY, C.ARCH_CHASER).astype(jnp.int32), s.en_arch),
+        en_pos=w(pos, s.en_pos), en_vel=w(jnp.zeros((E, 2), F32), s.en_vel),
+        en_radius=w(radius, s.en_radius), en_hp=w(hp, s.en_hp), en_max_hp=w(hp, s.en_max_hp),
+        en_speed=w(speed, s.en_speed), en_flying=w(flying, s.en_flying),
+        en_timer=w(f(1000.0), s.en_timer), en_hop_left=w(f(0.0), s.en_hop_left),
+        en_ghost=w(b(False), s.en_ghost), en_boss=w(b(False), s.en_boss),
+        en_champion=w(b(False), s.en_champion), en_armed=w(b(False), s.en_armed),
+        en_guard=w(i32(C.GUARD_NONE), s.en_guard), en_open=w(b(False), s.en_open),
+        en_dash=w(f(0.0), s.en_dash), en_creep=w(i32(-1), s.en_creep),
+        en_moves=w(i32(0), s.en_moves), en_move=w(i32(C.MOVE_BASE), s.en_move),
+        en_summons=w(i32(0), s.en_summons - spent.astype(jnp.int32)),
+    )
+
+
+def _spawn_projectiles(s: State, fire, aim, key, cfg, force_ring=None):
     """Each firing enemy's pattern (one aimed shot, an aimed spread, or a ring) into
-    free projectile slots; shots that don't fit are dropped.
+    free projectile slots; shots that don't fit are dropped. `force_ring` (E,) fires a
+    ring of at least SLAM_RING_MIN shots instead (a slam's landing).
 
     Height, fall speed/acceleration and the curved flag are drawn per shot so the
     policy sees real-looking values; they don't change the sim's straight flight.
     """
     E, K = fire.shape[0], C.SHOTS_MAX
     k_i = jnp.arange(K, dtype=F32)[None, :]
-    n = s.en_n_shots.astype(F32)[:, None]
+    force = jnp.zeros(E, bool) if force_ring is None else force_ring
+    n_shots = jnp.where(force, jnp.clip(s.en_n_shots, C.SLAM_RING_MIN, K), s.en_n_shots)
+    n = n_shots.astype(F32)[:, None]
     spread_off = (k_i - (n - 1) / 2) * s.en_spread[:, None]
     ring_off = 2 * jnp.pi * k_i / n
     theta = jnp.arctan2(aim[:, 1], aim[:, 0])[:, None] + jnp.where(
-        s.en_ring[:, None], ring_off, spread_off)
+        (s.en_ring | force)[:, None], ring_off, spread_off)
     speed = s.en_proj_speed[:, None]
     vel = jnp.stack([jnp.cos(theta) * speed, jnp.sin(theta) * speed], -1).reshape(E * K, 2)
     pos = jnp.repeat(s.en_pos, K, axis=0)
