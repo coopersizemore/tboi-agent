@@ -107,7 +107,9 @@ function render(host) {
   const groups = KINDS.map(([k, label]) => {
     const live = ALL.filter(f => f.algo === k && !f.archived);
     if (!live.length) return "";
-    const head = live.length > 1 ? `<button class="pk-kind" data-pk="kind:${k}" title="toggle every ${label} run">${label}</button>` : "";
+    const head = k === "human" || k === "scripted" ? ""
+      : live.length > 1 ? `<button class="pk-kind" data-pk="kind:${k}" title="toggle every ${label} run">${label}</button>`
+      : `<span class="pk-kind">${label}</span>`;
     return `<span class="pk-group">${head}${live.map(btn).join("")}</span>`;
   }).join("");
   const old = ALL.filter(f => f.archived);

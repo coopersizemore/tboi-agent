@@ -31,7 +31,7 @@ const chip = (name, share) => `<span class="chip"><i style="background:${colorFo
 function playerChips(players) {
   const tot = Object.values(players).reduce((a, b) => a + b, 0) || 1;
   const es = Object.entries(players).sort((a, b) => b[1] - a[1]);
-  return es.map(([n, v]) => chip(n, es.length > 1 ? (v / tot < 0.01 ? "<1%" : pct(v / tot)) : null)).join(" ");
+  return es.map(([n, v]) => chip(n, es.length > 1 ? (v / tot < 0.01 ? "<1%" : v / tot > 0.99 ? ">99%" : pct(v / tot)) : null)).join(" ");
 }
 const $ = sel => document.querySelector(sel);
 
