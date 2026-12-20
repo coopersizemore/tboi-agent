@@ -680,6 +680,8 @@ No time estimates: each milestone is done when its exit criteria pass.
 - Results now name their suite (`suite`, `suite_fp` per row; `eval/suite_id.py`). `eval.aggregate` refuses to compare runs from different suites; the ledger groups by suite and recognizes older rows by matching `eval/suites`.
 - In-game check: the scripted bot on `rooms-wide` r001–r012 loaded every room (no variant mismatch, no setup failure) and cleared 8/12, dying in the Satan and It Lives boss rooms and two chapter 3/6 rooms. Next: `ppo-v13-200m` and the scripted bot on all of `rooms-wide`, 3 runs each.
 
+**Aim (2026-12-20), `eval.triage` "Aim" section, `rooms`, 3 runs each:** tears on target `ppo-v13-200m` 30% of 14,161 (37% without r035, where Reap Creep drew 3,102 tears at 4%), scripted 43% of 10,903. Within 2 tiles they match (47% vs 45%). At 2–4 tiles PPO hits 22% vs 44%: only 35% of its shots there have an enemy lined up (scripted 66%), though lined-up shots land about as often (53% vs 63%). PPO also fires 4× as many tears from 4+ tiles (2,975 vs 753), at 2–7%. So PPO's aim is fine; at mid range it shoots while moving instead of stepping into line, which the scripted bot does by design. Clear times are still equal, since missed tears cost nothing. Decision: no miss penalty (it would teach holding fire, and timeouts are already the sim's main loss); recheck after the large-room sim, which targets the long-range case.
+
 Open: whether fine-tuning PPO policies with BC on corrections helps at all, or corrections should only steer which sim mechanics to add; anchor and correction weights; takeover in full-floor play (it would make mid-level hits human too).
 
 ### M6 — Charge weapons and active items
