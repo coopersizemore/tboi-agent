@@ -434,24 +434,27 @@ loaders.replay = async params => {
 const evalsEl = $("#tab-evals");
 evalsEl.innerHTML = `
   <div class="toolbar"><h2 style="margin:0">Evals</h2>
-    <select id="e-kind"><option value="">all</option><option value="rooms">room evals</option><option value="floors">floor evals</option></select><select id="e-who"></select>
+    <select id="e-kind"><option value="">all</option><option value="rooms">room evals</option><option value="floors">floor evals</option></select><select id="e-suite" title="room suite: compare runs within one suite"></select><select id="e-who"></select>
     <button id="e-compare" class="primary">Compare A vs B</button><button id="e-pool">Pool A</button>
     <span class="muted small">Tick runs into group A (e.g. a baseline's 3 runs) and B (the candidate's). One run is too noisy: use 3 per side.</span></div>
   <div class="card tablewrap" style="max-height:46vh"><table id="e-table"></table></div>
   <div id="e-detail" style="margin-top:14px"></div>`;
 let EVALS = [];
 function renderEvals(selected) {
-  const kind = $("#e-kind").value, who = $("#e-who").value;
+  const kind = $("#e-kind").value, who = $("#e-who").value, suite = $("#e-suite").value;
   $("#e-who").innerHTML = filterOptions(new Set(EVALS.map(e => e.fighter)), who);
-  const rows = EVALS.filter(e => (!kind || e.kind === kind) && matchFilter(who, [e.fighter]));
-  $("#e-table").innerHTML = `<thead><tr><th>A</th><th>B</th><th>when</th><th>run</th><th>where</th><th>kind</th><th>fighter</th><th class="num">cleared</th><th class="num">rate</th><th class="num">hits/room</th><th class="num">min</th><th>commit</th></tr></thead><tbody>` +
+  const suites = [...new Set(EVALS.map(e => e.suite).filter(Boolean))].sort();
+  $("#e-suite").innerHTML = `<option value="">all suites</option>` + suites.map(x => `<option ${x === suite ? "selected" : ""}>${esc(x)}</option>`).join("");
+  const rows = EVALS.filter(e => (!kind || e.kind === kind) && (!suite || e.suite === suite) && matchFilter(who, [e.fighter]));
+  $("#e-table").innerHTML = `<thead><tr><th>A</th><th>B</th><th>when</th><th>run</th><th>where</th><th>suite</th><th>fighter</th><th class="num">cleared</th><th class="num">rate</th><th class="num">hits/room</th><th class="num">min</th><th>commit</th></tr></thead><tbody>` +
     rows.map(e => `<tr class="clickable ${selected === e.path ? "sel" : ""}" data-path="${esc(e.path)}">
       <td><input type="checkbox" class="ga" value="${esc(e.path)}"></td><td><input type="checkbox" class="gb" value="${esc(e.path)}"></td>
-      <td>${esc(e.when)}</td><td class="mono">${esc(e.name)}</td><td class="small">${esc(e.group)}</td><td>${esc(e.kind)}</td>
+      <td>${esc(e.when)}</td><td class="mono">${esc(e.name)}</td><td class="small">${esc(e.group)}</td><td>${esc(e.suite || e.kind)}</td>
       <td>${chip(e.fighter)}</td><td class="num">${e.k}/${e.n}</td><td class="num">${e.n ? pct(e.k / e.n) : "–"}</td>
       <td class="num">${num(e.hpr)}</td><td class="num">${e.wall_min}</td><td class="mono small">${esc(e.commit)}</td></tr>`).join("") + "</tbody>";
 }
 $("#e-kind").onchange = () => renderEvals();
+$("#e-suite").onchange = () => renderEvals();
 $("#e-who").onchange = () => renderEvals();
 onFocusChange(() => { if (EVALS.length && S.tab === "evals") renderEvals(); });
 $("#e-table").onclick = e => {

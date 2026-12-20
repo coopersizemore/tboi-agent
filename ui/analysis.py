@@ -287,13 +287,13 @@ def room_matrix(evals: list[dict], results: dict[str, list[dict]]) -> dict:
     """Room-eval challenges x fighters: clears / attempts and mean hits.
 
     `evals` are catalog.eval_entry dicts (kind == rooms); `results` maps their path
-    to the results list. Grouped by the suite title and the fighter.
+    to the results list. Grouped by the suite (eval.suite_id.suite_of) and the fighter.
     """
     suites: dict[str, dict] = {}
     for e in evals:
         if e["kind"] != "rooms":
             continue
-        suite = re.sub(r"^Room eval:\s*", "", e["title"]).split(" (")[0] or "rooms"
+        suite = e.get("suite") or "unknown"
         s = suites.setdefault(suite, {"fighters": [], "rows": {}})
         f = e["fighter"]
         if f not in s["fighters"]:

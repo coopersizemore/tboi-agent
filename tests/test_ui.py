@@ -224,6 +224,36 @@ def test_api_serves_commands_sessions_replay_and_refuses_outside_paths(tmp_path,
     assert client.post("/api/jobs", json={"command": "nope"}).status_code == 400
 
 
+def test_evals_carry_their_suite_and_compare_refuses_to_mix_suites(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from ui.server import create_app
+    row = {"hits": {}, "hits_total": 0, "hits_per_room": 0, "rooms_entered": 1,
+           "floors_cleared": 0, "stage_reached": 1, "counts": {}, "outcome": "success",
+           "seed": "r001", "challenge": "r001"}
+    res = tmp_path / "eval" / "results"
+    for name, suite in (("20260101-000001", "rooms"), ("20260101-000002", "rooms"),
+                        ("20260101-000003", "rooms-wide")):
+        (res / name).mkdir(parents=True)
+        (res / name / "results.jsonl").write_text(json.dumps(row | {"suite": suite}))
+    monkeypatch.setattr(catalog, "ROOT", tmp_path)
+    client = TestClient(create_app(jobs.JobManager(tmp_path / "jobs")))
+
+    evals = {e["name"]: e for e in client.get("/api/evals").json()}
+    assert evals["20260101-000003"]["suite"] == "rooms-wide"
+    matrix = analysis.room_matrix(list(evals.values()),
+                                  {e["path"]: catalog.read_results(res / e["name"])
+                                   for e in evals.values()})
+    assert set(matrix) == {"rooms", "rooms-wide"}   # r001 of each suite kept apart
+
+    same = client.post("/api/evals/compare", json={
+        "base": ["eval/results/20260101-000001"], "vs": ["eval/results/20260101-000002"]})
+    assert same.status_code == 200 and same.json()["suite"] == "rooms"
+    mixed = client.post("/api/evals/compare", json={
+        "base": ["eval/results/20260101-000001"], "vs": ["eval/results/20260101-000003"]})
+    assert mixed.status_code == 400 and "different room suites" in mixed.json()["detail"]
+
+
 def test_unique_evals_counts_a_baselined_run_once():
     res = {"name": "20261218-125305", "group": "results"}
     base = {"name": "20261218-125305", "group": "baseline: rooms-scripted"}

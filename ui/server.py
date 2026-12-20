@@ -176,18 +176,22 @@ def create_app(jobs: JobManager | None = None) -> FastAPI:
 
     @app.post("/api/evals/compare")
     def evals_compare(body: JsonBody):
-        from eval.aggregate import load_run, report
+        from eval.aggregate import load_run, one_suite, report
         base, vs = body.get("base") or [], body.get("vs") or []
         if not base:
             raise HTTPException(400, "pick at least one run for the first group")
         try:
             runs_a = [load_run(str(catalog.resolve(p, EVAL_ROOTS))) for p in base]
             runs_b = [load_run(str(catalog.resolve(p, EVAL_ROOTS))) for p in vs] or None
+            suite = one_suite(runs_a + (runs_b or []))
         except (ValueError, OSError) as e:
             raise HTTPException(400, str(e)) from e
         cmd = "python -m eval.aggregate " + " ".join(base) + (
             " --vs " + " ".join(vs) if vs else "")
-        return {"report": report(runs_a, runs_b), "command": cmd}
+        text = report(runs_a, runs_b)
+        if suite:
+            text = f"Suite: `{suite}`\n\n" + text
+        return {"report": text, "command": cmd, "suite": suite}
 
     # ------------------------------------------------------------ training
 

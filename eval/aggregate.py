@@ -206,6 +206,17 @@ def report(base: list[Run], vs: list[Run] | None = None) -> str:
     return "\n".join(lines) + "\n"
 
 
+def one_suite(runs: list[Run]) -> str | None:
+    """The room suite every run was played on (None for floor evals). Raises
+    ValueError when they differ: challenge ids (r001...) repeat across suites."""
+    suites = {r.suite for r in runs if r.suite}
+    if len(suites) > 1:
+        names = ", ".join(f"{r.name}: {r.suite}" for r in runs)
+        raise ValueError(f"these runs come from different room suites ({names}); "
+                         "challenge ids only line up within one suite")
+    return suites.pop() if suites else None
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Pool and compare eval runs")
     p.add_argument("runs", nargs="+", help="eval/results/<ts> dirs or timestamps")
@@ -217,13 +228,12 @@ def main(argv: list[str] | None = None) -> None:
         return [load_run(x) for x in xs if not Path(x).is_file()]
 
     a, b = runs(args.runs), runs(args.vs) if args.vs else None
-    suites = {r.suite for r in a + (b or []) if r.suite}
-    if len(suites) > 1:
-        names = ", ".join(f"{r.name}: {r.suite}" for r in a + (b or []))
-        raise SystemExit(f"these runs come from different room suites ({names}); "
-                         "challenge ids only line up within one suite")
-    if suites:
-        print(f"suite: {suites.pop()}\n")
+    try:
+        suite = one_suite(a + (b or []))
+    except ValueError as e:
+        raise SystemExit(str(e)) from None
+    if suite:
+        print(f"suite: {suite}\n")
     text = report(a, b)
     print(text)
     if args.out:

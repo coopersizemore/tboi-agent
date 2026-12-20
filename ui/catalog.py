@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+from eval.suite_id import suite_of
 from ui.commands import ROOT
 
 SESSION_KINDS = ("demos", "agent", "eval", "takeover")
@@ -135,6 +136,7 @@ def eval_entry(d: Path) -> dict:
         "name": d.name, "path": rel(d), "when": _when(d.name),
         "group": f"baseline: {d.parent.name}" if is_base else "results",
         "kind": "rooms" if room else "floors",
+        "suite": suite_of(rs),   # room suite name; None for floor evals
         "title": title.group(1) if title else "",
         "player": "/".join(sorted(players)),
         # Human runs also record the (idle) bot's low level: the player wins.
