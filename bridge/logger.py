@@ -32,6 +32,7 @@ META_SPEC: dict[str, str] = {
     "room_idx": "int32",
     "human": "int16",      # raw human input bitmask
     "control": "bool",     # True if the agent acted, False if the human did
+    "takeover": "bool",    # the human overrode the agent in control mode (a correction)
     "timeout": "bool",
     "wall": "float64",     # wall-clock time the observation arrived
 }

@@ -4,6 +4,7 @@
     python -m agent.run --task fight    # combat only (spawn enemies from the terminal)
     python -m agent.run --task play     # the whole floor
     python -m agent.run --task fight --policy runs/<run>/policy.npz   # a trained fighter
+    python -m agent.run --task play --policy runs/<run> --takeover   # DAgger: your keys override
 
 In-game hotkeys (no alt-tab needed; the current state is drawn on screen):
     F5   toggle mode: record (you play) / control (the agent plays)
@@ -15,7 +16,9 @@ Or type into the terminal while it runs:
     quit
     <anything else>          a game console command (e.g. `spawn 10.0.0`)
 
-Sessions are logged to data/agent/<timestamp>/ like recorded demos.
+Sessions are logged to data/agent/<timestamp>/ like recorded demos; with
+--takeover to data/takeover/<timestamp>/ (corrections for train.dataset).
+Never take over on eval seeds: the bridge warns when a run starts on one.
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ import argparse
 from agent.controller import TASKS, AgentController
 from agent.policy_combat import add_policy_args, combat_from_args
 from bridge import schema as S
-from bridge.server import serve
+from bridge.server import eval_seeds, serve
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -33,14 +36,21 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--task", choices=TASKS, default="play")
     p.add_argument("--port", type=int, default=S.DEFAULT_PORT)
     p.add_argument("--mode", choices=("record", "control"), default="control")
-    p.add_argument("--out", default="data/agent", help="session root directory")
+    p.add_argument("--out", default=None,
+                   help="session root (default data/agent; data/takeover with --takeover)")
+    p.add_argument("--takeover", action="store_true",
+                   help="DAgger: any move/shoot key you press overrides the agent; those "
+                        "steps are logged as corrections (also `takeover on|off` in the terminal)")
     p.add_argument("--no-log", action="store_true")
     p.add_argument("--seed", type=int, default=0)
     add_policy_args(p)
     args = p.parse_args(argv)
     args.delay_ms = 0.0
+    if args.out is None:
+        args.out = "data/takeover" if args.takeover else "data/agent"
     serve(args, AgentController(args.task, seed=args.seed,
-                                combat=combat_from_args(args, args.seed)))
+                                combat=combat_from_args(args, args.seed)),
+          guard_seeds=eval_seeds() if args.takeover else None)
 
 
 if __name__ == "__main__":

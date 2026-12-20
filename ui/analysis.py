@@ -115,6 +115,7 @@ def _analyze(session: Path) -> dict:
     players: list[str] = []         # per step: who acted (filled from the act)
     modes_seen: Counter = Counter()
     walls: list[float] = []
+    took = False                    # the last act was a takeover (human) step
 
     def visit_for(room: dict) -> dict:
         key = (len(episodes), room.get("list_idx", room.get("idx")))
@@ -150,8 +151,10 @@ def _analyze(session: Path) -> dict:
                 dbg = m.get("dbg")
             if dbg and dbg.get("mode"):
                 modes_seen[dbg["mode"]] += 1
-            if players and last_obs is not None and m.get("frame") == last_obs.get("frame"):
-                players[-1] = _player(last_obs.get("mode") != "record", dbg)
+            if last_obs is not None and m.get("frame") == last_obs.get("frame"):
+                took = bool(m.get("takeover"))      # the human overrode the agent
+                if players:
+                    players[-1] = _player(last_obs.get("mode") != "record" and not took, dbg)
         elif t == "event" and not out:
             name = m.get("name")
             i = max(step - 1, 0)
@@ -174,7 +177,7 @@ def _analyze(session: Path) -> dict:
             elif name == "damage" and last_obs is not None:
                 rt = last_obs.get("room", {}).get("type", 1)
                 cls = classify(int(m.get("flags", 0)), rt, m.get("source_type"))
-                control = last_obs.get("mode") != "record"
+                control = last_obs.get("mode") != "record" and not took
                 h = {"i": i, "ep": len(episodes),
                      "room": ROOM_NAMES.get(rt, rt),
                      "mode": (dbg or {}).get("mode", "?") if control else "human",

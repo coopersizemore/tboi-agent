@@ -14,7 +14,7 @@ import numpy as np
 
 from ui.commands import ROOT
 
-SESSION_KINDS = ("demos", "agent", "eval")
+SESSION_KINDS = ("demos", "agent", "eval", "takeover")
 TS = re.compile(r"^(\d{8})-(\d{6})")
 
 
@@ -244,7 +244,8 @@ def options() -> dict[str, list[str]]:
     """Dynamic choices for command parameters (Param.source)."""
     suites = sorted(rel(p) for p in (ROOT / "eval" / "suites").glob("*.toml"))
     sess = [rel(d) for d in session_dirs()]
-    demos = ["data/demos"] + [s for s in sess if s.startswith("data/demos/")]
+    demos = (["data/demos", "data/takeover"]
+             + [s for s in sess if s.startswith(("data/demos/", "data/takeover/"))])
     return {
         "suites": suites,
         "policies": [r["policy"] for r in runs() if r["policy"]],
@@ -258,6 +259,7 @@ def options() -> dict[str, list[str]]:
 # ---------------------------------------------------------------- job outputs
 
 WATCH = (("data/demos", "session"), ("data/agent", "session"), ("data/eval", "session"),
+         ("data/takeover", "session"),
          ("eval/results", "eval"), ("runs", "run"), ("data/bc", "dataset"))
 
 

@@ -37,6 +37,14 @@ class_weight_power = 0.5
 # 5-20 made the policy start moving offline but clear fewer rooms in the game (SPEC M3).
 change_weight = 1.0
 mirror = ["x", "y"]           # random left/right and up/down mirroring (train/augment.py)
+# Weight of takeover corrections (dataset `source` 1, SPEC §12.4) vs. demo steps.
+correction_weight = 1.0
+# Fine-tuning (M5): start from an existing policy.npz or run dir (its arch and input
+# stats; [model] is then ignored), e.g. a PPO policy fine-tuned on corrections.
+init = ""
+# KL(start policy || new policy) per head, added to the loss with this weight: keeps a
+# fine-tuned policy near its start when the data is small. 0 = off; needs init.
+anchor_kl = 0.0
 patience = 10                 # stop after this many epochs without a better val loss
 
 [out]

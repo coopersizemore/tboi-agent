@@ -6,8 +6,17 @@
 In-game: F5 toggles record/control; F6-F8 are set by the controller
 (patterns here, tasks for the agent). The state is drawn on screen.
 
+Takeover (DAgger, SPEC §5.1/§12.4): with `--takeover` (agent.run, eval.run_rooms)
+or `takeover on` typed here, the agent plays in control mode but
+any movement or shoot key you press overrides it. You keep control for
+TAKEOVER_HOLD steps (~0.5 s) after you release every key, so a short pause to
+stand still is still yours. Those steps are logged as corrections
+(`takeover: true` on the act and the step) and train.dataset keeps them as
+labels. No mod change: the mod reports the human's keys in control mode too.
+
 Type into this terminal while it runs:
     mode [record|control]   (no argument toggles)
+    takeover [on|off]       (no argument toggles)
     pattern still|square|spin|random
     quit
     <anything else>    run it as a game console command (e.g. `goto s.boss.1010`)
@@ -37,6 +46,10 @@ from bridge.wire import LineConn
 
 PATTERNS = ("still", "square", "spin", "random")
 STALL_SECONDS = 2.0
+# Steps the human keeps control after releasing every key in takeover (8 steps = 16
+# updates, ~0.5 s): long enough to stand still on purpose, short enough that the
+# agent is back before the next threat.
+TAKEOVER_HOLD = 8
 
 
 class ProtocolError(Exception):
@@ -204,8 +217,13 @@ class Bridge:
 
     def __init__(self, mode: str = "record", controller: Controller | None = None,
                  logger: DemoLogger | None = None, delay_ms: float = 0.0,
-                 guard_seeds: dict[str, str] | None = None):
+                 guard_seeds: dict[str, str] | None = None, takeover: bool = False):
         self.mode = mode
+        # Takeover armed: in control mode the human's keys override the agent.
+        self.takeover = takeover
+        self._hold = 0                 # key-free steps the human still owns
+        self._human_acting = False     # the human acted on the last control step
+        self.takeover_steps = 0
         # Eval seeds that demos must not be recorded on (no train/eval leakage).
         self.guard_seeds = guard_seeds or {}
         self.eval_seed_hit: str | None = None
@@ -224,6 +242,35 @@ class Bridge:
         self.mode = "record" if self.mode == "control" else "control"
         self.queue_cmd("mode", mode=self.mode)
 
+    def set_takeover(self, on: bool) -> None:
+        self.takeover = on
+        self._hold, self._human_acting = 0, False
+        self.show_status()
+
+    @property
+    def human_owns(self) -> bool:
+        """The human acted on the last control step (a takeover override): hits taken
+        until the next step are theirs."""
+        return self.takeover and self._human_acting
+
+    def _takeover_step(self, human: int) -> bool:
+        """Advance the takeover state for one control-mode obs; True if the human acts.
+        A key press gives the human this step and the next TAKEOVER_HOLD key-free ones."""
+        if not self.takeover:
+            return False
+        was = self._human_acting
+        if human:
+            self._hold = TAKEOVER_HOLD
+            self._human_acting = True
+        elif self._hold:
+            self._hold -= 1
+            self._human_acting = True
+        else:
+            self._human_acting = False
+        if self._human_acting != was:
+            self.show_status()          # flip the on-screen label right away
+        return self._human_acting
+
     def hotkey(self, key: str) -> str:
         """Run an in-game hotkey; returns what it did."""
         if key == "F5":
@@ -240,7 +287,10 @@ class Bridge:
     def show_status(self) -> None:
         """Send a one-line status for the mod to draw in-game (only when it changed)."""
         keys = " ".join(f"{k}:{v.split()[-1]}" for k, v in self.controller.HOTKEYS.items())
-        text = f"[{self.mode}] {self.controller.status() or ''}  (F5:mode {keys})".strip()
+        label = self.mode
+        if self.takeover and self.mode == "control":
+            label = "control+takeover: YOU" if self.human_owns else "control+takeover"
+        text = f"[{label}] {self.controller.status() or ''}  (F5:mode {keys})".strip()
         if self.eval_seed_hit:
             text = f"EVAL SEED {self.eval_seed_hit}: restart on a random seed! {text}"
         if text != self.shown:
@@ -294,6 +344,10 @@ class Bridge:
                     self.show_status()
             if reset_encoder:
                 self.encoder.reset()
+            if name == "damage" and self.human_owns:
+                # The mod tags every control-mode hit "low"; this one was the human's.
+                # (The raw log above keeps the mod's message as received.)
+                msg = {**msg, "tier": "human", "takeover": True}
             self.controller.on_event(msg)
             if name == "hotkey":
                 notes.append(f"hotkey {msg.get('key')}: {self.hotkey(str(msg.get('key')))}")
@@ -346,18 +400,28 @@ class Bridge:
 
         self.controller.on_encoded(obs)
         control = msg.get("mode") == "control"
+        human = int(msg.get("human", 0))
+        taking = False
         if control:
             st.wait_ms.append(float(msg.get("wait_ms", 0)))
+            taking = self._takeover_step(human)
+        else:
+            self._hold, self._human_acting = 0, False
+        if control and not taking:
             move, shoot = self.controller.act(msg, int(msg.get("step", st.steps)))
         else:
-            move, shoot = S.input_bits_to_action(int(msg.get("human", 0)))
+            # The human plays: record mode, or a takeover override. The controller
+            # watches (as in record mode) so it can carry on when control comes back.
+            move, shoot = S.input_bits_to_action(human)
             self.controller.observe(msg)
+            self.takeover_steps += taking
 
         if self.logger:
             self.logger.log_step(obs, (move, shoot, 0), {
                 "frame": frame or 0, "step": msg.get("step", 0), "episode": self.episode,
-                "room_idx": msg.get("room", {}).get("idx", 0), "human": msg.get("human", 0),
-                "control": control, "timeout": bool(msg.get("timeout")), "wall": self._wall,
+                "room_idx": msg.get("room", {}).get("idx", 0), "human": human,
+                "control": control and not taking, "takeover": taking,
+                "timeout": bool(msg.get("timeout")), "wall": self._wall,
             })
         self.prev_action = (move, shoot)
 
@@ -367,6 +431,8 @@ class Bridge:
             time.sleep(self.delay_ms / 1000)   # simulate a slow policy
         act = {"v": S.SCHEMA_VERSION, "t": "act", "frame": frame,
                "move": move, "shoot": shoot, "use_active": 0}
+        if taking:
+            act["takeover"] = True   # ignored by the mod; marks a correction in raw.jsonl.gz
         dbg = self.controller.debug()
         if dbg:
             act["dbg"] = dbg      # ignored by the mod; kept in raw.jsonl.gz
@@ -392,6 +458,12 @@ def parse_user_line(bridge: Bridge, line: str) -> bool:
             print(f"mode -> {bridge.mode}")
         else:
             print("usage: mode [record|control]")
+    elif head == "takeover":
+        if rest in ("on", "off", ""):
+            bridge.set_takeover(rest == "on" if rest else not bridge.takeover)
+            print(f"takeover {'on: your keys override the agent' if bridge.takeover else 'off'}")
+        else:
+            print("usage: takeover [on|off]")
     elif bridge.controller.user_command(line):
         pass
     else:
@@ -435,6 +507,8 @@ def run_session(conn: LineConn, bridge: Bridge, user_lines: queue.Queue) -> bool
             if status:
                 line += " | " + status
             bridge.show_status()
+            if bridge.takeover:
+                line += f" | takeover steps {bridge.takeover_steps}"
             if bridge.logger:
                 line += f" | logged {bridge.logger.steps}"
             print(line)
@@ -463,14 +537,20 @@ def serve(args: argparse.Namespace, controller: Controller | None = None,
           guard_seeds: dict[str, str] | None = None) -> None:
     """Listen for the mod and serve sessions until the user quits.
 
-    `args` needs: port, mode, out, no_log, delay_ms (and pattern if no controller).
+    `args` needs: port, mode, out, no_log, delay_ms (and pattern if no controller);
+    optional `takeover` arms takeover from the start.
     `guard_seeds`: eval seeds to warn about (human demo recording).
     """
     logger = None if args.no_log else DemoLogger(args.out)
     if logger:
         print(f"logging to {logger.dir}")
+    takeover = bool(getattr(args, "takeover", False))
     bridge = Bridge(mode=args.mode, controller=controller or PatternController(args.pattern),
-                    logger=logger, delay_ms=args.delay_ms, guard_seeds=guard_seeds)
+                    logger=logger, delay_ms=args.delay_ms, guard_seeds=guard_seeds,
+                    takeover=takeover)
+    if takeover:
+        print("takeover on: press any move/shoot key to take over from the agent; "
+              f"it takes back {TAKEOVER_HOLD} steps after you let go")
 
     user_lines: queue.Queue[str] = queue.Queue()
     threading.Thread(target=_read_stdin, args=(user_lines,), daemon=True).start()
