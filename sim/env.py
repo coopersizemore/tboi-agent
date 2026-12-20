@@ -117,6 +117,28 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         jax.random.randint(kp[2], (E,), cfg.spread_shots[0], cfg.spread_shots[1] + 1)))
     spread = _uniform(kp[3], cfg.spread_angle, (E,))
 
+    # Chargers wander on the axes and charge when the player lines up; `period` is the
+    # rest after a charge, `timer` the rest left.
+    kg = jax.random.split(jax.random.fold_in(key, 7), 14)
+    charger = arch == C.ARCH_CHARGER
+    speed = jnp.where(charger, _uniform(kg[0], cfg.charger_speed, (E,)), speed)
+    period = jnp.where(charger, _uniform(kg[1], cfg.charge_rest, (E,)), period)
+    timer = jnp.where(charger, u * period, timer)
+    cardinals = jnp.array(C.CARDINALS, F32)
+    en_dir = cardinals[jax.random.randint(kg[2], (E,), 0, 4)]
+
+    # Guards: NEAR only on shooters (Host stands still), and enemy 0 is always killable.
+    guard = jax.random.categorical(kg[3], jnp.log(jnp.array(cfg.guard_probs, F32)), shape=(E,))
+    guard = jnp.where((guard == C.GUARD_NEAR) & (arch != C.ARCH_SHOOTER), C.GUARD_TIMED, guard)
+    guard = jnp.where((jnp.arange(E) == 0) & (guard == C.GUARD_NEVER), C.GUARD_NONE, guard)
+    gopen = _uniform(kg[4], cfg.guard_open, (E,))
+    gclosed = _uniform(kg[5], cfg.guard_closed, (E,))
+    open0 = (guard == C.GUARD_TIMED) & (jax.random.uniform(kg[6], (E,)) < 0.5)
+    gtimer = jnp.where(guard == C.GUARD_TIMED,
+                       jax.random.uniform(kg[7], (E,), F32) * jnp.where(open0, gopen, gclosed),
+                       0.0)
+    counts = alive & (guard != C.GUARD_NEVER)        # what the clear (and reward scale) needs
+
     hearts = jax.random.randint(ks[13], (), cfg.hearts[0], cfg.hearts[1] + 1)
     max_hearts = jnp.maximum(hearts + 2 * jax.random.randint(ks[14], (), 0, 3), 2)
     max_hearts = max_hearts + (max_hearts % 2)
@@ -150,6 +172,14 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         en_hop_height=_uniform(kh[5], cfg.hop_height, (E,)),
         en_boss=boss, en_champion=champ,
         en_n_shots=n_shots, en_spread=spread, en_ring=ring,
+        en_guard=guard.astype(jnp.int32), en_open=open0, en_gtimer=gtimer,
+        en_gopen=gopen, en_gclosed=gclosed,
+        en_gtrigger=_uniform(kg[8], cfg.guard_trigger, (E,)),
+        en_dir=en_dir, en_dash=jnp.zeros(E, F32),
+        en_turn=_uniform(kg[9], cfg.wander_turn, (E,)),
+        en_charge_speed=_uniform(kg[10], cfg.charge_speed, (E,)),
+        en_align=_uniform(kg[11], cfg.charge_align, (E,)),
+        en_charge_range=_uniform(kg[12], cfg.charge_range, (E,)),
         pr_alive=jnp.zeros(P, bool), pr_pos=z2(P), pr_vel=z2(P),
         pr_radius=jnp.zeros(P, F32), pr_life=jnp.zeros(P, jnp.int32),
         pr_height=jnp.zeros(P, F32), pr_fall_speed=jnp.zeros(P, F32),
@@ -157,7 +187,7 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         te_alive=jnp.zeros(T, bool), te_pos=z2(T), te_vel=z2(T),
         te_life=jnp.zeros(T, F32), te_damage=jnp.zeros(T, F32),
         frame=frame0.astype(jnp.int32), steps=jnp.int32(0),
-        room_hp=jnp.sum(jnp.where(alive, hp, 0.0)),
+        room_hp=jnp.sum(jnp.where(counts, hp, 0.0)),
         room_shape=shape.astype(jnp.int32),
     )
     return state, observe(state)
@@ -216,7 +246,8 @@ def _tears(s: State, shot_solid):
            & (d < C.TEAR_RADIUS + s.en_radius[None, :]))
     any_hit = hit.any(1)
     target = jax.nn.one_hot(jnp.argmax(hit, 1), C.E_MAX) * any_hit[:, None]
-    dmg = (target * s.te_damage[:, None]).sum(0)
+    # Guarded enemies absorb tears without damage.
+    dmg = (target * s.te_damage[:, None]).sum(0) * C.vulnerable(s.en_guard, s.en_open)
     dealt = jnp.minimum(dmg, jnp.maximum(s.en_hp, 0.0)) * s.en_alive
     hp = s.en_hp - dmg
     return s._replace(te_pos=pos, te_life=life, te_alive=alive & ~any_hit,
@@ -228,10 +259,30 @@ def _tangible(s: State) -> jax.Array:
     return ~C.airborne_ghost(s.en_arch, s.en_hop_left, s.en_ghost)
 
 
+def _guards(s: State, dist):
+    """Advance TIMED / NEAR guards one update. Returns (open, timer, just_opened)."""
+    g, was_open = s.en_guard, s.en_open
+    gt = s.en_gtimer - 1.0
+    timed = s.en_alive & (g == C.GUARD_TIMED)
+    flip = timed & (gt <= 0)
+    open_ = jnp.where(flip, ~was_open, was_open)
+    gt = jnp.where(flip, jnp.where(open_, s.en_gopen, s.en_gclosed), gt)
+    near = s.en_alive & (g == C.GUARD_NEAR)
+    close = near & was_open & (gt <= 0)
+    opening = near & ~was_open & (gt <= 0) & (dist < s.en_gtrigger)
+    open_ = jnp.where(close, False, jnp.where(opening, True, open_))
+    gt = jnp.where(close, s.en_gclosed, jnp.where(opening, s.en_gopen, gt))
+    gt = jnp.where(near & ~open_, jnp.maximum(gt, 0.0), gt)    # closed: waits for the player
+    return open_, gt, (open_ & ~was_open)
+
+
 def _enemies(s: State, key, walk, fly, cfg):
-    k_fly, k_aim, k_proj = jax.random.split(key, 3)
+    k_fly, k_aim, k_proj, k_dir, k_turn = jax.random.split(key, 5)
     to_p = s.pl_pos[None, :] - s.en_pos
     dist = jnp.linalg.norm(to_p, axis=-1, keepdims=True)
+    g_open, g_timer, g_opened = _guards(s, dist[:, 0])
+    guarded = (s.en_guard == C.GUARD_TIMED) | (s.en_guard == C.GUARD_NEAR)
+    g_closed = guarded & ~g_open
     dirp = to_p / jnp.maximum(dist, 1e-3)
     sp = s.en_speed[:, None]
 
@@ -255,11 +306,40 @@ def _enemies(s: State, key, walk, fly, cfg):
     hop_left = jnp.where(start, s.en_hop_dur, s.en_hop_left)
     hop_v = jnp.where(start[:, None], jump / s.en_hop_dur[:, None], s.en_vel)
     vel = jnp.where((arch == C.ARCH_HOPPER), jnp.where(hop_left[:, None] > 0, hop_v, 0.0), vel)
+
+    # Chargers: wander along an axis (turning on a timer or at a wall); when rested and
+    # the player is lined up on an axis within range, charge that way until a wall.
+    charger = s.en_alive & (s.en_arch == C.ARCH_CHARGER)
+    ax, ay = jnp.abs(to_p[:, 0]), jnp.abs(to_p[:, 1])
+    line_h, line_v = ay < s.en_align, ax < s.en_align
+    go = (charger & (s.en_dash <= 0) & (timer <= 0) & (line_h | line_v)
+          & (dist[:, 0] < s.en_charge_range))
+    horiz = line_h & (~line_v | (ax >= ay))
+    zero = jnp.zeros_like(ax)
+    cdir = jnp.where(horiz[:, None], jnp.stack([jnp.sign(to_p[:, 0]), zero], -1),
+                     jnp.stack([zero, jnp.sign(to_p[:, 1])], -1))
+    dash = jnp.where(go, float(C.CHARGE_MAX), s.en_dash)
+    turn = jnp.where(charger, s.en_turn - 1.0, s.en_turn)
+    retarget = charger & (dash <= 0) & (turn <= 0)
+    rdir = jnp.array(C.CARDINALS, F32)[jax.random.randint(k_dir, turn.shape, 0, 4)]
+    cdir = jnp.where(go[:, None], cdir, jnp.where(retarget[:, None], rdir, s.en_dir))
+    turn = jnp.where(retarget, _uniform(k_turn, cfg.wander_turn, turn.shape), turn)
+    c_speed = jnp.where(dash > 0, s.en_charge_speed, s.en_speed)
+    vel = jnp.where(arch == C.ARCH_CHARGER, cdir * c_speed[:, None], vel)
     vel = jnp.where(s.en_alive[:, None], vel, 0.0)
 
     solid = jnp.where(s.en_flying[:, None, None], fly[None], walk[None])
     pos, blocked = jax.vmap(R.move_box)(s.en_pos, vel, s.en_radius, solid)
     vel = jnp.where(blocked, 0.0, vel)
+
+    hit_wall = charger & blocked.any(-1)
+    dashing = charger & (dash > 0)
+    timer = jnp.where(charger & ~dashing, timer - 1.0, timer)
+    dash = jnp.where(dashing, dash - 1.0, dash)
+    ended = dashing & ((dash <= 0) | hit_wall)
+    dash = jnp.where(ended, 0.0, dash)
+    timer = jnp.where(ended, s.en_period, timer)
+    turn = jnp.where(charger & ~dashing & hit_wall, 0.0, turn)   # walked into a wall: turn
 
     in_air = hopper & (hop_left > 0)
     new_left = jnp.where(in_air, hop_left - 1.0, hop_left)
@@ -268,11 +348,15 @@ def _enemies(s: State, key, walk, fly, cfg):
     new_left = jnp.maximum(new_left, 0.0)
 
     # Shooters: count down, show `attacking` for the last `telegraph` updates, fire at 0.
+    # A closed guard holds the count; a Host-like guard fires soon after it opens.
     shooter = s.en_alive & (s.en_arch == C.ARCH_SHOOTER)
-    timer = jnp.where(shooter, timer - 1.0, timer)
-    fire = shooter & (timer <= 0)
+    timer = jnp.where(shooter & g_opened & (s.en_guard == C.GUARD_NEAR),
+                      jnp.minimum(timer, s.en_telegraph), timer)
+    timer = jnp.where(shooter & ~g_closed, timer - 1.0, timer)
+    fire = shooter & ~g_closed & (timer <= 0)
     timer = jnp.where(fire, s.en_period, timer)
-    s = s._replace(en_pos=pos, en_vel=vel, en_timer=timer, en_hop_left=new_left)
+    s = s._replace(en_pos=pos, en_vel=vel, en_timer=timer, en_hop_left=new_left,
+                   en_open=g_open, en_gtimer=g_timer, en_dir=cdir, en_dash=dash, en_turn=turn)
     return _spawn_projectiles(s, fire, dirp, k_proj, cfg)
 
 
@@ -383,7 +467,8 @@ def step(state: State, action: jax.Array, key: jax.Array, cfg: C.SimConfig = DEF
     s = s._replace(prev_move=move.astype(jnp.int32), prev_shoot=shoot.astype(jnp.int32),
                    steps=s.steps + 1)
 
-    cleared = ~s.en_alive.any()
+    cleared = ~(s.en_alive & (s.en_guard != C.GUARD_NEVER)).any()
+    s = s._replace(en_alive=s.en_alive & ~cleared)     # the unkillable ones die with the room
     dead = s.pl_hearts + s.pl_soul <= 0
     timeout = s.steps >= cfg.max_steps
     reward = (cfg.reward_hit * hits

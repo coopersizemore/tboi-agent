@@ -138,3 +138,56 @@ def test_save_and_load_roundtrip(tmp_path):
         assert d[f"obs/{k}"].dtype == np.dtype(dtype) and d[f"obs/{k}"].shape[1:] == shape
     assert d["obs/tiles"].max() == 1.0
     assert len(d["run"]) == len(d["act/move"]) == len(d["mode"])
+
+
+def test_takeover_steps_become_corrections(tmp_path):
+    """The agent plays with takeover armed: its own steps are dropped, the steps where
+    the human's keys overrode it are kept with the human's action and source 1."""
+    from bridge.server import TAKEOVER_HOLD
+    log = DemoLogger(tmp_path, session="t")
+    b = Bridge(mode="control", controller=PatternController("square"), logger=log,
+               takeover=True)
+    b.handle({"v": S.SCHEMA_VERSION, "t": "hello", "mod_version": "0.3.2"})
+    b.handle(_event("game_started", continued=False))
+    step = 0
+
+    def obs(**kw):
+        nonlocal step
+        step += 1
+        b.handle(raw_obs(step=step, frame=2 * step, npcs=[npc(10, 4)], mode="control", **kw))
+
+    obs(human=0)                                     # the agent
+    obs(human=RIGHT | SHOOT_LEFT)                    # takeover
+    for _ in range(TAKEOVER_HOLD):
+        obs(human=0)                                 # held: the human stands still
+    obs(human=0)                                     # the agent again
+    b.handle(raw_obs(step=99, frame=198, npcs=[npc(10, 4)], mode="record", human=UP))  # F5
+    log.close()
+
+    ss = dataset.extract_session(tmp_path / "t")
+    assert ss.corrections == 1 + TAKEOVER_HOLD
+    assert ss.source == [1] * (1 + TAKEOVER_HOLD) + [0]
+    assert ss.dropped == {"agent_control": 2}
+    assert (ss.move[0], ss.shoot[0]) == (S.MOVE.index("E"), S.SHOOT.index("W"))
+    assert (ss.move[1], ss.shoot[1]) == (0, 0)
+    # The first correction's prev action is the agent's (square: N, N); the next one's
+    # is the human's override.
+    assert ss.obs["player"][0][PF["prev_move_N"]] == 1
+    assert ss.obs["player"][1][PF["prev_move_E"]] == 1
+
+    data, summary = dataset.build([tmp_path / "t"], val_pct=0.0)
+    assert data["train"]["source"].tolist() == ss.source
+    assert summary["splits"]["train"]["sources"] == {"correction": 1 + TAKEOVER_HOLD, "demo": 1}
+    assert "corrections" in dataset.summary_markdown(summary)
+    dataset.save(tmp_path / "out", data, summary)
+    assert dataset.load_split(tmp_path / "out" / "train.npz")["source"].tolist() == ss.source
+
+
+def test_load_split_without_source_defaults_to_demo(tmp_path):
+    _record(tmp_path)
+    data, summary = dataset.build(dataset.find_sessions([tmp_path]), val_pct=0.0)
+    arrays = dict(data["train"])
+    del arrays["source"]
+    np.savez_compressed(tmp_path / "old.npz", **arrays)
+    d = dataset.load_split(tmp_path / "old.npz")
+    assert (d["source"] == 0).all() and len(d["source"]) == len(d["act/move"])

@@ -61,6 +61,18 @@ class State(NamedTuple):
     en_n_shots: Array     # int32 shots per volley (shooters): 1, a spread, or a ring
     en_spread: Array      # float32 radians between spread shots
     en_ring: Array        # bool: the volley is a ring around the shooter, not aimed
+    en_guard: Array       # int32 config.GUARD_*: when it can be hurt
+    en_open: Array        # bool: a TIMED / NEAR guard is open (hurtable) now
+    en_gtimer: Array      # float32 updates left in the guard's current phase
+    en_gopen: Array       # updates a guard stays open
+    en_gclosed: Array     # updates a guard stays closed (NEAR: at least)
+    en_gtrigger: Array    # NEAR: player distance that opens it, world units
+    en_dir: Array         # (E, 2) chargers: unit axis direction (wandering or charging)
+    en_dash: Array        # float32 chargers: updates left in the current charge (0 = none)
+    en_turn: Array        # float32 chargers: updates until the next wander turn
+    en_charge_speed: Array
+    en_align: Array       # chargers: charge when the player is this lined up on an axis
+    en_charge_range: Array
 
     # Enemy projectiles [P_MAX].
     pr_alive: Array

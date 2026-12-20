@@ -271,6 +271,12 @@ class World:
         return [e for e in self.enemies if e.active and e.tangible and e.vulnerable]
 
     @property
+    def threats(self) -> list[Enemy]:
+        """Active, tangible enemies, hurtable or not right now: a closed Host, a
+        shielded or invulnerable phase. The room still has a fight in it."""
+        return [e for e in self.enemies if e.active and e.tangible]
+
+    @property
     def fires(self) -> list[Body]:
         return [Body(n["x"], n["y"], 0, 0, n["size"]) for n in self.raw.get("npcs", [])
                 if n.get("type") == ENTITY_FIREPLACE and n.get("coll", 0) != 0]

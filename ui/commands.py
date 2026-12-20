@@ -63,6 +63,7 @@ POLICY = [
           help="with a policy: sample actions instead of taking the most likely"),
 ]
 GAME_QUICK = [["mode record", "mode record"], ["mode control", "mode control"]]
+TAKEOVER_QUICK = [["takeover on/off", "takeover"]]
 
 COMMANDS: list[Command] = [
     # ---------------------------------------------------------------- game
@@ -89,12 +90,15 @@ COMMANDS: list[Command] = [
             Param("task", "--task", "choice", "play", ["walk", "fight", "play"]),
             Param("mode", "--mode", "choice", "control", ["record", "control"]),
             *POLICY,
+            Param("takeover", "--takeover", "flag", False,
+                  help="DAgger: any move/shoot key you press overrides the agent "
+                       "(logged as corrections to data/takeover)"),
             Param("seed", "--seed", "int", 0),
             Param("no_log", "--no-log", "flag", False),
         ],
         quick=[["task walk", "task walk"], ["task fight", "task fight"],
-               ["task play", "task play"]] + GAME_QUICK,
-        outputs="data/agent/<timestamp>/"),
+               ["task play", "task play"]] + GAME_QUICK + TAKEOVER_QUICK,
+        outputs="data/agent/<timestamp>/ (data/takeover/ with takeover)"),
     Command(
         "rooms", "Room eval", "Game",
         "One room per challenge (every 5th a boss). Bot by default; tick 'human' to play "
@@ -103,6 +107,9 @@ COMMANDS: list[Command] = [
         params=[
             Param("suite", "--suite", "str", "eval/suites/rooms.toml", source="suites"),
             Param("human", "--human", "flag", False, help="you play (logged to data/demos)"),
+            Param("takeover", "--takeover", "flag", False,
+                  help="the bot plays, your keys override it; corrections logged to "
+                       "data/takeover (train suites only)"),
             Param("only", "--only", "int", 0, help="play only the first N challenges (0 = all)"),
             Param("start", "--start", "int", 1, help="start at challenge N (1-based)"),
             Param("repeat", "--repeat", "int", 1,
@@ -111,8 +118,9 @@ COMMANDS: list[Command] = [
             *POLICY,
             Param("no_log", "--no-log", "flag", False),
         ],
-        quick=GAME_QUICK,
-        outputs="eval/results/<timestamp>[-run]/ and data/eval/<timestamp>/ (or data/demos)"),
+        quick=GAME_QUICK + TAKEOVER_QUICK,
+        outputs="eval/results/<timestamp>[-run]/ and data/eval/<timestamp>/ "
+                "(data/demos with human, data/takeover with takeover)"),
     Command(
         "floors", "Floor eval", "Game",
         "Restart, seed and play each suite seed. Set 'harvest' once to fill the suite "
@@ -202,6 +210,23 @@ COMMANDS: list[Command] = [
             Param("vs", "--vs", "multi", [], source="evals"),
         ],
         outputs="printed (the Evals tab can do this too)"),
+    Command(
+        "triage", "Failure triage", "Data",
+        "Why the policy got hit: each bot hit bucketed as a missing/partial sim mechanic, "
+        "low human demo coverage, or a policy problem; failed challenges listed. Finds "
+        "the eval session from the results' timestamp.",
+        module="eval.triage",
+        params=[
+            Param("results", None, "multi", [], source="evals", required=True),
+            Param("demos", "--demos", "multi", ["data/demos", "data/takeover"],
+                  source="demo_paths", help="human sessions for demo coverage"),
+        ],
+        outputs="<first results dir>/triage.md"),
+    Command(
+        "ledger", "Checkpoint ledger", "Data",
+        "Every policy (parent, data, sim eval) and its pooled real-game results per "
+        "challenge set, with the sim/real ranking from the latest train.sim_eval.",
+        module="eval.ledger", params=[], outputs="eval/ledger.md"),
 
     # ---------------------------------------------------------------- training
     Command(
@@ -219,7 +244,9 @@ COMMANDS: list[Command] = [
     Command(
         "bc", "Train BC (WSL2)", "Training",
         "Behavior cloning with JAX in WSL2. Overrides are SECTION.KEY=VALUE, one per line "
-        "(e.g. train.lr=3e-4). Config: train/configs/bc.toml.",
+        "(e.g. train.lr=3e-4). Fine-tune an existing policy on takeover corrections: "
+        "train.init=\"runs/<run>\", train.anchor_kl=0.1, train.correction_weight=3. "
+        "Config: train/configs/bc.toml.",
         module="train.bc", side="wsl",
         params=[
             Param("data", "--data", "str", None, source="datasets", required=True),
@@ -254,8 +281,10 @@ COMMANDS: list[Command] = [
             Param("rooms", "--rooms", "int", 1024),
             Param("set", "--set", "lines", "", repeat_flag=True,
                   help="one sim.KEY=VALUE per line"),
+            Param("no_save", "--no-save", "flag", False,
+                  help="don't save the table to eval/sim_evals/"),
         ],
-        outputs="printed"),
+        outputs="printed, and eval/sim_evals/<timestamp>.json (read by the ledger)"),
 
     # ---------------------------------------------------------------- dev
     Command("tests", "Tests", "Dev", "Run the test suite.", module="pytest",

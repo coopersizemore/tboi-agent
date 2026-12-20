@@ -98,3 +98,77 @@ def test_start_metrics():
     m = bc.start_metrics(np.array([3, 0, 5, 0]), d)
     assert m["still_share"] == 0.75 and m["start_rate"] == pytest.approx(2 / 3)
     assert m["start_recall"] == 0.5 and m["false_start"] == 1.0
+
+
+# --------------------------------------------------------------------------- fine-tuning (M5)
+
+def _tiny_split(n=6, source=None):
+    d = {f"obs/{k}": np.zeros((n, *shape), dtype) for k, (shape, dtype) in S.OBS_SPEC.items()}
+    d["act/move"] = np.array([1, 1, 0, 3, 3, 3][:n], np.int8)
+    d["act/shoot"] = np.array([2, 2, 2, 0, 1, 1][:n], np.int8)
+    d["mode"] = np.array([0, 0, 0, 0, 1, 0][:n], np.int8)
+    if source is not None:
+        d["source"] = np.array(source, np.int8)
+    return d
+
+
+def test_sample_weights_changes_corrections_and_wait():
+    d = _tiny_split(source=[0, 1, 0, 1, 1, 0])
+    # prev actions are all "none" in the zero obs: one-hots read back as index 0.
+    mw, sw = bc.sample_weights(d, change_weight=2.0, correction_weight=5.0)
+    assert mw.tolist() == [2, 10, 1, 10, 10, 2]          # move changed vs none, except step 3
+    assert sw.tolist() == [2, 10, 2, 5, 0, 2]            # step 5 is WAIT: no shoot loss
+    mw1, _ = bc.sample_weights(_tiny_split(), 1.0, 5.0)  # no source column: all demos
+    assert (mw1 == 1).all()
+
+
+def _policy(tmp_path, value=True):
+    from agent import policy_net as net
+    arch = net.Arch(vec_hidden=8, ent_hidden=4, conv=(2, 2), tile_hidden=8, trunk=(8,),
+                    prev_action=True)
+    params = net.init_params(arch, 3, value=value)
+    path = tmp_path / "start" / "policy.npz"
+    net.save(path, params, net.identity_stats(), arch, meta={"name": "start"})
+    return path, params, arch
+
+
+def test_resolve_init_takes_arch_stats_and_sets_value_head_aside(tmp_path):
+    path, params, arch = _policy(tmp_path)
+    cfg = bc.load_config(overrides=[f'train.init="{path.parent.as_posix()}"'])
+    p, stats, got_arch, value, init = bc.resolve_init(cfg)
+    assert got_arch == arch and init == str(path)
+    assert set(value) == {"head/value/w", "head/value/b"} and not any("value" in k for k in p)
+    assert cfg["model"]["trunk"] == (8,) and cfg["model"]["prev_action"] is True
+    scratch = bc.load_config()
+    assert bc.resolve_init(scratch)[0] is None
+    with pytest.raises(SystemExit):
+        bc.resolve_init(bc.load_config(overrides=["train.anchor_kl=0.5"]))
+
+
+def test_fine_tune_end_to_end_keeps_value_head(tmp_path):
+    """One epoch of BC from a PPO-style policy (with a value head), KL anchor on.
+    JAX: runs in WSL/CI."""
+    pytest.importorskip("jax")
+    from agent import policy_net as net
+    from train import dataset
+    path, params, arch = _policy(tmp_path)
+    data = {"train": {**_tiny_split(source=[0, 1, 0, 1, 1, 0]),
+                      "runs": np.array(["a"]), "rooms": np.array(["a/0"]),
+                      "run": np.zeros(6, np.int32), "room": np.zeros(6, np.int32),
+                      "frame": np.arange(6, dtype=np.int32),
+                      "schema_version": np.array(S.SCHEMA_VERSION, np.int32)}}
+    data["val"] = data["train"]
+    out = tmp_path / "bc"
+    out.mkdir()
+    for split, arrays in data.items():
+        np.savez_compressed(out / f"{split}.npz", **arrays)
+    assert len(dataset.load_split(out / "train.npz")["source"]) == 6
+    cfg = bc.load_config(overrides=[
+        f'train.init="{path.as_posix()}"', "train.anchor_kl=0.5", "train.correction_weight=3",
+        "train.epochs=1", "train.batch=4", "train.warmup_steps=0",
+        f'out.root="{(tmp_path / "runs").as_posix()}"'])
+    run = bc.train(cfg, "ft", out)
+    p2, stats2, arch2, desc = net.load(run / "policy.npz")
+    assert arch2 == arch and desc["meta"]["init"] == str(path)
+    np.testing.assert_array_equal(p2["head/value/w"], params["head/value/w"])
+    assert any(not np.array_equal(p2[k], params[k]) for k in p2 if "value" not in k)

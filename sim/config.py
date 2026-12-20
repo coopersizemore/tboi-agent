@@ -68,23 +68,42 @@ TEAR_INHERIT_PERP = 0.96               # x player Velocity across the axis
 TEAR_RADIUS = 7.0
 
 # --- enemies ---
-ARCH_CHASER, ARCH_FLY, ARCH_SHOOTER, ARCH_HOPPER = 0, 1, 2, 3
-N_ARCH = 4
-ARCH_NAMES = ("chaser", "fly", "shooter", "hopper")
+ARCH_CHASER, ARCH_FLY, ARCH_SHOOTER, ARCH_HOPPER, ARCH_CHARGER = 0, 1, 2, 3, 4
+N_ARCH = 5
+ARCH_NAMES = ("chaser", "fly", "shooter", "hopper", "charger")
 # EntityType reported in raw messages, for replays only (the encoder doesn't encode it):
-# Gaper, Attack Fly, Horf, Hopper.
-ARCH_ENTITY_TYPE = (10, 18, 12, 29)
+# Gaper, Attack Fly, Horf, Hopper, Charger.
+ARCH_ENTITY_TYPE = (10, 18, 12, 29, 23)
 NPC_STATE_IDLE, NPC_STATE_MOVE, NPC_STATE_JUMP, NPC_STATE_ATTACK = 3, 4, 6, 8  # NpcState
 CHASER_SMOOTH = 0.2                    # velocity blend toward the target per update
 FLY_SMOOTH = 0.15
 FLY_JITTER = 0.8                       # random part of a fly's target velocity, x speed
+CHARGE_MAX = 60                        # updates; a charge ends at a wall first (logged p90 56)
+CARDINALS = ((1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0))
+
+# Guards: when an enemy can't be hurt (raw `vuln` false; tears hit it and vanish).
+GUARD_NONE = 0      # always hurtable
+GUARD_TIMED = 1     # closed / open on a timer (invulnerable phases of bosses and the like)
+GUARD_NEAR = 2      # Host-like: closed until the player comes near, then open (and
+                    # shooting) for a while; logged Hosts: 60 updates open, ~120-220 units
+GUARD_NEVER = 3     # never hurtable (Stoney, Poky, Death's Head): doesn't count for the
+                    # clear and dies with the room, like Death's Head
 
 
 # These work on NumPy and JAX arrays alike, so `obs.py` and `raw.py` share the rules.
 
-def attacking(arch, timer, telegraph):
-    """Shooters show `attacking` for the last `telegraph` updates before a shot."""
-    return (arch == ARCH_SHOOTER) & (timer <= telegraph)
+def vulnerable(guard, open_):
+    """Can tears hurt it now? (raw `vuln`; the encoder's `is_invulnerable` is its negation)."""
+    return (guard == GUARD_NONE) | (((guard == GUARD_TIMED) | (guard == GUARD_NEAR)) & open_)
+
+
+def attacking(arch, timer, telegraph, guard, open_, dash):
+    """NpcState ATTACK: a shooter's last `telegraph` updates before a shot (not while its
+    guard is closed), a Host-like guard while open, a charger while charging."""
+    closed = ((guard == GUARD_TIMED) | (guard == GUARD_NEAR)) & ~open_
+    return (((arch == ARCH_SHOOTER) & (timer <= telegraph) & ~closed)
+            | ((guard == GUARD_NEAR) & open_)
+            | ((arch == ARCH_CHARGER) & (dash > 0)))
 
 
 def airborne_ghost(arch, hop_left, ghost):
@@ -114,7 +133,7 @@ class SimConfig:
     # Real room-suite fights average 3.4 enemies and 1.3 projectiles on screen per step
     # (docs/spikes.md "first PPO policy in the game"); v1 had 2.2 and 0.2.
     n_enemies: tuple[int, int] = (1, 7)
-    arch_probs: tuple[float, float, float, float] = (0.35, 0.2, 0.25, 0.2)  # ARCH_NAMES order
+    arch_probs: tuple[float, ...] = (0.3, 0.17, 0.23, 0.15, 0.15)  # ARCH_NAMES order
     rock_density: tuple[float, float] = (0.0, 0.12)
     pit_density: tuple[float, float] = (0.0, 0.05)
     door_prob: float = 0.6
@@ -168,6 +187,20 @@ class SimConfig:
     hop_aim_error: tuple[float, float] = (10.0, 60.0) # std of the landing spot around the player
     hop_ghost_prob: float = 0.3                       # share of hoppers intangible in the air
     hop_height: tuple[float, float] = (20.0, 80.0)    # ghost hoppers' peak height, world units
+    # Chargers (logged Chargers: wander ~2.5, charge 6.2 when lined up within ~16 units on
+    # an axis, until a wall; Famine charges at 18): wander on the axes, then charge.
+    charger_speed: tuple[float, float] = (1.5, 3.0)   # wandering, world units per update
+    charge_speed: tuple[float, float] = (5.0, 14.0)
+    charge_align: tuple[float, float] = (12.0, 30.0)  # how lined up the player must be
+    charge_range: tuple[float, float] = (150.0, 400.0)
+    charge_rest: tuple[float, float] = (15.0, 45.0)   # updates after a charge before the next
+    wander_turn: tuple[float, float] = (30.0, 90.0)   # updates between wander turns
+    # Guards (GUARD_* order). Near guards go to shooters only (Host stands still);
+    # a NEAR roll on anything else becomes TIMED. One enemy per room is always killable.
+    guard_probs: tuple[float, float, float, float] = (0.8, 0.07, 0.07, 0.06)
+    guard_open: tuple[float, float] = (30.0, 90.0)    # updates hurtable
+    guard_closed: tuple[float, float] = (40.0, 150.0) # updates closed (NEAR: least closed time)
+    guard_trigger: tuple[float, float] = (100.0, 220.0)  # NEAR: player distance that opens it
 
     # Reward (SPEC §13.2). Damage: 0.01 per point with the room's HP scaled to 100,
     # so dealing all of it is worth `reward_damage` in total.

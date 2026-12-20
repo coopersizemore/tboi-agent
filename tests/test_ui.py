@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import shlex
 import sys
 import time
@@ -277,3 +278,42 @@ def test_fighters_list_runs_by_algo_with_archived_last(tmp_path, monkeypatch):
     assert [x["algo"] for x in f][2:] == ["bc", "ppo", "bc"] and f[-1]["archived"]
     ppo = next(r for r in catalog.runs() if r["name"] == "ppo-a")
     assert ppo["algo"] == "ppo" and ppo["ppo"]["steps"] == 10 and ppo["ppo"]["clear_rate"] == 0.8
+
+
+def test_archived_items_leave_the_lists_and_show_in_their_own_section(tmp_path, monkeypatch):
+    """tools.archive moves a run, a dataset and a session copy: the dashboard's
+    lists drop them, /api/archived lists them with the reason, and their details
+    (run page, session analysis) still open. A job doesn't report _archive as output."""
+    from fastapi.testclient import TestClient
+
+    from tests.test_archive import _policy
+    from tools import archive
+    from ui.server import create_app
+    old = SCHEMA_VERSION - 1
+    _policy(tmp_path / "runs" / "old" / "policy.npz", old)
+    (tmp_path / "runs" / "old" / "config.json").write_text('{"name": "old"}')
+    (tmp_path / "data" / "bc" / "ds-old").mkdir(parents=True)
+    (tmp_path / "data" / "bc" / "ds-old" / "summary.json").write_text(
+        json.dumps({"schema_version": old, "sessions": []}))
+    demos = tmp_path / "data" / "demos"
+    _session(demos, "20260101-000000")
+    _session(demos, f"20260101-000000-v{old}")
+    monkeypatch.setattr(catalog, "ROOT", tmp_path)
+    before = catalog.snapshot()
+    archive.main(["--apply"], root=tmp_path)
+    assert catalog.new_outputs(before, catalog.snapshot()) == []     # not "new run: _archive"
+
+    client = TestClient(create_app(jobs.JobManager(tmp_path / "jobs")))
+    assert client.get("/api/runs").json() == []
+    assert client.get("/api/datasets").json() == []
+    assert [s["name"] for s in client.get("/api/sessions").json()["sessions"]] == \
+        ["20260101-000000"]
+    arch = client.get("/api/archived").json()
+    run = arch["runs"][0]
+    assert run["label"] == "old" and run["name"] == f"_archive/schema-v{old}/old"
+    assert "won't load" in run["reason"] and run["archived"]
+    assert arch["datasets"][0]["name"] == "ds-old" and arch["datasets"][0]["schema"] == old
+    sess = arch["sessions"][0]
+    assert sess["kind"] == "demos" and sess["name"] == f"20260101-000000-v{old}"
+    assert client.get("/api/run", params={"name": run["name"]}).json()["name"] == "old"
+    assert client.get("/api/session/analysis", params={"path": sess["path"]}).status_code == 200

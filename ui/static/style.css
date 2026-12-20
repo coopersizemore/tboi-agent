@@ -144,6 +144,7 @@ td.heat { text-align: center; font-variant-numeric: tabular-nums; min-width: 64p
 .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; }
 .chip i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 details > summary { cursor: pointer; color: var(--text-2); }
+details.archived { margin-top: 10px; }
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 
 /* fighter picker (fighters.js): one selection shared by every tab */

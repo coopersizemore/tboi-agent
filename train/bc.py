@@ -15,6 +15,12 @@ Training:
 - augmentation: random left/right and up/down mirroring of each sample.
 - the checkpoint kept is the one with the lowest val loss (weighted, unsmoothed);
   training stops after `patience` epochs without improvement.
+- fine-tuning (M5): `train.init` starts from an existing policy.npz (its arch and
+  input stats; [model] is ignored), e.g. a PPO policy fine-tuned on takeover
+  corrections. Its value head is carried through untouched, so the result can go
+  back into PPO. `train.anchor_kl` adds KL(start policy || new policy) per head, to
+  keep a small corrections set from undoing what the start policy knew.
+  `train.correction_weight` weights takeover corrections (dataset `source` 1).
 - metrics per head on val: accuracy, balanced accuracy (mean per-class recall),
   per-class recall and the confusion matrix, against the majority-class
   baseline. These are a proxy: the room and floor suites decide (SPEC §14).
@@ -29,6 +35,7 @@ import argparse
 import copy
 import json
 import time
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -117,6 +124,52 @@ def head_metrics(logits: np.ndarray, labels: np.ndarray, names: tuple[str, ...],
     return out
 
 
+def sample_weights(d: dict[str, np.ndarray], change_weight: float = 1.0,
+                   correction_weight: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
+    """Per-sample loss weights (move, shoot).
+
+    Steps where the human changed action count `change_weight` times (the rare
+    decisions copying can't explain); takeover corrections (`source` 1) count
+    `correction_weight` times; WAIT steps don't train shoot (weight 0).
+    """
+    prev_move, prev_shoot = prev_actions(d)
+    src = d.get("source")
+    corr = (np.where(src == 1, correction_weight, 1.0) if src is not None
+            else np.ones(len(d["act/move"])))
+    move_w = np.where(d["act/move"] != prev_move, change_weight, 1.0) * corr
+    shoot_w = (np.where(d["act/shoot"] != prev_shoot, change_weight, 1.0) * corr
+               * (d["mode"] != WAIT))
+    return move_w.astype(np.float32), shoot_w.astype(np.float32)
+
+
+def split_value_head(params: dict) -> tuple[dict, dict]:
+    """(policy params, value-head params). BC never trains the value head: it is set
+    aside (weight decay would shrink it otherwise) and put back at export."""
+    value = {k: v for k, v in params.items() if k.startswith("head/value/")}
+    return {k: v for k, v in params.items() if k not in value}, value
+
+
+def resolve_init(cfg: dict) -> tuple[dict | None, dict | None, net.Arch, dict, str]:
+    """(params, stats, arch, value-head params, init path) for a run.
+
+    From scratch: (None, None, arch from [model], {}, ""). With `train.init`: the
+    policy's weights, input stats and arch; its arch replaces cfg["model"] so the
+    run's config.json and summary show what was actually trained.
+    """
+    init = str(cfg["train"].get("init") or "")
+    if not init:
+        if float(cfg["train"].get("anchor_kl", 0.0)):
+            raise SystemExit("train.anchor_kl needs train.init (a policy to stay near)")
+        return None, None, net.Arch.from_dict(cfg["model"]), {}, ""
+    path = Path(init)
+    if path.is_dir():
+        path = path / "policy.npz"
+    params, stats, arch, _ = net.load(path)
+    params, value = split_value_head(params)
+    cfg["model"] = asdict(arch)
+    return params, stats, arch, value, str(path)
+
+
 def batch_indices(n: int, batch: int, rng: np.random.Generator):
     """Shuffled minibatches; the last partial one is dropped (fixed shapes for jit)."""
     order = rng.permutation(n)
@@ -167,7 +220,7 @@ def train(cfg: dict, name: str, data_dir: Path) -> Path:
     import optax
 
     tc = cfg["train"]
-    arch = net.Arch.from_dict(cfg["model"])
+    init_params, init_stats, arch, value_head, init_path = resolve_init(cfg)
     tr = load_split(data_dir / "train.npz")
     va = load_split(data_dir / "val.npz")
     n_tr, n_va = len(tr["act/move"]), len(va["act/move"])
@@ -181,8 +234,17 @@ def train(cfg: dict, name: str, data_dir: Path) -> Path:
                                                  "git": git, **cfg}, indent=2),
                                      encoding="utf-8")
     print(f"train {n_tr} samples, val {n_va}; jax {jax.__version__} on {jax.devices()}")
+    n_corr = int((tr["source"] == 1).sum())
+    if n_corr:
+        print(f"takeover corrections: {n_corr} train samples "
+              f"(weight {tc.get('correction_weight', 1.0)})")
 
-    stats = net.compute_stats(obs_of(tr), arch)
+    if init_path:
+        stats = init_stats     # the weights were trained against these: keep them
+        print(f"init from {init_path} (its arch and input stats"
+              f"{', value head kept aside' if value_head else ''})")
+    else:
+        stats = net.compute_stats(obs_of(tr), arch)
     tr_shoot_mask = tr["mode"] != WAIT
     axes = mirror_axes(cfg)
     # Weights follow the class mix training sees: mirroring moves E<->W and N<->S.
@@ -202,7 +264,10 @@ def train(cfg: dict, name: str, data_dir: Path) -> Path:
         0.0, lr, min(int(tc["warmup_steps"]), total // 2), total, lr * 0.05)
     opt = optax.chain(optax.clip_by_global_norm(float(tc["grad_clip"])),
                       optax.adamw(sched, weight_decay=float(tc["weight_decay"])))
-    params = jax.tree_util.tree_map(jnp.asarray, net.init_params(arch, int(tc["seed"])))
+    start = init_params if init_path else net.init_params(arch, int(tc["seed"]))
+    params = jax.tree_util.tree_map(jnp.asarray, start)
+    anchor_params = params                 # frozen copy of the start (KL anchor)
+    anchor = float(tc.get("anchor_kl", 0.0))
     opt_state = opt.init(params)
     j_stats = jax.tree_util.tree_map(jnp.asarray, stats)
     j_w = {h: jnp.asarray(w) for h, w in weights.items()}
@@ -223,19 +288,27 @@ def train(cfg: dict, name: str, data_dir: Path) -> Path:
            for k, v in obs_of(tr).items()}
     dev_move = jnp.asarray(tr["act/move"].astype(np.int32))
     dev_shoot = jnp.asarray(tr["act/shoot"].astype(np.int32))
-    # Per-sample weights: steps where the human changed action count `change_weight`
-    # times (the rare decisions copying can't explain); WAIT steps don't train shoot.
-    cw = float(tc.get("change_weight", 1.0))
-    prev_move, prev_shoot = prev_actions(tr)
-    dev_move_w = jnp.asarray(np.where(tr["act/move"] != prev_move, cw, 1.0).astype(np.float32))
-    dev_shoot_w = jnp.asarray((np.where(tr["act/shoot"] != prev_shoot, cw, 1.0)
-                               * tr_shoot_mask).astype(np.float32))
+    # Per-sample weights (sample_weights): change steps, corrections, WAIT masks shoot.
+    mw, sw = sample_weights(tr, float(tc.get("change_weight", 1.0)),
+                            float(tc.get("correction_weight", 1.0)))
+    dev_move_w, dev_shoot_w = jnp.asarray(mw), jnp.asarray(sw)
+
+    def kl(logits0, logits, mask):
+        p0 = jax.nn.softmax(logits0)
+        k = (p0 * (jax.nn.log_softmax(logits0) - jax.nn.log_softmax(logits))).sum(-1)
+        return (k * mask).sum() / jnp.maximum(mask.sum(), 1e-6)
 
     def loss_fn(params, obs, move, shoot, move_w, shoot_w, smoothing):
         lm, ls = net.forward(params, j_stats, obs, arch, jnp)
         l_move = head_loss(lm, move, j_w["move"], move_w, smoothing)
         l_shoot = head_loss(ls, shoot, j_w["shoot"], shoot_w, smoothing)
-        return l_move + l_shoot, (l_move, l_shoot)
+        total = l_move + l_shoot
+        if anchor:
+            am, as_ = net.forward(anchor_params, j_stats, obs, arch, jnp)
+            am, as_ = jax.lax.stop_gradient(am), jax.lax.stop_gradient(as_)
+            total = total + anchor * (kl(am, lm, jnp.ones_like(move_w))
+                                      + kl(as_, ls, (shoot_w > 0).astype(jnp.float32)))
+        return total, (l_move, l_shoot)
 
     @jax.jit
     def train_step(params, opt_state, idx, key):
@@ -318,12 +391,13 @@ def train(cfg: dict, name: str, data_dir: Path) -> Path:
     finally:
         metrics_f.close()
 
-    final = jax.tree_util.tree_map(np.asarray, best_params)
+    final = jax.tree_util.tree_map(np.asarray, best_params) | value_head
     result = {"best_epoch": best_epoch,
               "val": evaluate(best_params, va) if n_va else None,
               "train": evaluate(best_params, tr)}
     net.save(out / "policy.npz", final, stats, arch, meta={
         "name": name, "data": str(data_dir), "best_epoch": best_epoch,
+        "init": init_path or None,
         "val_loss": best if n_va else None, "trained": time.strftime("%Y-%m-%d %H:%M:%S"),
         "git": git})
     (out / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
@@ -348,6 +422,7 @@ def summary_markdown(name: str, data_dir: Path, cfg: dict, weights: dict, result
                      git: dict | None = None) -> str:
     lines = [f"# BC run {name}", "", *_commit_line(git),
              f"- data: `{data_dir}`", f"- best epoch: {result['best_epoch']}",
+             f"- init: `{cfg['train'].get('init') or 'scratch'}`",
              f"- model: `{json.dumps(cfg['model'])}`",
              f"- train: `{json.dumps(cfg['train'])}`", ""]
     lines += ["Accuracy on change: on the steps where the human's action differs from "

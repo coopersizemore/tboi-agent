@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from bridge import schema as S
-from ui import analysis, catalog
+from ui import analysis, archived, catalog
 from ui.commands import BY_ID, COMMANDS, ROOT, display
 from ui.jobs import JobManager
 
@@ -209,6 +209,11 @@ def create_app(jobs: JobManager | None = None) -> FastAPI:
     @app.get("/api/datasets")
     def datasets():
         return catalog.datasets()
+
+    @app.get("/api/archived")
+    def archived_items():
+        """What tools.archive moved into _archive/ folders (the tabs' collapsed sections)."""
+        return archived.archived()
 
     # ------------------------------------------------------------ insights
 

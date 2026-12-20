@@ -170,3 +170,91 @@ def test_eval_seed_guard_warns_on_suite_seeds():
     # A fresh run on another seed clears it.
     _, notes = b.handle({**start, "seed": "ABCD EFGH"})
     assert not any("EVAL" in n for n in notes) and b.eval_seed_hit is None
+
+
+# --------------------------------------------------------------------------- takeover (M5)
+
+class _CountingController(PatternController):
+    def __init__(self):
+        super().__init__("square")
+        self.acts = self.observed = 0
+        self.events: list[dict] = []
+
+    def act(self, msg, step):
+        self.acts += 1
+        return S.MOVE.index("E"), S.SHOOT.index("E")
+
+    def observe(self, msg):
+        self.observed += 1
+
+    def on_event(self, msg):
+        self.events.append(msg)
+
+
+def _ctl_obs(human=0, frame=0):
+    return raw_obs(mode="control", human=human, frame=frame, step=frame)
+
+
+def test_takeover_off_human_keys_do_nothing_in_control():
+    ctl = _CountingController()
+    b = Bridge(mode="control", controller=ctl)
+    replies, _ = b.handle(_ctl_obs(human=0b0000_0100))     # UP held
+    assert replies[-1]["move"] == S.MOVE.index("E") and "takeover" not in replies[-1]
+    assert ctl.acts == 1 and ctl.observed == 0
+
+
+def test_takeover_keys_override_then_hold_then_agent_resumes(tmp_path):
+    from bridge.server import TAKEOVER_HOLD
+    log = DemoLogger(tmp_path, session="s", chunk_steps=1000)
+    ctl = _CountingController()
+    b = Bridge(mode="control", controller=ctl, logger=log, takeover=True)
+    replies, _ = b.handle(_ctl_obs(0, frame=0))                     # agent
+    assert replies[-1]["move"] == S.MOVE.index("E") and "takeover" not in replies[-1]
+    replies, _ = b.handle(_ctl_obs(0b0100_0100, frame=2))           # UP + SHOOTUP
+    act = replies[-1]
+    assert (act["move"], act["shoot"]) == (S.MOVE.index("N"), S.SHOOT.index("N"))
+    assert act["takeover"] is True and b.human_owns
+    for i in range(TAKEOVER_HOLD):                                  # keys released: still yours
+        replies, _ = b.handle(_ctl_obs(0, frame=4 + 2 * i))
+        assert (replies[-1]["move"], replies[-1]["shoot"]) == (0, 0)
+        assert replies[-1]["takeover"] is True
+    replies, _ = b.handle(_ctl_obs(0, frame=100))                   # agent again
+    assert replies[-1]["move"] == S.MOVE.index("E") and "takeover" not in replies[-1]
+    assert not b.human_owns
+    assert ctl.acts == 2 and ctl.observed == 1 + TAKEOVER_HOLD
+    assert b.takeover_steps == 1 + TAKEOVER_HOLD
+    log.close()
+    d = load_session(tmp_path / "s")
+    took = d["meta/takeover"].tolist()
+    assert took == [False] + [True] * (1 + TAKEOVER_HOLD) + [False]
+    assert d["meta/control"].tolist() == [not t for t in took]
+    # The step after the override carries the human's action as its prev action.
+    pm = S.PLAYER_FEATURES.index("prev_move_N")
+    assert d["obs/player"][2, pm] == 1
+
+
+def test_takeover_hits_are_tagged_human():
+    ctl = _CountingController()
+    b = Bridge(mode="control", controller=ctl, takeover=True)
+    dmg = {"v": S.SCHEMA_VERSION, "t": "event", "name": "damage", "tier": "low", "amount": 1}
+    b.handle(dmg)
+    assert ctl.events[-1]["tier"] == "low"
+    b.handle(_ctl_obs(0b0000_0001))
+    b.handle(dmg)
+    assert ctl.events[-1]["tier"] == "human" and ctl.events[-1]["takeover"]
+
+
+def test_takeover_terminal_command_and_record_mode_reset():
+    ctl = _CountingController()
+    b = Bridge(mode="control", controller=ctl)
+    parse_user_line(b, "takeover")
+    assert b.takeover
+    b.handle(_ctl_obs(0b0000_0001))
+    assert b.human_owns
+    b.handle(raw_obs(mode="record", human=0))       # F5 to record: the hold is dropped
+    replies, _ = b.handle(_ctl_obs(0))
+    assert replies[-1]["move"] == S.MOVE.index("E")
+    parse_user_line(b, "takeover off")
+    assert not b.takeover
+    shown = [r for r in b.take_pending() if r.get("name") == "show"]
+    assert shown, "toggling takeover updates the on-screen status"

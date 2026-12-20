@@ -377,6 +377,13 @@ def summarize(results: list[dict], suite: RoomSuite, player: str, rev: str | Non
         f"- outcomes: {count_summary(r['outcome'] for r in results)}",
         "- not scored: empty (no enemies), setup_failed, retried",
         f"- goto variant mismatches: {sum(r['variant_ok'] is False for r in results)}",
+    ]
+    assisted = [r for r in results if player == "bot" and r.get("human_steps")]
+    if assisted:
+        lines.append(f"- **assisted** (takeover or F5): {len(assisted)} challenges, "
+                     f"{sum(r['human_steps'] for r in assisted)} human steps; "
+                     "not a measurement of the bot")
+    lines += [
         "",
         "| id | kind | depth | room | outcome | hits | half hearts lost | time (s) |",
         "|---|---|---|---|---|---|---|---|",
@@ -401,6 +408,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--start", type=int, default=1, help="start at challenge number N (1-based)")
     p.add_argument("--repeat", type=int, default=1,
                    help="play the suite N times back to back, each into its own results dir")
+    p.add_argument("--takeover", action="store_true",
+                   help="DAgger: the bot plays, any move/shoot key you press overrides it; "
+                        "logged to data/takeover as corrections. Train suites only")
     p.add_argument("--port", type=int, default=S.DEFAULT_PORT)
     p.add_argument("--no-log", action="store_true", help="don't log the session")
     add_policy_args(p)
@@ -417,16 +427,24 @@ def main(argv: list[str] | None = None) -> None:
     if args.human and suite.purpose == "eval":
         print(f"WARNING: {suite.path.name} is an EVAL suite. Demos recorded on it leak into the "
               "eval; for training data use a train suite (eval/suites/rooms-train.toml).")
+    if args.takeover and args.human:
+        p.error("--takeover is for the bot playing; --human is you playing all of it")
+    if args.takeover and suite.purpose == "eval":
+        p.error(f"{suite.path.name} is an EVAL suite: corrections on it would leak into the "
+                "eval, and assisted results aren't a measurement. Use a train suite "
+                "(eval/suites/rooms-train.toml).")
     if args.repeat < 1:
         p.error("--repeat must be at least 1")
     suffix = "-human" if args.human else (f"-{combat.name}" if combat else "")
+    if args.takeover:
+        suffix += "-takeover"
     out_dir = new_results_dir(suffix)
     runs = f" x {args.repeat} runs" if args.repeat > 1 else ""
     print(f"{len(suite.challenges)} challenges from {suite.path} ({player}){runs}; "
           f"results -> {out_dir}")
 
     args.mode = "record" if args.human else "control"
-    args.out = "data/demos" if args.human else "data/eval"
+    args.out = "data/demos" if args.human else ("data/takeover" if args.takeover else "data/eval")
     args.delay_ms = 0.0
     agent = AgentController("fight", combat=combat)
     serve(args, RoomEvalController(suite, out_dir, player, agent=agent, repeat=args.repeat,

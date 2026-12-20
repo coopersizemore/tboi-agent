@@ -33,7 +33,7 @@ from tools.provenance import git_info
 
 ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE = "_archive"
-SESSION_KINDS = ("demos", "agent", "eval")
+SESSION_KINDS = ("demos", "agent", "eval", "takeover")
 COPY_RE = re.compile(r"^(?P<orig>\d{8}-\d{6})-v(?P<v>\d+)$")
 
 

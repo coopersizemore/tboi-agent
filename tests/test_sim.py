@@ -64,6 +64,12 @@ def scene(enemies=(), player=(7, 4), tiles=None, **player_over):
         en_boss=jnp.zeros(C.E_MAX, bool), en_champion=jnp.zeros(C.E_MAX, bool),
         en_n_shots=col("n_shots", 1.0).astype(jnp.int32), en_spread=col("spread", 0.3),
         en_ring=col("ring", 0.0) > 0,
+        en_guard=col("guard", C.GUARD_NONE).astype(jnp.int32), en_open=col("open", 0.0) > 0,
+        en_gtimer=col("gtimer", 0.0), en_gopen=col("gopen", 60.0),
+        en_gclosed=col("gclosed", 60.0), en_gtrigger=col("gtrigger", 150.0),
+        en_dir=jnp.tile(jnp.array([[1.0, 0.0]]), (C.E_MAX, 1)), en_dash=jnp.zeros(C.E_MAX),
+        en_turn=col("turn", 1000.0), en_charge_speed=col("charge_speed", 8.0),
+        en_align=col("align", 20.0), en_charge_range=col("charge_range", 400.0),
         pl_soul=jnp.int32(0), pl_radius=jnp.float32(C.PLAYER_RADIUS),
         room_hp=jnp.float32(hp[:n].sum()) if n else jnp.float32(1.0),
     )
@@ -383,3 +389,85 @@ def test_ring_volley_is_evenly_spaced():
     assert len(v) == 6
     ang = np.sort(np.mod(np.arctan2(v[:, 1], v[:, 0]) - np.pi / 2, 2 * np.pi))
     np.testing.assert_allclose(np.diff(ang), 2 * np.pi / 6, atol=1e-4)
+
+
+# --------------------------------------------------------------------------- chargers
+
+def _enemy_speed(s, i=0):
+    return float(jnp.linalg.norm(s.en_vel[i]))
+
+
+def test_charger_charges_along_the_line_until_a_wall():
+    s = scene([dict(col=2, row=4, arch=C.ARCH_CHARGER, speed=2.0, timer=0.0, charge_speed=8.0,
+                    hp=1000.0)], player=(7, 4))
+    s, out = run(s, [(0, 0)])
+    assert np.isclose(_enemy_speed(s), 8.0) and float(s.en_vel[0, 0]) > 0   # toward the player
+    assert out[-1][0]["enemies"][0, S.ENEMY_FEATURES.index("attacking")] == 1.0
+    # Out of the way: it keeps going to the east wall, stops and rests.
+    s = s._replace(pl_pos=at(7, 1))
+    s, out = run(s, [(0, 0)] * 29)          # 11 tiles at 8 per update: ~55 updates
+    assert float(s.en_dash[0]) == 0.0 and float(s.en_pos[0, 0]) > 12 * C.TILE
+    assert out[-1][0]["enemies"][0, S.ENEMY_FEATURES.index("attacking")] == 0.0
+
+
+def test_charger_only_wanders_when_not_lined_up():
+    s = scene([dict(col=2, row=1, arch=C.ARCH_CHARGER, speed=2.0, timer=0.0, charge_speed=8.0)],
+              player=(7, 6))
+    s, _ = run(s, [(0, 0)] * 3)
+    assert float(s.en_dash[0]) == 0.0 and _enemy_speed(s) <= 2.0 + 1e-5
+
+
+# --------------------------------------------------------------------------- guards
+
+def _shoot_at_enemy(s, steps):
+    return run(s, [(0, S.SHOOT.index("E"))] * steps)
+
+
+def test_closed_guard_absorbs_tears_without_damage():
+    s = scene([dict(col=10, row=4, arch=C.ARCH_SHOOTER, guard=C.GUARD_TIMED, open=0.0,
+                    gtimer=1000.0, hp=10.0)])
+    s, out = _shoot_at_enemy(s, 30)
+    assert float(s.en_hp[0]) == 10.0 and int(s.te_alive.sum()) < 3        # tears absorbed
+    assert out[-1][0]["enemies"][0, S.ENEMY_FEATURES.index("is_invulnerable")] == 1.0
+    assert not bool(s.pr_alive.any())                                       # holds its fire
+
+
+def test_timed_guard_opens_and_can_be_hurt():
+    s = scene([dict(col=10, row=4, arch=C.ARCH_CHASER, speed=0.0, guard=C.GUARD_TIMED,
+                    open=0.0, gtimer=4.0, gopen=200.0, hp=100.0)])
+    s, out = _shoot_at_enemy(s, 30)
+    assert bool(s.en_open[0]) and float(s.en_hp[0]) < 100.0
+    assert out[-1][0]["enemies"][0, S.ENEMY_FEATURES.index("is_invulnerable")] == 0.0
+
+
+def test_near_guard_opens_when_the_player_comes_close_then_shoots():
+    host = dict(col=10, row=4, arch=C.ARCH_SHOOTER, guard=C.GUARD_NEAR, gtrigger=150.0,
+                gopen=60.0, timer=30.0, telegraph=8.0)
+    s = scene([host], player=(2, 4))                                       # 320 units away
+    s, out = run(s, [(0, 0)] * 20)
+    assert not bool(s.en_open[0]) and not bool(s.pr_alive.any())
+    s = s._replace(pl_pos=at(7, 4))                                        # 120 units
+    s, out = run(s, [(0, 0)] * 8)
+    assert bool(s.en_open[0]) and bool(s.pr_alive.any())                   # fires once open
+    assert out[-1][0]["enemies"][0, S.ENEMY_FEATURES.index("attacking")] == 1.0
+    s = s._replace(pl_pos=at(2, 4))
+    s, _ = run(s, [(0, 0)] * 30)
+    assert not bool(s.en_open[0])                                          # 60 updates, then shut
+
+
+def test_unkillable_enemy_doesnt_block_the_clear():
+    s = scene([dict(col=10, row=4, arch=C.ARCH_CHASER, speed=0.0, hp=3.0),
+               dict(col=7, row=1, arch=C.ARCH_CHASER, speed=0.0, guard=C.GUARD_NEVER, hp=50.0)])
+    s = s._replace(room_hp=jnp.float32(3.0))
+    s, out = _shoot_at_enemy(s, 20)
+    assert any(o[3]["cleared"] for o in out) and not bool(s.en_alive.any())
+
+
+def test_reset_rolls_chargers_and_guards():
+    states, _ = jax.vmap(lambda k: reset(k))(jax.random.split(jax.random.PRNGKey(5), 256))
+    alive = np.asarray(states.en_alive)
+    arch, guard = np.asarray(states.en_arch)[alive], np.asarray(states.en_guard)[alive]
+    assert (arch == C.ARCH_CHARGER).any()
+    assert {C.GUARD_TIMED, C.GUARD_NEAR, C.GUARD_NEVER} <= set(guard.tolist())
+    assert (arch[guard == C.GUARD_NEAR] == C.ARCH_SHOOTER).all()
+    assert (np.asarray(states.en_guard)[:, 0] != C.GUARD_NEVER).all()      # one killable

@@ -14,7 +14,7 @@ import numpy as np
 
 from ui.commands import ROOT
 
-SESSION_KINDS = ("demos", "agent", "eval")
+SESSION_KINDS = ("demos", "agent", "eval", "takeover")
 TS = re.compile(r"^(\d{8})-(\d{6})")
 
 
@@ -262,27 +262,26 @@ def run_detail(name: str) -> dict:
     return {**run_entry(d), "config": _json(d / "config.json"), "result": _json(d / "result.json"),
             "metrics": metrics,
             "summary": summary.read_text(encoding="utf-8") if summary.exists() else "",
-            "evals": [e for e in evals() if e["fighter"] == name]}
+            "evals": [e for e in evals() if e["fighter"] == d.name]}   # name: maybe _archive/...
 
 
 def datasets() -> list[dict]:
     root = ROOT / "data" / "bc"
     if not root.exists():
         return []
-    out = []
-    for d in sorted(root.iterdir(), reverse=True):
-        if not d.is_dir() or d.name.startswith("_"):        # _archive (tools.archive)
-            continue
-        s = _json(d / "summary.json") or {}
-        md = d / "summary.md"
-        out.append({"name": d.name, "path": rel(d), "built": s.get("built"),
-                    "schema": s.get("schema_version"),
-                    "sessions": [x.get("name") for x in s.get("sessions", [])],
-                    "samples": {k: sum(x.get("samples", {}).get(k, 0)
-                                       for x in s.get("sessions", []))
-                                for k in ("train", "val")},
-                    "summary": md.read_text(encoding="utf-8") if md.exists() else ""})
-    return out
+    return [dataset_entry(d) for d in sorted(root.iterdir(), reverse=True)
+            if d.is_dir() and not d.name.startswith("_")]      # _archive: ui.archived
+
+
+def dataset_entry(d: Path) -> dict:
+    s = _json(d / "summary.json") or {}
+    md = d / "summary.md"
+    return {"name": d.name, "path": rel(d), "built": s.get("built"),
+            "schema": s.get("schema_version"),
+            "sessions": [x.get("name") for x in s.get("sessions", [])],
+            "samples": {k: sum(x.get("samples", {}).get(k, 0) for x in s.get("sessions", []))
+                        for k in ("train", "val")},
+            "summary": md.read_text(encoding="utf-8") if md.exists() else ""}
 
 
 def _json(p: Path):
@@ -298,7 +297,8 @@ def options() -> dict[str, list[str]]:
     """Dynamic choices for command parameters (Param.source)."""
     suites = sorted(rel(p) for p in (ROOT / "eval" / "suites").glob("*.toml"))
     sess = [rel(d) for d in session_dirs()]
-    demos = ["data/demos"] + [s for s in sess if s.startswith("data/demos/")]
+    demos = (["data/demos", "data/takeover"]
+             + [s for s in sess if s.startswith(("data/demos/", "data/takeover/"))])
     return {
         "suites": suites,
         "policies": [p for r in runs() for p in (r["ppo"].get("best"), r["policy"]) if p],
@@ -312,6 +312,7 @@ def options() -> dict[str, list[str]]:
 # ---------------------------------------------------------------- job outputs
 
 WATCH = (("data/demos", "session"), ("data/agent", "session"), ("data/eval", "session"),
+         ("data/takeover", "session"),
          ("eval/results", "eval"), ("runs", "run"), ("data/bc", "dataset"))
 
 
@@ -322,7 +323,7 @@ def snapshot() -> dict[str, float]:
         r = ROOT / root
         if r.exists():
             for d in r.iterdir():
-                if d.is_dir():
+                if d.is_dir() and not d.name.startswith("_"):   # _archive isn't an output
                     snap[rel(d)] = d.stat().st_mtime
     files = [*(ROOT / "eval" / "suites").glob("*.toml"), ROOT / "eval" / "catalog" / "catalog.json"]
     for f in files:

@@ -11,8 +11,11 @@ What's kept (M3 decisions, SPEC §16):
   modes, computed offline with the same `World` and `fight_mode` the live agent
   uses. `mode` says which (WAIT steps' shoot label is the human's, but the live
   agent ignores the policy's shoot there; training can mask it).
-- Only **human** steps (record mode), no timeouts, and only once the room grid
-  is known.
+- Only **human** steps, no timeouts, and only once the room grid is known.
+  Human steps are record-mode play (`source` 0, "demo") and takeover overrides
+  in control mode (`source` 1, "correction": the act carries `takeover: true`,
+  bridge/server.py). Corrections are the DAgger data (SPEC §12.4): states the
+  agent reached, labeled by the human; train.bc can weight them up.
 - Sessions recorded with mod 0.2 or newer (older ones lack the raw fields the
   v5 encoder reads), unless `--allow-old`.
 
@@ -52,6 +55,7 @@ from bridge.server import event_effects
 
 MIN_MOD_VERSION = (0, 2, 0)
 MODES = LOW_LEVEL_MODES                     # index stored in `mode`: 0 combat, 1 wait
+SOURCES = ("demo", "correction")            # index stored in `source`
 UINT8_KEYS = ("tiles",)                     # one-hot channels: stored as uint8, 8x smaller
 OUT_ROOT = Path("data/bc")
 
@@ -103,11 +107,13 @@ class SessionSamples:
     move: list[int] = field(default_factory=list)
     shoot: list[int] = field(default_factory=list)
     mode: list[int] = field(default_factory=list)
+    source: list[int] = field(default_factory=list)
     episode: list[int] = field(default_factory=list)
     visit: list[int] = field(default_factory=list)      # n-th room entered in the episode
     frame: list[int] = field(default_factory=list)
     dropped: Counter = field(default_factory=Counter)   # why steps were not kept
     steps: int = 0
+    corrections: int = 0                                # takeover steps seen (kept or not)
 
 
 def extract_session(session: Path) -> SessionSamples:
@@ -116,13 +122,51 @@ def extract_session(session: Path) -> SessionSamples:
     encoder, world = Encoder(), World()
     room_state = new_room_state(-1, 0)
     episode, visit, prev = 0, 0, (0, 0)
+    pending = None            # a control step waiting for its act (a takeover makes it a label)
+
+    def label(m: dict, obs: dict, info, move: int, shoot: int, source: int) -> None:
+        nonlocal room_state, visit
+        step = int(m.get("step", out.steps))
+        mode = None
+        if world.grid_ok:
+            if world.room_id != room_state.room_id:
+                room_state = new_room_state(world.room_id, step)
+                visit += 1
+            mode = fight_mode(world, room_state, step)
+        if m.get("timeout"):
+            out.dropped["timeout"] += 1
+        elif not world.grid_ok or info.grid_missing:
+            out.dropped["no_grid"] += 1
+        elif mode not in MODES:
+            out.dropped[f"mode_{mode or 'mid'}"] += 1
+        else:
+            for k in S.OBS_SPEC:
+                out.obs[k].append(obs[k])
+            out.move.append(move)
+            out.shoot.append(shoot)
+            out.mode.append(MODES.index(mode))
+            out.source.append(source)
+            out.episode.append(episode)
+            out.visit.append(visit)
+            out.frame.append(int(m.get("frame", 0)))
+
     for rec in read_raw(session):
         m = rec["msg"]
         t = m.get("t")
         if rec["dir"] != "in":
-            if t == "act":        # the agent's reply to a control step: the next step's prev
+            if t == "act":        # the reply to a control step: the next step's prev
                 prev = (int(m.get("move", 0)), int(m.get("shoot", 0)))
+                if pending is not None and m.get("frame") == pending[0].get("frame"):
+                    if m.get("takeover"):     # the human overrode the agent: a correction
+                        out.corrections += 1
+                        label(*pending, prev[0], prev[1], SOURCES.index("correction"))
+                    else:                     # the agent acted: not a label
+                        out.dropped["agent_control"] += 1
+                    pending = None
             continue
+        if pending is not None:   # a control step that got no act (timeout, disconnect)
+            out.dropped["agent_control"] += 1
+            pending = None
         if t == "hello":
             out.mod_version = m.get("mod_version")
             encoder.reset()
@@ -139,37 +183,16 @@ def extract_session(session: Path) -> SessionSamples:
         elif t == "obs" and "player" in m:
             out.steps += 1
             obs, info = encoder.encode(m, prev)
-            control = m.get("mode") == "control"
-            if control:               # the agent acted: not a label (human demos only)
+            world.update(m)
+            if m.get("mode") == "control":
                 prev = (0, 0)         # replaced by the outgoing act; stays a no-op on a timeout
-                out.dropped["agent_control"] += 1
-                world.update(m)
+                pending = (m, obs, info)
                 continue
             move, shoot = S.input_bits_to_action(int(m.get("human", 0)))
-            step = int(m.get("step", out.steps))
-            world.update(m)
-            mode = None
-            if world.grid_ok:
-                if world.room_id != room_state.room_id:
-                    room_state = new_room_state(world.room_id, step)
-                    visit += 1
-                mode = fight_mode(world, room_state, step)
-            if m.get("timeout"):
-                out.dropped["timeout"] += 1
-            elif not world.grid_ok or info.grid_missing:
-                out.dropped["no_grid"] += 1
-            elif mode not in MODES:
-                out.dropped[f"mode_{mode or 'mid'}"] += 1
-            else:
-                for k in S.OBS_SPEC:
-                    out.obs[k].append(obs[k])
-                out.move.append(move)
-                out.shoot.append(shoot)
-                out.mode.append(MODES.index(mode))
-                out.episode.append(episode)
-                out.visit.append(visit)
-                out.frame.append(int(m.get("frame", 0)))
+            label(m, obs, info, move, shoot, SOURCES.index("demo"))
             prev = (move, shoot)
+    if pending is not None:
+        out.dropped["agent_control"] += 1
     return out
 
 
@@ -206,6 +229,7 @@ def _stack(parts: list[tuple[SessionSamples, list[int]]]) -> dict[str, np.ndarra
     arrays["act/move"] = col("move", np.int8)
     arrays["act/shoot"] = col("shoot", np.int8)
     arrays["mode"] = col("mode", np.int8)
+    arrays["source"] = col("source", np.int8)
     arrays["frame"] = col("frame", np.int32)
     arrays["run"] = np.array(run_idx, np.int32)
     arrays["room"] = np.array(room_idx, np.int32)
@@ -252,6 +276,7 @@ def build(sessions: list[Path], val_pct: float = 15.0, allow_old: bool = False
         per_session.append({
             "name": ss.name, "mod_version": ss.mod_version, "steps": ss.steps,
             "kept": len(ss.move), "dropped": dict(ss.dropped),
+            "corrections": sum(ss.source),
             "runs": len({ss.episode[i] for i in range(len(ss.move))}),
             "rooms": {sp: len({_unit(ss, i) for i in idx})
                       for sp, idx in (("train", train_idx), ("val", val_idx))},
@@ -279,6 +304,7 @@ def split_summary(d: dict[str, np.ndarray]) -> dict:
         "runs": len(d["runs"]),
         "rooms": len(d["rooms"]),
         "modes": dict(mode),
+        "sources": dict(Counter(SOURCES[i] for i in d["source"].tolist())),
         "move": _balance(d["act/move"], S.MOVE),
         "shoot": _balance(d["act/shoot"], S.SHOOT),
         "shoot_combat_only": _balance(d["act/shoot"][d["mode"] == 0], S.SHOOT),
@@ -311,16 +337,19 @@ def load_split(path: Path | str) -> dict[str, np.ndarray]:
                          f"v{S.SCHEMA_VERSION}: rebuild the dataset")
     for k, (_, dtype) in S.OBS_SPEC.items():
         d[f"obs/{k}"] = d[f"obs/{k}"].astype(dtype, copy=False)
+    if "source" not in d:          # datasets built before takeover: all demos
+        d["source"] = np.zeros(len(d["act/move"]), np.int8)
     return d
 
 
 def summary_markdown(s: dict) -> str:
     lines = [f"# BC dataset (schema v{s['schema_version']}, built {s['built']})", ""]
-    lines += ["| split | samples | runs | room visits | combat | wait |",
-              "|---|---|---|---|---|---|"]
+    lines += ["| split | samples | runs | room visits | combat | wait | corrections |",
+              "|---|---|---|---|---|---|---|"]
     for sp, d in s["splits"].items():
         lines.append(f"| {sp} | {d['samples']} | {d['runs']} | {d['rooms']} | "
-                     f"{d['modes'].get('combat', 0)} | {d['modes'].get('wait', 0)} |")
+                     f"{d['modes'].get('combat', 0)} | {d['modes'].get('wait', 0)} | "
+                     f"{d.get('sources', {}).get('correction', 0)} |")
     for head in ("move", "shoot", "shoot_combat_only"):
         lines += ["", f"**{head}** (fraction of samples, train / val)", ""]
         names = list(s["splits"]["train"][head])
@@ -330,14 +359,15 @@ def summary_markdown(s: dict) -> str:
             lines.append("| " + " | ".join(f"{s['splits'][sp][head][k]:.3f}" for k in names)
                          + " |")
     lines += ["", "## Sessions", "",
-              "| session | mod | steps | kept | runs | val rooms | val samples | dropped |",
-              "|---|---|---|---|---|---|---|---|"]
+              "| session | mod | steps | kept | corrections | runs | val rooms | val samples "
+              "| dropped |",
+              "|---|---|---|---|---|---|---|---|---|"]
     for ss in s["sessions"]:
         dropped = ", ".join(f"{k} {v}" for k, v in sorted(ss["dropped"].items()))
         rooms = ss["rooms"]["train"] + ss["rooms"]["val"]
         share = ss["samples"]["val"] / max(ss["kept"], 1)
         lines.append(f"| {ss['name']} | {ss['mod_version']} | {ss['steps']} | {ss['kept']} | "
-                     f"{ss['runs']} | {ss['rooms']['val']}/{rooms} | "
+                     f"{ss.get('corrections', 0)} | {ss['runs']} | {ss['rooms']['val']}/{rooms} | "
                      f"{ss['samples']['val']} ({share:.0%}) | {dropped} |")
     if s["skipped_sessions"]:
         lines += ["", "Skipped: " + "; ".join(f"{k} ({v})"
