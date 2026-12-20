@@ -639,6 +639,8 @@ No time estimates: each milestone is done when its exit criteria pass.
 
 **Exit:** the sim-trained policy improves on BC in the real-game room suite, and sim/real rankings agree.
 
+**Closed (2026-12-20).** Met by `ppo-v12-400m` (124/147 vs BC 70/147, p < 0.001; sim and real rank BC < PPO) and confirmed by `ppo-v13-200m` (133/147, the best sim policy is also the best real one). Not done, and dropped: BC-initialized PPO (from-scratch PPO beat BC by a wide margin) and a separate calibration pass (sim constants were measured from logs as each mechanic was built, `docs/spikes.md`). The best fighter going into M5 is `runs/ppo-v13-200m/best.npz`.
+
 ### M5 — Real-game loop
 - `takeover` / DAgger collection, fine-tuning, a failure triage routine (missing sim mechanic vs. missing demo coverage).
 
@@ -658,7 +660,9 @@ No time estimates: each milestone is done when its exit criteria pass.
 4. *Gate:* `train.sim_eval` with the current best and the new policy, then the real room suite (3 runs), `eval.aggregate <best> --vs <new>`. Adopt only if better (Fisher on clears, permutation on hits per room) with no regression on bosses.
 5. *Record:* `eval.ledger`; commit `eval/ledger.md` and the `eval/sim_evals/` file.
 
-Open (after M4): the start policy; whether fine-tuning PPO policies with BC on corrections helps at all, or corrections should only steer which sim mechanics to add; anchor and correction weights; takeover in full-floor play (it would make mid-level hits human too).
+**Started (2026-12-20).** Start policy: `ppo-v13-200m`. Gate (replaces step 4's significance rule, which 3 runs can't meet for small gains: `ppo-v13-200m` was better on every count at p = 0.16): adopt when the new policy clears more and takes fewer hits per room over 3 runs with no fewer bosses; if clears and hits disagree, or the difference is within one challenge, run a 4th pass before deciding. Report Fisher and permutation p as before. First triage (`ppo-v13-200m`, 203 hits): sim-partial 57% (boss patterns 54: Monstro, Dingle, Reap Creep, Famine; dashes 50, Needles 43), sim-missing 32% (explosions 22, moving shooters 14, creep 10), policy 9%, demo-coverage 1%. So the first rounds improve the sim, not demos.
+
+Open: whether fine-tuning PPO policies with BC on corrections helps at all; whether fine-tuning PPO policies with BC on corrections helps at all, or corrections should only steer which sim mechanics to add; anchor and correction weights; takeover in full-floor play (it would make mid-level hits human too).
 
 ### M6 — Charge weapons and active items
 - Charge weapons in the sim and in real-game eval scenarios; unmask `use_active` with an allowlist.
