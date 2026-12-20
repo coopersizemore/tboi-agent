@@ -286,10 +286,13 @@ class RoomEvalController(Controller):
         self.commands.append(f"restart {self.suite.character}")
 
     def _finish(self, outcome: str) -> None:
+        boss_win = outcome == "success" and bool((self.challenge or {}).get("boss"))
         self._record(outcome)
         self.index += 1
-        if outcome in ("death", "ended", "setup_failed"):
-            self._start_next()          # obs may not flow (death screen): don't wait
+        # Obs may stop at once: the death screen, or a final boss's ending (The Lamb's
+        # "victory lap?" prompt pauses the game, and the mod with it, until a key is pressed).
+        if outcome in ("death", "ended", "setup_failed") or boss_win:
+            self._start_next()
         else:
             self.state, self.next_steps = "next", 0
 

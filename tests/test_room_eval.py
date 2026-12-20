@@ -164,6 +164,17 @@ def test_challenge_setup_then_success_then_next_starts():
     assert ctl.take_commands() == ["restart 0"]
 
 
+def test_boss_win_restarts_at_once_before_an_ending_can_pause_the_game():
+    suite = _suite()
+    suite.challenges[0]["boss"] = True
+    ctl = RoomEvalController(suite, None, agent=StubAgent())
+    _setup(ctl)
+    ctl.act(raw_obs(room={"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": False}), 1)
+    ctl.act(raw_obs(room={"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": True}), 2)
+    assert ctl.results[-1]["outcome"] == "success"
+    assert ctl.state == "restarting" and ctl.take_commands() == ["restart 0"]
+
+
 def test_death_moves_on_at_once_and_suite_finishes(tmp_path):
     ctl = RoomEvalController(_suite(1), tmp_path, agent=StubAgent())
     _setup(ctl)
