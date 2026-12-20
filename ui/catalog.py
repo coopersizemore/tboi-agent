@@ -218,7 +218,7 @@ def datasets() -> list[dict]:
         return []
     out = []
     for d in sorted(root.iterdir(), reverse=True):
-        if not d.is_dir():
+        if not d.is_dir() or d.name.startswith("_"):        # _archive (tools.archive)
             continue
         s = _json(d / "summary.json") or {}
         md = d / "summary.md"

@@ -167,6 +167,14 @@ COMMANDS: list[Command] = [
         ],
         outputs="data/<kind>/<timestamp>-v<N>/"),
     Command(
+        "archive", "Archive stale artifacts", "Data",
+        "Move what the code's schema can't use (runs, BC datasets, re-encoded session "
+        "copies on another schema) into _archive/ folders, logged in MANIFEST.jsonl. "
+        "Also runs after a full golden regen. Without apply: a dry run.",
+        module="tools.archive",
+        params=[Param("apply", "--apply", "flag", False, help="move them (else: list)")],
+        outputs="runs/_archive/, data/<kind>/_archive/"),
+    Command(
         "replay_html", "Export replay HTML", "Data",
         "Write a standalone replay.html into the session folder (the Replay tab shows "
         "the same thing without a file).",
