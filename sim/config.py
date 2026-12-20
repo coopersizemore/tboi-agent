@@ -171,6 +171,18 @@ def hop_height(arch, hop_left, hop_dur, hop_height_max, ghost):
     frac = hop_left / (hop_dur + (hop_dur <= 0))
     return airborne_ghost(arch, hop_left, ghost) * 4.0 * hop_height_max * frac * (1.0 - frac)
 
+# --- creep (EffectVariant; measured 2026-12-20 over ~1M logged obs, docs/spikes.md "Creep") ---
+# Damaging (red 22, green 23: hurt whenever invincibility allows), slowing (white 25 to
+# ~55% speed, black 26 to ~85%), slippery (brown 94: speed unchanged; the sliding is an
+# estimate). The encoder shows every kind the same (`is_creep`): the policy learns creep
+# as "best avoided", which is right for all three.
+CREEP_DAMAGE, CREEP_SLOW, CREEP_SLIP = 0, 1, 2
+CREEP_VARIANT = (22, 25, 94)           # raw `var` per kind (replays only)
+C_MAX = 32                             # creep slots; a full pool recycles the oldest blob
+CREEP_TRAIL_EVERY = 6.0                # updates between a trail enemy's blobs
+SLIP_FRICTION = 0.93                   # per update on slippery creep (normal 0.775) [estimate]
+PUDDLE_LIFE = 1e6                      # floor puddles last the whole room
+
 # --- enemy projectiles ---
 PROJ_LIFE = 120                        # updates; walls usually end them first
 SHOTS_MAX = 8                          # most shots in one volley (ring)
@@ -262,6 +274,18 @@ class SimConfig:
     guard_open: tuple[float, float] = (30.0, 90.0)    # updates hurtable
     guard_closed: tuple[float, float] = (40.0, 150.0) # updates closed (NEAR: least closed time)
     guard_trigger: tuple[float, float] = (100.0, 220.0)  # NEAR: player distance that opens it
+
+    # Creep. Logged: on screen in 4.3% of steps, median 10 blobs (trails); by blob count
+    # 64% damaging, 20% slowing, 16% slippery; blob size (radius) red ~9, others 16-40;
+    # p90 life ~90-110 updates.
+    creep_enemy_prob: float = 0.12     # walking enemies that leave a creep trail
+    creep_kind_probs: tuple[float, float, float] = (0.6, 0.25, 0.15)  # damage, slow, slip
+    creep_trail_radius: tuple[float, float] = (9.0, 30.0)
+    creep_life: tuple[float, float] = (40.0, 120.0)   # updates per trail blob
+    puddle_prob: float = 0.15          # rooms that start with puddles on the floor
+    puddles: tuple[int, int] = (1, 4)
+    puddle_radius: tuple[float, float] = (20.0, 48.0)
+    creep_slow: tuple[float, float] = (0.5, 0.85)     # top-speed multiplier on slowing creep
 
     # Reward (SPEC §13.2). Damage: 0.01 per point with the room's HP scaled to 100,
     # so dealing all of it is worth `reward_damage` in total.

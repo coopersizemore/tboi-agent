@@ -15,7 +15,8 @@ from sim.env import reset, step  # noqa: E402
 
 OPEN = C.SimConfig(rock_density=(0.0, 0.0), pit_density=(0.0, 0.0), door_prob=0.0,
                    poop_density=(0.0, 0.0), fire_density=(0.0, 0.0), spike_density=(0.0, 0.0),
-                   n_enemies=(1, 1), shape_probs=(1.0,) + (0.0,) * 7, shape_narrow_prob=0.0)
+                   n_enemies=(1, 1), shape_probs=(1.0,) + (0.0,) * 7, shape_narrow_prob=0.0,
+                   creep_enemy_prob=0.0, puddle_prob=0.0)
 E = S.MOVE.index("E")
 W = S.MOVE.index("W")
 
@@ -563,3 +564,71 @@ def test_wanderers_spawn_far_and_big_rooms_get_more_enemies():
         for e in np.flatnonzero(s.en_alive):
             ec, er = (int(v) for v in R.tile_of(s.en_pos[e]))
             assert np.hypot(ec - pc, er - pr) >= cfg.wanderer_far - 0.5
+
+
+# --------------------------------------------------------------------------- creep
+
+def with_creep(s, blobs, slow=0.5):
+    """Put creep blobs [(col, row, radius, kind)] in a scene."""
+    n = len(blobs)
+    pos = np.zeros((C.C_MAX, 2), np.float32)
+    rad = np.zeros(C.C_MAX, np.float32)
+    kind = np.zeros(C.C_MAX, np.int32)
+    for i, (c, r, rr, k) in enumerate(blobs):
+        pos[i], rad[i], kind[i] = (c * C.TILE, r * C.TILE), rr, k
+    return s._replace(cr_alive=jnp.arange(C.C_MAX) < n, cr_pos=jnp.asarray(pos),
+                      cr_radius=jnp.asarray(rad), cr_life=jnp.full(C.C_MAX, 1e6, jnp.float32),
+                      cr_kind=jnp.asarray(kind), creep_slow=jnp.float32(slow))
+
+
+def test_damaging_creep_hurts_through_invincibility_windows():
+    s = with_creep(scene(player=(7, 4)), [(7, 4, 30.0, C.CREEP_DAMAGE)])
+    s2, out = run(s, [(0, 0)] * 40)                     # 80 updates: hit, 60 iframes, hit
+    assert sum(int(o[3]["hits"]) for o in out) == 2
+    s3, out = run(with_creep(scene(player=(2, 4)), [(7, 4, 30.0, C.CREEP_DAMAGE)]), [(0, 0)] * 40)
+    assert sum(int(o[3]["hits"]) for o in out) == 0     # off the creep: nothing
+
+
+def test_slowing_creep_lowers_top_speed():
+    free, _ = run(scene(player=(2, 4)), [(E, 0)] * 8)
+    slowed, _ = run(with_creep(scene(player=(2, 4)), [(c, 4, 25.0, C.CREEP_SLOW)
+                                                      for c in range(2, 13)], slow=0.5),
+                    [(E, 0)] * 8)
+    v_free, v_slow = abs(float(free.pl_vel[0])), abs(float(slowed.pl_vel[0]))
+    assert v_slow == pytest.approx(0.5 * v_free, rel=0.05)
+
+
+def test_slippery_creep_keeps_speed_but_slides():
+    # A 2x2 room: on low friction the run-up to full speed is long (~14-update time constant).
+    big = C.layout_tiles(8)[0]
+    blobs = [(c, 4, 25.0, C.CREEP_SLIP) for c in range(1, 27)]
+    free, _ = run(scene(player=(2, 4), tiles=big), [(E, 0)] * 40)
+    slip, _ = run(with_creep(scene(player=(2, 4), tiles=big), blobs), [(E, 0)] * 40)
+    assert abs(float(slip.pl_vel[0])) == pytest.approx(abs(float(free.pl_vel[0])), rel=0.05)
+    stop_free, _ = run(free, [(0, 0)] * 10)              # let go: it stops much later on creep
+    stop_slip, _ = run(slip, [(0, 0)] * 10)
+    assert float(stop_slip.pl_pos[0] - slip.pl_pos[0]) > 2 * float(stop_free.pl_pos[0]
+                                                                     - free.pl_pos[0])
+
+
+def test_trail_enemy_leaves_creep_that_dries_up():
+    s = scene([{"col": 10, "row": 4, "arch": C.ARCH_CHASER, "speed": 3.0}], player=(2, 4))
+    s = s._replace(en_creep=s.en_creep.at[0].set(C.CREEP_SLOW), en_creep_cd=jnp.zeros(C.E_MAX),
+                   en_creep_size=jnp.full(C.E_MAX, 12.0))
+    s = s._replace(en_creep=jnp.where(jnp.arange(C.E_MAX) == 0, s.en_creep, -1))
+    s2, _ = run(s, [(0, 0)] * 6)                       # 12 updates: blobs every 6
+    assert int(s2.cr_alive.sum()) == 2 and (np.asarray(s2.cr_kind)[np.asarray(s2.cr_alive)]
+                                            == C.CREEP_SLOW).all()
+    import dataclasses
+    # 5-update blobs: at most one left
+    s3, _ = run(s, [(0, 0)] * 6, cfg=dataclasses.replace(OPEN, creep_life=(5.0, 5.0)))
+    assert int(s3.cr_alive.sum()) <= 1
+
+
+def test_reset_rolls_trails_and_puddles():
+    cfg = C.SimConfig(creep_enemy_prob=1.0, puddle_prob=1.0, puddles=(2, 2),
+                      arch_probs=(1.0, 0, 0, 0, 0, 0), shape_probs=(1.0,) + (0.0,) * 7)
+    s, obs = reset(jax.random.PRNGKey(0), cfg)
+    assert int(s.cr_alive.sum()) == 2
+    assert (np.asarray(s.en_creep)[np.asarray(s.en_alive)] >= 0).all()
+    assert int(np.asarray(obs["hazards_mask"]).sum()) == 2

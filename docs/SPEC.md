@@ -689,6 +689,10 @@ No time estimates: each milestone is done when its exit criteria pass.
 - Throughput: PPO ~42k steps/s (v1.3 ~77k), with the game running an eval on the same GPU.
 - `ppo-v13-200m` on 1024 v1.4 rooms: 78.6% / 0.57 hits / 2.2% deaths, 358 steps per room (v1.3 rooms: 88.1% / 0.54); big rooms only: 68.7% / 0.66 / 2.7%, 455 steps. The loss is time, not hits. Training `ppo-v14-200m` (200M steps from `ppo-v13-200m/best.npz`, lr 1e-4).
 
+**Sim v1.5 (2026-12-20): creep** (measurements in `docs/spikes.md`, "Creep").
+- Three kinds: damaging (hurts like contact, iframes apply), slowing (accel × 0.5–0.85 per room) and slippery (low friction: same top speed, long slide). Two sources: 12% of walking enemies leave a trail (a blob of radius 9–30 every 6 updates, lasting 40–120 updates; kind damaging/slowing/slippery 0.6/0.25/0.15), and 15% of rooms have 1–4 permanent puddles (radius 20–48) at least 2 tiles from the spawn. Up to 32 blobs; when full, the oldest is replaced. Creep shows in the hazard rows as the encoder reports it (sorted by distance minus radius); there is no type feature, so no schema change.
+- `ppo-v15-200m`: 200M steps from `ppo-v14-200m/best.npz`, chained after v14.
+
 Open: whether fine-tuning PPO policies with BC on corrections helps at all, or corrections should only steer which sim mechanics to add; anchor and correction weights; takeover in full-floor play (it would make mid-level hits human too).
 
 ### M6 — Charge weapons and active items

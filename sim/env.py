@@ -152,6 +152,24 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
                        0.0)
     counts = alive & (guard != C.GUARD_NEVER)        # what the clear (and reward scale) needs
 
+    # Creep: trails behind some walking enemies, and puddles on some floors.
+    kc = jax.random.split(jax.random.fold_in(key, 9), 12)
+    kind_logits = jnp.log(jnp.array(cfg.creep_kind_probs, F32))
+    walker = ~flying & (arch != C.ARCH_SHOOTER)
+    trails = walker & (jax.random.uniform(kc[0], (E,)) < cfg.creep_enemy_prob)
+    en_creep = jnp.where(trails, jax.random.categorical(kc[1], kind_logits, shape=(E,)), -1)
+    en_creep_cd = jax.random.uniform(kc[2], (E,), F32) * C.CREEP_TRAIL_EVERY
+    en_creep_size = _uniform(kc[3], cfg.creep_trail_radius, (E,))
+    CM = C.C_MAX
+    n_pud = jnp.where(jax.random.uniform(kc[4], ()) < cfg.puddle_prob,
+                      jax.random.randint(kc[5], (), cfg.puddles[0], cfg.puddles[1] + 1), 0)
+    pud_ok = floor & (tdist >= 2.0)
+    pud_ok = jnp.where(pud_ok.any(), pud_ok, floor)
+    cr_alive = jnp.arange(CM) < n_pud
+    cr_pos = _pick_tiles(kc[6], pud_ok, CM) + jax.random.uniform(kc[7], (CM, 2), F32, -10.0, 10.0)
+    cr_radius = _uniform(kc[8], cfg.puddle_radius, (CM,))
+    cr_kind = jax.random.categorical(kc[9], kind_logits, shape=(CM,))
+
     hearts = jax.random.randint(ks[13], (), cfg.hearts[0], cfg.hearts[1] + 1)
     max_hearts = jnp.maximum(hearts + 2 * jax.random.randint(ks[14], (), 0, 3), 2)
     max_hearts = max_hearts + (max_hearts % 2)
@@ -193,6 +211,13 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         en_charge_speed=_uniform(kg[10], cfg.charge_speed, (E,)),
         en_align=_uniform(kg[11], cfg.charge_align, (E,)),
         en_charge_range=_uniform(kg[12], cfg.charge_range, (E,)),
+        en_creep=en_creep.astype(jnp.int32), en_creep_cd=en_creep_cd,
+        en_creep_size=en_creep_size,
+        cr_alive=cr_alive, cr_pos=jnp.where(cr_alive[:, None], cr_pos, 0.0),
+        cr_radius=jnp.where(cr_alive, cr_radius, 0.0),
+        cr_life=jnp.where(cr_alive, C.PUDDLE_LIFE, 0.0).astype(F32),
+        cr_kind=cr_kind.astype(jnp.int32),
+        creep_slow=_uniform(kc[10], cfg.creep_slow),
         pr_alive=jnp.zeros(P, bool), pr_pos=z2(P), pr_vel=z2(P),
         pr_radius=jnp.zeros(P, F32), pr_life=jnp.zeros(P, jnp.int32),
         pr_height=jnp.zeros(P, F32), pr_fall_speed=jnp.zeros(P, F32),
@@ -208,11 +233,22 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
 
 # --------------------------------------------------------------------------- one game update
 
+def _on_creep(s: State) -> jax.Array:
+    """(C,) creep blobs the player stands on (center within radius + half the hitbox)."""
+    d = jnp.linalg.norm(s.cr_pos - s.pl_pos, axis=-1)
+    return s.cr_alive & (d < s.cr_radius + s.pl_radius * 0.5)
+
+
 def _player_move(s: State, move, walk):
     u = _MOVE_UNIT[move]
-    accel = (C.PLAYER_MAX_RAW_VEL_PER_SPEED * s.pl_speed * (1 - C.PLAYER_FRICTION)
-             / C.PLAYER_RAW_PER_WORLD)
-    vel = s.pl_vel * C.PLAYER_FRICTION + u * accel
+    on = _on_creep(s)
+    slow = (on & (s.cr_kind == C.CREEP_SLOW)).any()
+    slip = (on & (s.cr_kind == C.CREEP_SLIP)).any()
+    # Slippery: less friction, with the push scaled so the top speed stays the same.
+    friction = jnp.where(slip, C.SLIP_FRICTION, C.PLAYER_FRICTION)
+    accel = (C.PLAYER_MAX_RAW_VEL_PER_SPEED * s.pl_speed * (1 - friction)
+             / C.PLAYER_RAW_PER_WORLD) * jnp.where(slow, s.creep_slow, 1.0)
+    vel = s.pl_vel * friction + u * accel
     pos, blocked = R.move_box(s.pl_pos, vel, s.pl_radius, walk)
     return s._replace(pl_pos=pos, pl_vel=jnp.where(blocked, 0.0, vel))
 
@@ -443,7 +479,8 @@ def _player_damage(s: State):
     fire = ((s.tiles == C.FIRE) & (ax < reach) & (ay < reach)).any()
     inner = C.TILE / 2 + s.pl_radius / 2
     spikes = ((s.tiles == C.SPIKES) & (ax < inner) & (ay < inner)).any()
-    hit = (contact.any() | proj.any() | fire | spikes) & (s.pl_iframes <= 0)
+    acid = (_on_creep(s) & (s.cr_kind == C.CREEP_DAMAGE)).any()
+    hit = (contact.any() | proj.any() | fire | spikes | acid) & (s.pl_iframes <= 0)
     # Projectiles that touch the player are absorbed even during invincibility [VERIFY].
     s = s._replace(pr_alive=s.pr_alive & ~proj)
     amount = jnp.where(spikes, C.SPIKE_DAMAGE, jnp.where(fire, C.FIRE_DAMAGE, 1))
@@ -461,12 +498,37 @@ def _take_hit(s: State, hit, amount) -> State:
     )
 
 
+def _creep(s: State, key, cfg) -> State:
+    """Age the blobs; trail enemies drop one every CREEP_TRAIL_EVERY updates where they
+    stand, into free slots first, then over the oldest."""
+    life = s.cr_life - 1.0
+    alive = s.cr_alive & (life > 0)
+    trail = s.en_alive & (s.en_creep >= 0)
+    cd = jnp.where(trail, s.en_creep_cd - 1.0, s.en_creep_cd)
+    drop = trail & (cd <= 0)
+    cd = jnp.where(drop, C.CREEP_TRAIL_EVERY, cd)
+    order = jnp.argsort(jnp.where(alive, life, -1.0), stable=True)   # free, then oldest
+    rank = jnp.cumsum(drop) - 1
+    CM = C.C_MAX
+    slot = jnp.where(drop & (rank < CM), order[jnp.clip(rank, 0, CM - 1)], CM)
+    new_life = _uniform(key, cfg.creep_life, drop.shape)
+    return s._replace(
+        en_creep_cd=cd,
+        cr_alive=alive.at[slot].set(True, mode="drop"),
+        cr_pos=s.cr_pos.at[slot].set(s.en_pos, mode="drop"),
+        cr_radius=s.cr_radius.at[slot].set(s.en_creep_size, mode="drop"),
+        cr_life=life.at[slot].set(new_life, mode="drop"),
+        cr_kind=s.cr_kind.at[slot].set(s.en_creep, mode="drop"),
+    )
+
+
 def _update(s: State, move, shoot, key, cfg, field):
     walk, fly, shot = R.solid_masks(s.tiles)
     s = _player_move(s, move, walk)
     s = _player_fire(s, shoot)
     s, dealt = _tears(s, shot)
     s = _enemies(s, key, walk, fly, cfg, field)
+    s = _creep(s, jax.random.fold_in(key, 11), cfg)
     s = _projectiles(s, shot)
     s, hit = _player_damage(s)
     return s._replace(frame=s.frame + 1), dealt, hit

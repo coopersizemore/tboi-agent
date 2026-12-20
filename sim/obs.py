@@ -118,6 +118,16 @@ def _projectiles(s: State):
     return _sorted(rows, key, s.pr_alive, S.M_PROJECTILES)
 
 
+def _hazards(s: State):
+    """Creep rows (the sim's only hazard), nearest edge first, like encode.py `_hazards`."""
+    d = (s.cr_pos - s.pl_pos) / S.TILE
+    r = s.cr_radius / S.TILE
+    zero = jnp.zeros_like(r)
+    cols = {"is_creep": jnp.ones_like(r), "dx": d[:, 0], "dy": d[:, 1], "radius": r}
+    rows = jnp.stack([cols.get(k, zero) for k in S.HAZARD_FEATURES], -1)
+    return _sorted(rows, jnp.linalg.norm(d, axis=-1) - r, s.cr_alive, S.H_HAZARDS)
+
+
 def _window(s: State) -> jax.Array:
     classes = jnp.zeros(s.tiles.shape + (len(S.TILE_CHANNELS),), F32)
     for code, ch in _TILE_CHANNEL.items():
@@ -147,12 +157,12 @@ def observe(s: State) -> dict[str, jax.Array]:
     """One environment's observation; dict keys and shapes are `schema.OBS_SPEC`."""
     enemies, enemies_mask = _enemies(s)
     projectiles, projectiles_mask = _projectiles(s)
+    hazards, hazards_mask = _hazards(s)
     return {
         "player": _player(s),
         "enemies": enemies.astype(F32), "enemies_mask": enemies_mask,
         "projectiles": projectiles.astype(F32), "projectiles_mask": projectiles_mask,
-        "hazards": jnp.zeros((S.H_HAZARDS, len(S.HAZARD_FEATURES)), F32),
-        "hazards_mask": jnp.zeros((S.H_HAZARDS,), bool),
+        "hazards": hazards.astype(F32), "hazards_mask": hazards_mask,
         "tiles": _window(s),
         "room": _room(s),
         "active_item": s.pl_active.astype(jnp.int32),

@@ -106,6 +106,13 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
         "size": C.TEAR_RADIUS, "height": -23.0, "fall_speed": 0.0,
     } for t in np.flatnonzero(s.te_alive)]
 
+    creep = [{
+        "x": gx + float(s.cr_pos[c, 0]), "y": gy + float(s.cr_pos[c, 1]),
+        "size": float(s.cr_radius[c]), "scale": 1.0,
+        "timeout": int(min(float(s.cr_life[c]), 1e6)),
+        "var": C.CREEP_VARIANT[int(s.cr_kind[c])],
+    } for c in np.flatnonzero(s.cr_alive)]
+
     frame = int(s.frame)
     return {
         "v": SCHEMA_VERSION, "t": "obs", "frame": frame0 + frame, "step": int(s.steps),
@@ -125,7 +132,7 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
             "spectral": False, "piercing": False, "homing": False,
         },
         "npcs": npcs, "projectiles": projectiles, "tears": tears,
-        "lasers": [], "creep": [], "pickups": [], "bombs": [], "effects": [], "slots": [],
+        "lasers": [], "creep": creep, "pickups": [], "bombs": [], "effects": [], "slots": [],
         "truncated": {},
         "room": {
             "shape": int(s.room_shape), "type": 1, "w": w, "h": h, "tl_x": gx - 20, "tl_y": gy - 20,

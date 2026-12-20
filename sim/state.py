@@ -73,6 +73,9 @@ class State(NamedTuple):
     en_charge_speed: Array
     en_align: Array       # chargers: charge when the player is this lined up on an axis
     en_charge_range: Array
+    en_creep: Array       # int32 creep kind the enemy trails (config.CREEP_*), -1 = none
+    en_creep_cd: Array    # float32 updates until its next blob
+    en_creep_size: Array  # radius of its blobs
 
     # Enemy projectiles [P_MAX].
     pr_alive: Array
@@ -91,6 +94,14 @@ class State(NamedTuple):
     te_vel: Array         # (T, 2)
     te_life: Array        # float32 updates left
     te_damage: Array
+
+    # Creep [C_MAX]: circles on the floor.
+    cr_alive: Array
+    cr_pos: Array         # (C, 2)
+    cr_radius: Array
+    cr_life: Array        # float32 updates left
+    cr_kind: Array        # int32 config.CREEP_*
+    creep_slow: Array     # () float32 top-speed multiplier on slowing creep (per room)
 
     # Episode.
     frame: Array          # () int32 game updates since the room started
