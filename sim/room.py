@@ -4,8 +4,32 @@ from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from sim import config as C
+
+
+def _layout_tables():
+    """Per generated shape: base tiles, door slots (padded to 8), the floor tile inside
+    each door. NumPy constants, built once at import."""
+    base, doors, inner, ok = [], [], [], []
+    for shape in C.LAYOUT_SHAPES:
+        t, ds = C.layout_tiles(shape)
+        ins = []
+        for c, r in ds:
+            nb = [(c + dc, r + dr) for dc, dr in ((0, 1), (0, -1), (1, 0), (-1, 0))
+                  if 0 <= r + dr < C.GRID_H and 0 <= c + dc < C.GRID_W]
+            ins.append(next((cc, rr) for cc, rr in nb if t[rr, cc] == C.FLOOR))
+        pad = 8 - len(ds)
+        base.append(t)
+        doors.append(ds + [(0, 0)] * pad)
+        inner.append(ins + [(0, 0)] * pad)
+        ok.append([True] * len(ds) + [False] * pad)
+    return (np.stack(base), np.array(doors, np.int32), np.array(inner, np.int32),
+            np.array(ok, bool))
+
+
+BASE, DOOR_SLOTS, DOOR_INNER, DOOR_OK = _layout_tables()
 
 
 def solid_masks(tiles: jax.Array) -> tuple[jax.Array, jax.Array, jax.Array]:
@@ -15,7 +39,7 @@ def solid_masks(tiles: jax.Array) -> tuple[jax.Array, jax.Array, jax.Array]:
     by walls and doors; tears and projectiles by walls, doors, rocks, poop and fires
     (they cross pits). Spikes block nothing.
     """
-    wall = (tiles == C.WALL) | (tiles == C.DOOR)
+    wall = (tiles == C.WALL) | (tiles == C.DOOR) | (tiles == C.VOID) | (tiles == C.OUTSIDE)
     rock = (tiles == C.ROCK) | (tiles == C.POOP) | (tiles == C.FIRE)
     pit = tiles == C.PIT
     return wall | rock | pit, wall, wall | rock
@@ -73,14 +97,15 @@ def flood(start: jax.Array, passable: jax.Array, iters: int = 64) -> jax.Array:
     return jax.lax.fori_loop(0, iters, lambda _, m: _dilate(m) & passable, start & passable)
 
 
-def random_layout(key: jax.Array, cfg: C.SimConfig) -> jax.Array:
-    """A 1x1 room: wall ring, random closed doors; inside random rocks, pits, poop,
-    fireplaces and spikes."""
+def random_layout(key: jax.Array, cfg: C.SimConfig) -> tuple[jax.Array, jax.Array]:
+    """A room of a random shape (cfg.shape_probs over config.LAYOUT_SHAPES) in a
+    (GRID_H, GRID_W) grid: wall ring (and an L's inner walls), random closed doors;
+    inside random rocks, pits, poop, fireplaces and spikes. Returns (tiles, layout index)."""
     k_rd, k_pd, k_r, k_p, k_d = jax.random.split(key, 5)
-    rows = jnp.arange(C.ROOM_H)[:, None]
-    cols = jnp.arange(C.ROOM_W)[None, :]
-    border = (rows == 0) | (rows == C.ROOM_H - 1) | (cols == 0) | (cols == C.ROOM_W - 1)
-    tiles = jnp.where(border, C.WALL, C.FLOOR).astype(jnp.int32)
+    li = jax.random.categorical(jax.random.fold_in(key, 2),
+                                jnp.log(jnp.array(cfg.shape_probs, jnp.float32)))
+    tiles = jnp.asarray(BASE)[li]
+    border = tiles != C.FLOOR          # walls, the void and the outside stay as they are
 
     rd = jax.random.uniform(k_rd, (), minval=cfg.rock_density[0], maxval=cfg.rock_density[1])
     pd = jax.random.uniform(k_pd, (), minval=cfg.pit_density[0], maxval=cfg.pit_density[1])
@@ -96,10 +121,65 @@ def random_layout(key: jax.Array, cfg: C.SimConfig) -> jax.Array:
         tiles = jnp.where(~border & put, code, tiles)
 
     # Doors, with the tile just inside each one kept clear (rooms always have an entrance).
-    has_door = jax.random.uniform(k_d, (len(C.DOOR_TILES),)) < cfg.door_prob
-    for i, (c, r) in enumerate(C.DOOR_TILES):
-        ic = min(max(c, 1), C.ROOM_W - 2)
-        ir = min(max(r, 1), C.ROOM_H - 2)
-        tiles = tiles.at[r, c].set(jnp.where(has_door[i], C.DOOR, C.WALL))
-        tiles = tiles.at[ir, ic].set(C.FLOOR)
-    return tiles
+    slots, inner, ok = (jnp.asarray(DOOR_SLOTS)[li], jnp.asarray(DOOR_INNER)[li],
+                        jnp.asarray(DOOR_OK)[li])
+    has_door = (jax.random.uniform(k_d, (slots.shape[0],)) < cfg.door_prob) & ok
+    for i in range(slots.shape[0]):
+        c, r = slots[i, 0], slots[i, 1]
+        tiles = tiles.at[r, c].set(jnp.where(has_door[i], C.DOOR, tiles[r, c]))
+        ic, ir = inner[i, 0], inner[i, 1]
+        tiles = tiles.at[ir, ic].set(jnp.where(ok[i], C.FLOOR, tiles[ir, ic]))
+    return tiles, li
+
+
+_N8 = ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1))   # (dr, dc)
+FIELD_ITERS = 48       # enough for any path in a 28x16 room, L rooms included
+FAR = 1e4              # field value of unreachable tiles
+
+
+def _shift(a: jax.Array, dr: int, dc: int, fill) -> jax.Array:
+    """b[r, c] = a[r + dr, c + dc], `fill` past the edge."""
+    h, w = a.shape
+    p = jnp.pad(a, 1, constant_values=fill)
+    return p[1 + dr:1 + dr + h, 1 + dc:1 + dc + w]
+
+
+def walk_field(passable: jax.Array, col: jax.Array, row: jax.Array,
+               iters: int = FIELD_ITERS) -> jax.Array:
+    """Steps from every tile to (col, row) through `passable` tiles, 8-connected with
+    diagonal steps only where both side tiles are open (no corner cutting); a diagonal
+    costs 1, so in open floor this is the Chebyshev tile distance. FAR = unreachable."""
+    h, w = passable.shape
+    target = (jnp.arange(h)[:, None] == row) & (jnp.arange(w)[None, :] == col)
+    d = jnp.where(target, 0.0, FAR)
+    corner_ok = [_shift(passable, dr, 0, False) & _shift(passable, 0, dc, False)
+                 if dr and dc else None for dr, dc in _N8]
+
+    def body(_, d):
+        best = d
+        for (dr, dc), ok in zip(_N8, corner_ok, strict=True):
+            n = _shift(d, dr, dc, FAR) + 1.0
+            best = jnp.minimum(best, n if ok is None else jnp.where(ok, n, FAR))
+        return jnp.where(passable | target, best, FAR)
+
+    return jax.lax.fori_loop(0, iters, body, d)
+
+
+def field_dir(field: jax.Array, pos: jax.Array, goal: jax.Array) -> jax.Array:
+    """Unit direction (2,) for a walker at `pos` heading to `goal` along `field`
+    (walk_field toward goal's tile): straight at the goal when the field shows no
+    detour (or no path at all), else toward the neighbouring tile closest to the goal."""
+    h, w = field.shape
+    c, r = tile_of(pos)
+    gc, gr = tile_of(goal)
+    here = field[jnp.clip(r, 0, h - 1), jnp.clip(c, 0, w - 1)]
+    cheb = jnp.maximum(jnp.abs(c - gc), jnp.abs(r - gr)).astype(jnp.float32)
+    off = jnp.array(_N8, jnp.int32)
+    nr, nc = r + off[:, 0], c + off[:, 1]
+    inside = (nr >= 0) & (nr < h) & (nc >= 0) & (nc < w)
+    vals = jnp.where(inside, field[jnp.clip(nr, 0, h - 1), jnp.clip(nc, 0, w - 1)], FAR)
+    k = jnp.argmin(vals)
+    to_tile = jnp.stack([nc[k], nr[k]]).astype(jnp.float32) * C.TILE - pos
+    straight = (here <= cheb) | (here >= FAR) | (vals[k] >= here)
+    v = jnp.where(straight, goal - pos, to_tile)
+    return v / jnp.maximum(jnp.linalg.norm(v), 1e-3)

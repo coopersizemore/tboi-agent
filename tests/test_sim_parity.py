@@ -125,7 +125,8 @@ def test_parity_hoppers_in_the_air():
 
 @pytest.mark.parametrize("tile", [(1, 1), (13, 1), (1, 7), (13, 7), (7, 4)])
 def test_parity_tile_window_at_room_edges(tile):
-    s, _ = reset(jax.random.PRNGKey(5), C.SimConfig(door_prob=1.0, rock_density=(0.2, 0.2)))
+    s, _ = reset(jax.random.PRNGKey(5), C.SimConfig(door_prob=1.0, rock_density=(0.2, 0.2),
+                                                    shape_probs=(1.0,) + (0.0,) * 7))
     tiles = s.tiles.at[tile[1], tile[0]].set(C.FLOOR)
     s = s._replace(tiles=tiles, pl_pos=jnp.array(tile, jnp.float32) * C.TILE + 7.0)
     from sim.obs import observe
@@ -139,3 +140,23 @@ def test_raw_message_velocity_units():
     raw = to_raw(s)
     assert raw["player"]["vx"] == pytest.approx(4.2)
     assert raw["npcs"][0]["vx"] == pytest.approx(3.0)
+
+
+def test_parity_large_and_l_rooms():
+    # Every big layout, with wanderers and obstacles: the window over an L's cut-out
+    # quarter (floor in the game's grid) and past a smaller room's grid (wall).
+    cfg = C.SimConfig(shape_probs=(0.0, 0.15, 0.15, 0.1, 0.15, 0.15, 0.15, 0.15),
+                      arch_probs=(0.3, 0.1, 0.2, 0.1, 0.1, 0.2), n_enemies=(4, 9),
+                      rock_density=(0.05, 0.15))
+    rollout(cfg, n_envs=24, n_steps=40, seed=31, check_every=4)
+
+
+def test_raw_message_is_cropped_to_the_room_grid():
+    cfg = C.SimConfig(shape_probs=(0.0, 1.0) + (0.0,) * 6, door_prob=1.0)
+    s, _ = jax.vmap(lambda k: reset(k, cfg))(jax.random.split(jax.random.PRNGKey(4), 2))
+    raw = to_raw(unbatch(s, 0))
+    room = raw["room"]
+    assert (room["w"], room["h"]) == (15, 16)
+    assert len(room["grid"]["types"].split(",")) == 15 * 16
+    assert sorted(d["idx"] for d in room["doors"]) == sorted(
+        r * 15 + c for c, r in C.layout_tiles(4)[1])

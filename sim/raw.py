@@ -26,6 +26,7 @@ _GRID = {
     C.POOP: (14, 3),        # GRID_POOP, COLLISION_SOLID (State shows the damage)
     C.SPIKES: (8, 0),       # GRID_SPIKES, COLLISION_NONE
     C.FIRE: (0, 0),         # floor: fireplaces are entities (EntityType 33), below
+    C.VOID: (0, 0),         # an L room's cut-out quarter: plain floor in the game's grid
 }
 ENTITY_FIREPLACE = 33
 WEAPON_TEARS = 1            # WeaponType.WEAPON_TEARS
@@ -41,7 +42,12 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
     """The raw message for one (unbatched) state."""
     s = State(*(np.asarray(x) for x in state))
     gx, gy = G0
-    h, w = s.tiles.shape
+    # The room's own grid: the sim pads every room to GRID_H x GRID_W with OUTSIDE,
+    # always at the bottom and right.
+    inside = s.tiles != C.OUTSIDE
+    h = int(inside.any(1).sum())
+    w = int(inside.any(0).sum())
+    s = s._replace(tiles=s.tiles[:h, :w], tile_hp=np.asarray(s.tile_hp)[:h, :w])
     pr = float(C.PLAYER_RAW_PER_WORLD)
     orr = float(C.OTHER_RAW_PER_WORLD)
 
@@ -53,7 +59,7 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
     states = np.where(s.tiles == C.POOP,
                       np.round(1000 - 250 * np.asarray(s.tile_hp)), 0).astype(np.int32)
     doors = [{"slot": i, "idx": int(r * w + c), "open": False, "locked": False}
-             for i, (c, r) in enumerate(C.DOOR_TILES) if s.tiles[r, c] == C.DOOR]
+             for i, (r, c) in enumerate(zip(*np.nonzero(s.tiles == C.DOOR), strict=True))]
     j = lambda a: ",".join(map(str, a.reshape(-1).tolist()))  # noqa: E731
 
     attacking = C.attacking(s.en_arch, s.en_timer, s.en_telegraph, s.en_guard, s.en_open,

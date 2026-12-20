@@ -32,9 +32,14 @@ from bridge import schema as S
 
 TILE = S.TILE
 ROOM_W, ROOM_H = 15, 9                 # 1x1 room incl. walls (13x7 floor)
+GRID_W, GRID_H = 28, 16                # every sim room is laid out in a grid this size
 
 # Tile codes of State.tiles.
 FLOOR, WALL, ROCK, PIT, DOOR, POOP, FIRE, SPIKES = 0, 1, 2, 3, 4, 5, 6, 7
+# Solid to everything. VOID: the cut-out quarter of an L room, inside the real room grid
+# behind its wall (the game reports it as plain floor, so it encodes as floor). OUTSIDE:
+# the padding past a smaller room's grid (not sent; the encoder shows it as wall).
+VOID, OUTSIDE = 8, 9
 # Poop takes 4 tear hits (grid State 0 -> 250 -> 500 -> 750 -> 1000 = gone, collision 0);
 # fireplaces have 5 HP and lose tear damage (all variants in the logs). Both block
 # walkers, tears and shots until destroyed. Fires burn on contact (half a heart),
@@ -46,6 +51,54 @@ FIRE_DAMAGE = 1
 # Door positions (col, row) in the wall ring: top, left, right, bottom. Doors are
 # closed during combat, so they are solid and encode as `door_closed`.
 DOOR_TILES = ((7, 0), (0, 4), (14, 4), (7, 8))
+
+# Room layouts the sim generates, by RoomShape (schema.ROOM_SHAPES index + 1): grid
+# (h, w) and the missing quarter of an L. Measured from logged grids (2026-12-20): 1x2
+# is 15x16, 2x1 28x9, 2x2 and the Ls 28x16; an L's cut-out quarter is 13x7 tiles of
+# plain floor behind a wall at col 13 or 14 and row 7 or 8, e.g. LTL (shape 9): rows
+# 0-6, cols 0-12 cut out, wall along row 7 (cols 0-13) and col 13 (rows 0-7).
+# The narrow shapes (IH, IV, IIV, IIH) aren't laid out; their flag can still be reported
+# on a 1x1 layout (`shape_narrow_prob`), so the input isn't new to the policy.
+LAYOUTS = {1: (9, 15, None), 4: (16, 15, None), 6: (9, 28, None), 8: (16, 28, None),
+           9: (16, 28, "TL"), 10: (16, 28, "TR"), 11: (16, 28, "BL"), 12: (16, 28, "BR")}
+LAYOUT_SHAPES = tuple(LAYOUTS)         # SimConfig.shape_probs order
+NARROW_SHAPES = (2, 3, 5, 7)
+
+
+def layout_tiles(shape: int):
+    """(tiles (GRID_H, GRID_W) of FLOOR/WALL/VOID/OUTSIDE, door slots [(col, row)]) for a
+    RoomShape, without obstacles or doors. NumPy; precomputed once per shape."""
+    import numpy as np
+    h, w, cut = LAYOUTS[shape]
+    t = np.full((GRID_H, GRID_W), OUTSIDE, np.int32)
+    t[:h, :w] = WALL
+    t[1:h - 1, 1:w - 1] = FLOOR
+    # Door slots: the middle of each 13-tile wall segment (two per side on a 2-wide side).
+    cols = [7] if w == 15 else [7, 20]
+    rows = [4] if h == 9 else [4, 11]
+    doors = ([(c, 0) for c in cols] + [(c, h - 1) for c in cols]
+             + [(0, r) for r in rows] + [(w - 1, r) for r in rows])
+    if cut:
+        top, left = cut[0] == "T", cut[1] == "L"
+        rs = slice(0, 7) if top else slice(9, h)
+        cs = slice(0, 13) if left else slice(15, w)
+        t[rs, cs] = VOID
+        wr = 7 if top else 8
+        wc = 13 if left else 14
+        t[wr, (slice(0, wc + 1) if left else slice(wc, w))] = WALL
+        t[(slice(0, wr + 1) if top else slice(wr, h)), wc] = WALL
+        # Doors of the cut-out quarter move onto its inner walls.
+        moved = []
+        for c, r in doors:
+            side = c in (0, w - 1)
+            if side and c == (0 if left else w - 1) and (r < 7 if top else r > 8):
+                moved.append((wc, r))           # a side door of the cut-out quarter
+            elif not side and r == (0 if top else h - 1) and (c < 13 if left else c > 14):
+                moved.append((c, wr))           # its top or bottom door
+            else:
+                moved.append((c, r))
+        doors = moved
+    return t, doors
 
 # Slot counts (SPEC §11.3). Enemies match the observation's K; projectiles can
 # exceed M (the observation keeps the most threatening M, like the encoder).
@@ -68,12 +121,14 @@ TEAR_INHERIT_PERP = 0.96               # x player Velocity across the axis
 TEAR_RADIUS = 7.0
 
 # --- enemies ---
-ARCH_CHASER, ARCH_FLY, ARCH_SHOOTER, ARCH_HOPPER, ARCH_CHARGER = 0, 1, 2, 3, 4
-N_ARCH = 5
-ARCH_NAMES = ("chaser", "fly", "shooter", "hopper", "charger")
+ARCH_CHASER, ARCH_FLY, ARCH_SHOOTER, ARCH_HOPPER, ARCH_CHARGER, ARCH_WANDERER = 0, 1, 2, 3, 4, 5
+N_ARCH = 6
+ARCH_NAMES = ("chaser", "fly", "shooter", "hopper", "charger", "wanderer")
 # EntityType reported in raw messages, for replays only (the encoder doesn't encode it):
-# Gaper, Attack Fly, Horf, Hopper, Charger.
-ARCH_ENTITY_TYPE = (10, 18, 12, 29, 23)
+# Gaper, Attack Fly, Horf, Hopper, Charger, Hive. Wanderers walk the axes like a
+# charger that never charges and ignore the player (Hives, Mulligans): the ones left
+# far away or around a corner, which the policy has to go and find (rooms r029).
+ARCH_ENTITY_TYPE = (10, 18, 12, 29, 23, 22)
 NPC_STATE_IDLE, NPC_STATE_MOVE, NPC_STATE_JUMP, NPC_STATE_ATTACK = 3, 4, 6, 8  # NpcState
 CHASER_SMOOTH = 0.2                    # velocity blend toward the target per update
 FLY_SMOOTH = 0.15
@@ -129,11 +184,11 @@ class SimConfig:
     Ranges are (low, high), sampled uniformly per episode or per enemy.
     """
 
-    max_steps: int = 600               # decision steps (40 s) before truncation
+    max_steps: int = 900               # decision steps (60 s) before truncation (big rooms)
     # Real room-suite fights average 3.4 enemies and 1.3 projectiles on screen per step
     # (docs/spikes.md "first PPO policy in the game"); v1 had 2.2 and 0.2.
     n_enemies: tuple[int, int] = (1, 7)
-    arch_probs: tuple[float, ...] = (0.3, 0.17, 0.23, 0.15, 0.15)  # ARCH_NAMES order
+    arch_probs: tuple[float, ...] = (0.28, 0.16, 0.22, 0.14, 0.12, 0.08)  # ARCH_NAMES order
     rock_density: tuple[float, float] = (0.0, 0.12)
     pit_density: tuple[float, float] = (0.0, 0.05)
     door_prob: float = 0.6
@@ -165,7 +220,12 @@ class SimConfig:
     proj_fall_accel_prob: float = 0.25
     proj_fall_accel: tuple[float, float] = (0.0, 1.0)
     proj_curved_prob: float = 0.15     # flag only: sim shots still fly straight
-    shape_other_prob: float = 0.3      # report another room shape (layout stays 1x1)
+    # Room layouts (config.LAYOUT_SHAPES order: 1x1, 1x2, 2x1, 2x2, LTL, LTR, LBL, LBR).
+    # Real normal rooms are ~84% 1x1 (catalog); big ones get more practice here.
+    shape_probs: tuple[float, ...] = (0.45, 0.08, 0.08, 0.11, 0.07, 0.07, 0.07, 0.07)
+    shape_narrow_prob: float = 0.05    # a 1x1 layout reports a narrow shape flag (input only)
+    extra_enemies_big: tuple[int, int] = (0, 3)   # more enemies in rooms bigger than 1x1
+    wanderer_far: float = 6.0          # tiles: wanderers spawn at least this far if they can
     # Room time already elapsed, in updates (real fights run long).
     start_frame: tuple[int, int] = (0, 1800)
 
@@ -195,6 +255,7 @@ class SimConfig:
     charge_range: tuple[float, float] = (150.0, 400.0)
     charge_rest: tuple[float, float] = (15.0, 45.0)   # updates after a charge before the next
     wander_turn: tuple[float, float] = (30.0, 90.0)   # updates between wander turns
+    wanderer_speed: tuple[float, float] = (0.8, 2.2)  # wanderers (Hive-like), world units/update
     # Guards (GUARD_* order). Near guards go to shooters only (Host stands still);
     # a NEAR roll on anything else becomes TIMED. One enemy per room is always killable.
     guard_probs: tuple[float, float, float, float] = (0.8, 0.07, 0.07, 0.06)

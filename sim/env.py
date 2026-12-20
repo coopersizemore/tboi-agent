@@ -42,14 +42,15 @@ def _pick_tiles(key, valid: jax.Array, n: int) -> jax.Array:
     """n random tile centers (n, 2) among `valid` (H, W), with replacement."""
     logits = jnp.where(valid.reshape(-1), 0.0, -1e9)
     idx = jax.random.categorical(key, logits, shape=(n,))
-    row, col = idx // C.ROOM_W, idx % C.ROOM_W
+    w = valid.shape[1]
+    row, col = idx // w, idx % w
     return jnp.stack([col, row], -1).astype(F32) * C.TILE
 
 
 @partial(jax.jit, static_argnames="cfg")
 def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
     ks = jax.random.split(key, 20)
-    tiles = R.random_layout(ks[0], cfg)
+    tiles, layout = R.random_layout(ks[0], cfg)
     tile_hp = jnp.where(tiles == C.POOP, C.POOP_HITS,
                         jnp.where(tiles == C.FIRE, C.FIRE_HP, 0.0)).astype(F32)
     walk, fly, _ = R.solid_masks(tiles)
@@ -60,9 +61,10 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
     start = jnp.zeros_like(floor).at[pr, pc].set(True)
     reach = R.flood(start, ~walk)
 
-    rows = jnp.arange(C.ROOM_H)[:, None]
-    cols = jnp.arange(C.ROOM_W)[None, :]
-    far = jnp.hypot(cols - pc, rows - pr) >= cfg.spawn_min_dist
+    rows = jnp.arange(tiles.shape[0])[:, None]
+    cols = jnp.arange(tiles.shape[1])[None, :]
+    tdist = jnp.hypot(cols - pc, rows - pr)
+    far = tdist >= cfg.spawn_min_dist
     # Walkers and shooters only where the player can get to them; flyers anywhere open.
     walker_ok = reach & far & floor
     walker_ok = jnp.where(walker_ok.any(), walker_ok, reach)
@@ -70,13 +72,22 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
     flyer_ok = jnp.where(flyer_ok.any(), flyer_ok, walker_ok)
 
     E = C.E_MAX
+    big = layout > 0
+    kb = jax.random.split(jax.random.fold_in(key, 8), 4)
     n = jax.random.randint(ks[2], (), cfg.n_enemies[0], cfg.n_enemies[1] + 1)
+    n = jnp.minimum(n + big * jax.random.randint(kb[0], (), cfg.extra_enemies_big[0],
+                                                 cfg.extra_enemies_big[1] + 1), E)
     alive = jnp.arange(E) < n
     arch = jax.random.categorical(ks[3], jnp.log(jnp.array(cfg.arch_probs, F32)), shape=(E,))
     flying = arch == C.ARCH_FLY
     jitter = jax.random.uniform(ks[4], (E, 2), F32, -8.0, 8.0)
+    # Wanderers start far off (around a corner in an L) when the room allows it.
+    wander_ok = walker_ok & (tdist >= cfg.wanderer_far)
+    wander_ok = jnp.where(wander_ok.any(), wander_ok, walker_ok)
+    wanderer = arch == C.ARCH_WANDERER
     en_pos = jnp.where(flying[:, None], _pick_tiles(ks[5], flyer_ok, E),
-                       _pick_tiles(ks[6], walker_ok, E)) + jitter
+                       jnp.where(wanderer[:, None], _pick_tiles(kb[1], wander_ok, E),
+                                 _pick_tiles(ks[6], walker_ok, E))) + jitter
     speed = jnp.where(flying, _uniform(ks[7], cfg.fly_speed, (E,)),
                       _uniform(ks[8], cfg.chaser_speed, (E,)))
     speed = jnp.where(arch == C.ARCH_SHOOTER, 0.0, speed)
@@ -103,8 +114,9 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
     has_active = jax.random.uniform(kx[6], ()) < cfg.active_prob
     active_max = jax.random.randint(kx[7], (), 1, 7)
     active_charge = jax.random.randint(kx[8], (), 0, active_max + 1)
-    other_shape = jax.random.uniform(kx[9], ()) < cfg.shape_other_prob
-    shape = jnp.where(other_shape, jax.random.randint(kx[10], (), 2, len(S.ROOM_SHAPES) + 1), 1)
+    narrow = (layout == 0) & (jax.random.uniform(kx[9], ()) < cfg.shape_narrow_prob)
+    shape = jnp.where(narrow, jnp.array(C.NARROW_SHAPES)[jax.random.randint(
+        kx[10], (), 0, len(C.NARROW_SHAPES))], jnp.array(C.LAYOUT_SHAPES)[layout])
     frame0 = jax.random.randint(kx[11], (), cfg.start_frame[0], cfg.start_frame[1] + 1)
 
     # Shot patterns: one aimed shot, an aimed spread, or a ring burst.
@@ -122,6 +134,7 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
     kg = jax.random.split(jax.random.fold_in(key, 7), 14)
     charger = arch == C.ARCH_CHARGER
     speed = jnp.where(charger, _uniform(kg[0], cfg.charger_speed, (E,)), speed)
+    speed = jnp.where(wanderer, _uniform(kb[2], cfg.wanderer_speed, (E,)), speed)
     period = jnp.where(charger, _uniform(kg[1], cfg.charge_rest, (E,)), period)
     timer = jnp.where(charger, u * period, timer)
     cardinals = jnp.array(C.CARDINALS, F32)
@@ -276,7 +289,7 @@ def _guards(s: State, dist):
     return open_, gt, (open_ & ~was_open)
 
 
-def _enemies(s: State, key, walk, fly, cfg):
+def _enemies(s: State, key, walk, fly, cfg, field):
     k_fly, k_aim, k_proj, k_dir, k_turn = jax.random.split(key, 5)
     to_p = s.pl_pos[None, :] - s.en_pos
     dist = jnp.linalg.norm(to_p, axis=-1, keepdims=True)
@@ -286,7 +299,10 @@ def _enemies(s: State, key, walk, fly, cfg):
     dirp = to_p / jnp.maximum(dist, 1e-3)
     sp = s.en_speed[:, None]
 
-    chase_v = s.en_vel * (1 - C.CHASER_SMOOTH) + dirp * sp * C.CHASER_SMOOTH
+    # Chasers walk the walking-distance field (around rocks, pits and an L's corner);
+    # in open floor that is straight at the player.
+    walk_dir = jax.vmap(R.field_dir, in_axes=(None, 0, None))(field, s.en_pos, s.pl_pos)
+    chase_v = s.en_vel * (1 - C.CHASER_SMOOTH) + walk_dir * sp * C.CHASER_SMOOTH
     jit = jax.random.normal(k_fly, s.en_vel.shape, F32) * sp * C.FLY_JITTER
     fly_v = s.en_vel * (1 - C.FLY_SMOOTH) + (dirp * sp + jit) * C.FLY_SMOOTH
     arch = s.en_arch[:, None]
@@ -310,6 +326,7 @@ def _enemies(s: State, key, walk, fly, cfg):
     # Chargers: wander along an axis (turning on a timer or at a wall); when rested and
     # the player is lined up on an axis within range, charge that way until a wall.
     charger = s.en_alive & (s.en_arch == C.ARCH_CHARGER)
+    axis_walker = charger | (s.en_alive & (s.en_arch == C.ARCH_WANDERER))   # wanderers: no charge
     ax, ay = jnp.abs(to_p[:, 0]), jnp.abs(to_p[:, 1])
     line_h, line_v = ay < s.en_align, ax < s.en_align
     go = (charger & (s.en_dash <= 0) & (timer <= 0) & (line_h | line_v)
@@ -319,27 +336,27 @@ def _enemies(s: State, key, walk, fly, cfg):
     cdir = jnp.where(horiz[:, None], jnp.stack([jnp.sign(to_p[:, 0]), zero], -1),
                      jnp.stack([zero, jnp.sign(to_p[:, 1])], -1))
     dash = jnp.where(go, float(C.CHARGE_MAX), s.en_dash)
-    turn = jnp.where(charger, s.en_turn - 1.0, s.en_turn)
-    retarget = charger & (dash <= 0) & (turn <= 0)
+    turn = jnp.where(axis_walker, s.en_turn - 1.0, s.en_turn)
+    retarget = axis_walker & (dash <= 0) & (turn <= 0)
     rdir = jnp.array(C.CARDINALS, F32)[jax.random.randint(k_dir, turn.shape, 0, 4)]
     cdir = jnp.where(go[:, None], cdir, jnp.where(retarget[:, None], rdir, s.en_dir))
     turn = jnp.where(retarget, _uniform(k_turn, cfg.wander_turn, turn.shape), turn)
     c_speed = jnp.where(dash > 0, s.en_charge_speed, s.en_speed)
-    vel = jnp.where(arch == C.ARCH_CHARGER, cdir * c_speed[:, None], vel)
+    vel = jnp.where(axis_walker[:, None], cdir * c_speed[:, None], vel)
     vel = jnp.where(s.en_alive[:, None], vel, 0.0)
 
     solid = jnp.where(s.en_flying[:, None, None], fly[None], walk[None])
     pos, blocked = jax.vmap(R.move_box)(s.en_pos, vel, s.en_radius, solid)
     vel = jnp.where(blocked, 0.0, vel)
 
-    hit_wall = charger & blocked.any(-1)
+    hit_wall = axis_walker & blocked.any(-1)
     dashing = charger & (dash > 0)
     timer = jnp.where(charger & ~dashing, timer - 1.0, timer)
     dash = jnp.where(dashing, dash - 1.0, dash)
     ended = dashing & ((dash <= 0) | hit_wall)
     dash = jnp.where(ended, 0.0, dash)
     timer = jnp.where(ended, s.en_period, timer)
-    turn = jnp.where(charger & ~dashing & hit_wall, 0.0, turn)   # walked into a wall: turn
+    turn = jnp.where(axis_walker & ~dashing & hit_wall, 0.0, turn)   # walked into a wall: turn
 
     in_air = hopper & (hop_left > 0)
     new_left = jnp.where(in_air, hop_left - 1.0, hop_left)
@@ -444,12 +461,12 @@ def _take_hit(s: State, hit, amount) -> State:
     )
 
 
-def _update(s: State, move, shoot, key, cfg):
+def _update(s: State, move, shoot, key, cfg, field):
     walk, fly, shot = R.solid_masks(s.tiles)
     s = _player_move(s, move, walk)
     s = _player_fire(s, shoot)
     s, dealt = _tears(s, shot)
-    s = _enemies(s, key, walk, fly, cfg)
+    s = _enemies(s, key, walk, fly, cfg, field)
     s = _projectiles(s, shot)
     s, hit = _player_damage(s)
     return s._replace(frame=s.frame + 1), dealt, hit
@@ -461,8 +478,12 @@ def _update(s: State, move, shoot, key, cfg):
 def step(state: State, action: jax.Array, key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG):
     move, shoot = action[0], action[1]
     s, dealt, hits = state, F32(0.0), jnp.int32(0)
+    # Walking distance to the player's tile, once per decision (the player moves under
+    # a tile in that time); chasers follow it.
+    pc, pr = R.tile_of(state.pl_pos)
+    field = R.walk_field(~R.solid_masks(state.tiles)[0], pc, pr)
     for k in jax.random.split(key, S.DECISION_INTERVAL):
-        s, d, h = _update(s, move, shoot, k, cfg)
+        s, d, h = _update(s, move, shoot, k, cfg, field)
         dealt, hits = dealt + d, hits + h.astype(jnp.int32)
     s = s._replace(prev_move=move.astype(jnp.int32), prev_shoot=shoot.astype(jnp.int32),
                    steps=s.steps + 1)

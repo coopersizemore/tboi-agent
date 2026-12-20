@@ -15,7 +15,7 @@ from sim.env import reset, step  # noqa: E402
 
 OPEN = C.SimConfig(rock_density=(0.0, 0.0), pit_density=(0.0, 0.0), door_prob=0.0,
                    poop_density=(0.0, 0.0), fire_density=(0.0, 0.0), spike_density=(0.0, 0.0),
-                   n_enemies=(1, 1))
+                   n_enemies=(1, 1), shape_probs=(1.0,) + (0.0,) * 7, shape_narrow_prob=0.0)
 E = S.MOVE.index("E")
 W = S.MOVE.index("W")
 
@@ -471,3 +471,95 @@ def test_reset_rolls_chargers_and_guards():
     assert {C.GUARD_TIMED, C.GUARD_NEAR, C.GUARD_NEVER} <= set(guard.tolist())
     assert (arch[guard == C.GUARD_NEAR] == C.ARCH_SHOOTER).all()
     assert (np.asarray(states.en_guard)[:, 0] != C.GUARD_NEVER).all()      # one killable
+
+
+# --------------------------------------------------------------------------- v1.4: room shapes
+
+def only(shape):
+    probs = [0.0] * len(C.LAYOUT_SHAPES)
+    probs[C.LAYOUT_SHAPES.index(shape)] = 1.0
+    return tuple(probs)
+
+
+@pytest.mark.parametrize("shape", C.LAYOUT_SHAPES)
+def test_reset_lays_out_each_room_shape(shape):
+    from sim import room as R
+    base, slots = C.layout_tiles(shape)
+    h, w, cut = C.LAYOUTS[shape]
+    cfg = C.SimConfig(shape_probs=only(shape), shape_narrow_prob=0.0, n_enemies=(5, 7),
+                      rock_density=(0.1, 0.2))
+    for i in range(6):
+        s, _ = reset(jax.random.PRNGKey(i), cfg)
+        t = np.asarray(s.tiles)
+        assert t.shape == (C.GRID_H, C.GRID_W) and int(s.room_shape) == shape
+        assert (t[h:, :] == C.OUTSIDE).all() and (t[:, w:] == C.OUTSIDE).all()
+        assert ((t == C.VOID) == (base == C.VOID)).all()          # the L's quarter, exactly
+        assert (t[base == C.WALL] != C.FLOOR).all()               # walls stay (or doors)
+        doors = {(int(c), int(r)) for r, c in zip(*np.nonzero(t == C.DOOR), strict=True)}
+        assert doors <= set(slots)
+        pc, pr = R.tile_of(s.pl_pos)
+        assert t[pr, pc] == C.FLOOR
+        for e in np.flatnonzero(s.en_alive):
+            ec, er = (int(v) for v in R.tile_of(s.en_pos[e]))
+            assert t[er, ec] not in (C.VOID, C.OUTSIDE, C.WALL), (i, e)
+
+
+def test_chaser_walks_around_the_corner_of_an_l_room():
+    from sim import room as R
+    tiles, _ = C.layout_tiles(9)          # LTL: top-left quarter cut out, inner corner (13, 7)
+    s = scene([{"col": 20, "row": 3, "arch": C.ARCH_CHASER, "speed": 3.0}], player=(3, 11),
+              tiles=tiles, pl_hearts=jnp.int32(99), pl_max_hearts=jnp.int32(99))
+    walk = np.asarray(R.solid_masks(jnp.asarray(tiles))[0])
+    line = np.linspace([20, 3], [3, 11], 60)        # the straight line crosses the inner wall
+    assert any(walk[int(round(r)), int(round(c))] for c, r in line)
+    d0 = float(jnp.linalg.norm(s.en_pos[0] - s.pl_pos))
+    s2, _ = run(s, [(0, 0)] * 200)        # ~23 tiles of path at ~6 units per step
+    d1 = float(jnp.linalg.norm(s2.en_pos[0] - s2.pl_pos))
+    assert d0 > 17 * C.TILE and d1 < 1.5 * C.TILE
+
+
+def test_chaser_finds_the_gap_in_a_wall_across_its_path():
+    """Head-on into a wall, sliding gets nowhere: only the walking field leads around.
+    (Around an L's corner, sliding along the wall gets a straight chaser there too.)"""
+    tiles, _ = C.layout_tiles(8)
+    tiles = tiles.copy()
+    tiles[1:13, 9] = C.WALL                              # gap at rows 13-14
+    s = scene([{"col": 15, "row": 5, "arch": C.ARCH_CHASER, "speed": 3.0}], player=(3, 5),
+              tiles=tiles, pl_hearts=jnp.int32(99), pl_max_hearts=jnp.int32(99))
+    s2, _ = run(s, [(0, 0)] * 200)
+    assert float(jnp.linalg.norm(s2.en_pos[0] - s2.pl_pos)) < 1.5 * C.TILE
+
+
+def test_walk_field_is_chebyshev_in_open_floor_and_detours_around_walls():
+    from sim import room as R
+    tiles, _ = C.layout_tiles(8)
+    passable = ~R.solid_masks(jnp.asarray(tiles))[0]
+    f = np.asarray(R.walk_field(passable, jnp.int32(5), jnp.int32(5)))
+    assert f[5, 5] == 0 and f[5, 12] == 7 and f[12, 12] == 7 and f[0, 0] >= R.FAR
+    t = np.asarray(tiles).copy()
+    t[1:14, 9] = C.WALL                                 # a wall with a gap at row 14
+    f = np.asarray(R.walk_field(~R.solid_masks(jnp.asarray(t))[0], jnp.int32(5), jnp.int32(5)))
+    assert f[5, 12] > 7 + 10                            # around the bottom of the wall
+
+
+def test_wanderer_walks_its_axis_and_never_charges():
+    s = scene([{"col": 10, "row": 2, "arch": C.ARCH_WANDERER, "speed": 1.5, "turn": 1000.0}],
+              player=(10, 6))                            # lined up below it
+    s = s._replace(en_dir=s.en_dir.at[0].set(jnp.array([1.0, 0.0])))
+    s2, _ = run(s, [(0, 0)] * 5)
+    assert float(s2.en_dash[0]) == 0.0
+    assert float(s2.en_pos[0, 0] - s.en_pos[0, 0]) == pytest.approx(1.5 * 10, abs=1e-3)
+    assert float(s2.en_pos[0, 1]) == pytest.approx(float(s.en_pos[0, 1]))
+
+
+def test_wanderers_spawn_far_and_big_rooms_get_more_enemies():
+    from sim import room as R
+    cfg = C.SimConfig(shape_probs=only(8), arch_probs=(0, 0, 0, 0, 0, 1.0),
+                      n_enemies=(2, 2), extra_enemies_big=(3, 3))
+    for i in range(6):
+        s, _ = reset(jax.random.PRNGKey(i), cfg)
+        assert int(s.en_alive.sum()) == 5
+        pc, pr = (int(v) for v in R.tile_of(s.pl_pos))
+        for e in np.flatnonzero(s.en_alive):
+            ec, er = (int(v) for v in R.tile_of(s.en_pos[e]))
+            assert np.hypot(ec - pc, er - pr) >= cfg.wanderer_far - 0.5

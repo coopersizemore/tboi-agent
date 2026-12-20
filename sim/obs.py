@@ -22,8 +22,11 @@ from sim.state import State
 
 F32 = jnp.float32
 _CH = {n: i for i, n in enumerate(S.TILE_CHANNELS)}
+# VOID (an L room's cut-out quarter) has no channel: the game reports it as floor.
+# OUTSIDE (past a smaller room's grid) is wall, as the encoder shows anything off-grid.
 _TILE_CHANNEL = {C.WALL: "wall", C.ROCK: "rock", C.PIT: "pit", C.DOOR: "door_closed",
-                 C.POOP: "shootable", C.FIRE: "shootable", C.SPIKES: "spikes"}
+                 C.POOP: "shootable", C.FIRE: "shootable", C.SPIKES: "spikes",
+                 C.OUTSIDE: "wall"}
 
 
 def _player(s: State) -> jax.Array:
