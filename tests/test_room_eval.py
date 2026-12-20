@@ -8,7 +8,7 @@ from bridge.server import Bridge, Controller
 from eval.catalog import ITEM_ACTIVE, Catalog, CatalogController
 from eval.room_suite import draw_items, generate, generate_full, load_holdout, room_key, write_suite
 from eval.run_rooms import ROOM_DEBUG_IDX, RoomEvalController, RoomSuite
-from tests.fixtures import grid_1x1, raw_obs
+from tests.fixtures import grid_1x1, npc, raw_obs
 
 
 def _room(variant: int, rtype: int = 1, ents=(10,), stage_id: int = 1, **kw) -> dict:
@@ -467,3 +467,33 @@ def test_catalog_stops_when_restart_keeps_a_seeded_runs_seed(tmp_path):
         ctl.on_event(_ev("catalog_rooms", seed="SAME SEED", stage=1, stage_type=0, curses=0,
                          rooms=[_room(7)]))
     assert ctl.state == "done" and ctl.done_runs == 1
+
+
+def _boss_fight(npcs):
+    suite = _suite()
+    suite.challenges[0]["boss"] = True
+    ctl = RoomEvalController(suite, None, agent=StubAgent())
+    bridge = Bridge(mode="control", controller=ctl)
+    _setup(ctl)
+    ctl.take_commands()
+    room = {"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": False}
+    ctl.act(raw_obs(room=room, npcs=[npc(7, 2, hp=300, max_hp=600, boss=True)]), 1)
+    ctl.act(raw_obs(room=room, npcs=npcs), 2)
+    return ctl, bridge
+
+
+def test_boss_dead_then_the_game_freezes_is_scored_a_win_and_restarted():
+    # The Lamb (logged): the last obs has it at 0 of 600 HP, room not yet clear, then the
+    # "victory lap?" prompt freezes the game; `restart` goes out while it's paused.
+    ctl, bridge = _boss_fight([npc(7, 2, type=273, var=10, hp=0.0, max_hp=600, state=16)])
+    bridge.on_stall(2.5)
+    assert ctl.state == "running" and not bridge.pending
+    bridge.on_stall(3.5)
+    assert ctl.results[-1]["outcome"] == "success" and ctl.state == "restarting"
+    assert [c["args"] for c in bridge.take_pending()] == [{"command": "restart 0"}]
+
+
+def test_a_pause_with_the_boss_alive_is_not_a_win():
+    ctl, bridge = _boss_fight([npc(7, 2, hp=50, max_hp=600, boss=True)])
+    bridge.on_stall(60.0)
+    assert ctl.state == "running" and not ctl.results and not bridge.pending

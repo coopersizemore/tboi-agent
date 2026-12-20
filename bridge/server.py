@@ -92,6 +92,11 @@ class Controller:
     def on_event(self, msg: dict) -> None:
         """Called for every `event` message (damage, new_room, game_started, ...)."""
 
+    def on_stall(self, seconds: float) -> None:
+        """No message from the mod for `seconds` (> STALL_SECONDS): paused, a menu or an
+        ending's prompt. Called on every idle poll while it lasts; commands queued here
+        are sent at once (the mod reads them while paused, in MC_POST_RENDER)."""
+
     def take_commands(self) -> list[str | dict]:
         """Commands for the game (sent with the next reply): a string is a console
         command; a dict {"name": ..., "args": {...}} is a mod command (e.g. catalog)."""
@@ -311,6 +316,10 @@ class Bridge:
             else:
                 self.queue_cmd("exec", command=command)
 
+    def on_stall(self, seconds: float) -> None:
+        self.controller.on_stall(seconds)
+        self._queue_controller_commands()
+
     def handle(self, msg: dict) -> tuple[list[dict], list[str]]:
         """Process one message from the mod. Returns (replies, lines to print)."""
         self._wall = time.time()   # one timestamp for the raw record and the step
@@ -484,6 +493,8 @@ def run_session(conn: LineConn, bridge: Bridge, user_lines: queue.Queue) -> bool
             if not conn.closed and now - last_msg > STALL_SECONDS and not stalled:
                 print(f"STALLED: no message for {now - last_msg:.1f} s (paused, menu, or frozen)")
                 stalled = True
+            if stalled and not conn.closed:
+                bridge.on_stall(now - last_msg)
             if bridge.pending and not conn.closed:   # commands typed while in a menu
                 for reply in bridge.take_pending():
                     conn.send(reply)

@@ -42,6 +42,7 @@ from agent.damage import DamageLog
 from agent.policy_combat import add_policy_args, combat_from_args
 from agent.world import GRID_TRAPDOOR, parse_grid
 from bridge import schema as S
+from bridge.encode import ENTITY_FIREPLACE
 from bridge.server import Controller, serve
 from eval.aggregate import UNSCORED
 from eval.catalog import stage_command
@@ -54,6 +55,10 @@ ROOM_DEBUG_IDX = -3          # GridRooms.ROOM_DEBUG_IDX: where `goto` puts the r
 EMPTY_STEPS = 5              # clear this long after entering, never uncleared -> no enemies
 NEXT_DELAY = 15              # steps (1 s) to show the result before the next restart
 DESCENT_EMPTY_STEPS = 60     # after a trapdoor: 4 s for the boss to show up before "empty"
+# A boss challenge that goes silent this long with no enemy HP left in the last obs: the
+# win paused the game (The Lamb's "victory lap?" prompt freezes it at the kill, before the
+# room reads clear). Scored as a win; `restart` is sent while paused (the mod reads it).
+BOSS_WIN_STALL_S = 3.0
 STEER_DEADZONE = 6.0         # world units: walk straight on an axis once this close to it
 SEED_TRIES = 2
 
@@ -116,6 +121,7 @@ class RoomEvalController(Controller):
         self.next_steps = 0
         self.uncleared = False
         self.room_idx = ROOM_DEBUG_IDX   # the challenge's room; a trapdoor boss moves it
+        self.foes_left = -1              # enemies with HP left in the last obs (-1: none seen)
         self.trapdoor: tuple[float, float] | None = None
         self.descended_at: int | None = None   # run step of the fall, at most one per challenge
         self.variant_ok: bool | None = None
@@ -182,6 +188,14 @@ class RoomEvalController(Controller):
                 self.commands.append(f"goto {c['goto']}")
         elif name == "game_end" and self.state in ("entering", "running"):
             self._finish("death" if msg.get("gameover", True) else "ended")
+
+    def on_stall(self, seconds: float) -> None:
+        c = self.challenge
+        if (self.state == "running" and c and c["boss"] and self.uncleared
+                and self.foes_left == 0 and seconds >= BOSS_WIN_STALL_S):
+            print(f"{c['id']}: the game paused with the boss dead (an ending's prompt): "
+                  "scored a win, restarting")
+            self._finish("success")
 
     def take_commands(self) -> list[str | dict]:
         out, self.commands = self.commands, []
@@ -272,6 +286,10 @@ class RoomEvalController(Controller):
             self.human_steps += 1
         p = msg.get("player", {})
         self.health = {k: p.get(k) for k in ("hearts", "max_hearts", "soul")}
+        self.foes_left = sum(1 for n in msg.get("npcs", [])
+                             if n.get("active") and float(n.get("max_hp", 0)) > 0
+                             and float(n.get("hp", 0)) > 0 and int(n.get("type", 0)) < 1000
+                             and int(n.get("type", 0)) != ENTITY_FIREPLACE)
         c = self.challenge
         limit = self.suite.boss_steps if c["boss"] else self.suite.room_steps
         idx = int(room.get("idx", ROOM_DEBUG_IDX))
