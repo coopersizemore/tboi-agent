@@ -16,7 +16,8 @@ from sim.env import reset, step  # noqa: E402
 OPEN = C.SimConfig(rock_density=(0.0, 0.0), pit_density=(0.0, 0.0), door_prob=0.0,
                    poop_density=(0.0, 0.0), fire_density=(0.0, 0.0), spike_density=(0.0, 0.0),
                    n_enemies=(1, 1), shape_probs=(1.0,) + (0.0,) * 7, shape_narrow_prob=0.0,
-                   creep_enemy_prob=0.0, puddle_prob=0.0)
+                   creep_enemy_prob=0.0, puddle_prob=0.0, armed_prob=0.0,
+                   boss_armed_prob=0.0)
 E = S.MOVE.index("E")
 W = S.MOVE.index("W")
 
@@ -64,7 +65,8 @@ def scene(enemies=(), player=(7, 4), tiles=None, **player_over):
         en_ghost=col("ghost", 0.0) > 0, en_hop_height=col("hop_height", 40.0),
         en_boss=jnp.zeros(C.E_MAX, bool), en_champion=jnp.zeros(C.E_MAX, bool),
         en_n_shots=col("n_shots", 1.0).astype(jnp.int32), en_spread=col("spread", 0.3),
-        en_ring=col("ring", 0.0) > 0,
+        en_ring=col("ring", 0.0) > 0, en_armed=col("armed", 0.0) > 0,
+        en_gun_t=col("gun_t", 1000.0), en_gun_period=col("gun_period", 60.0),
         en_guard=col("guard", C.GUARD_NONE).astype(jnp.int32), en_open=col("open", 0.0) > 0,
         en_gtimer=col("gtimer", 0.0), en_gopen=col("gopen", 60.0),
         en_gclosed=col("gclosed", 60.0), en_gtrigger=col("gtrigger", 150.0),
@@ -390,6 +392,49 @@ def test_ring_volley_is_evenly_spaced():
     assert len(v) == 6
     ang = np.sort(np.mod(np.arctan2(v[:, 1], v[:, 0]) - np.pi / 2, 2 * np.pi))
     np.testing.assert_allclose(np.diff(ang), 2 * np.pi / 6, atol=1e-4)
+
+
+# --------------------------------------------------------------------------- armed movers
+
+def test_armed_chaser_shoots_while_it_walks():
+    s = scene([dict(col=7, row=1, arch=C.ARCH_CHASER, speed=2.0, armed=1.0, gun_t=30.0,
+                    telegraph=12.0, proj_speed=3.0)])
+    s, out = run(s, [(0, 0)] * 20)
+    att = [bool(o[0]["enemies"][0, S.ENEMY_FEATURES.index("attacking")]) for o in out]
+    shot = [bool(o[0]["projectiles_mask"].any()) for o in out]
+    first = shot.index(True)
+    assert all(att[first - 5:first]) and not att[first]   # warned like a shooter
+    assert _enemy_speed(s) > 1.0                           # and kept walking
+
+
+def test_unarmed_chaser_never_shoots():
+    s = scene([dict(col=7, row=1, arch=C.ARCH_CHASER, speed=2.0, gun_t=3.0)])
+    s, out = run(s, [(0, 0)] * 20)
+    assert not any(bool(o[0]["projectiles_mask"].any()) for o in out)
+
+
+def test_armed_hopper_fires_a_ring_when_it_lands():
+    s = scene([dict(col=7, row=1, arch=C.ARCH_HOPPER, armed=1.0, timer=2.0, hop_dur=8.0,
+                    n_shots=8, ring=1.0, proj_speed=2.0, gun_t=1000.0)], player=(7, 6))
+    s, out = run(s, [(0, 0)] * 3)
+    assert not bool(s.pr_alive.any())                     # in the air: nothing yet
+    s, out = run(s, [(0, 0)] * 6)
+    assert int(s.pr_alive.sum()) == 8
+
+
+def test_reset_rolls_armed_movers_and_big_armed_bosses():
+    cfg = C.SimConfig(n_enemies=(16, 16), boss_prob=0.5, creep_enemy_prob=0.0)
+    states, _ = jax.vmap(lambda k: reset(k, cfg))(jax.random.split(jax.random.PRNGKey(4), 32))
+    alive, arch = np.asarray(states.en_alive), np.asarray(states.en_arch)
+    armed, boss = np.asarray(states.en_armed) & alive, np.asarray(states.en_boss) & alive
+    movers = alive & (arch != C.ARCH_SHOOTER) & (arch != C.ARCH_WANDERER)
+    assert not armed[alive & ~movers].any()
+    assert 0.2 < armed[movers & ~boss].mean() < 0.4
+    assert armed[movers & boss].mean() > 0.75
+    r = np.asarray(states.en_radius)
+    assert r[boss].min() >= 16.0 and r[boss].mean() > r[alive & ~boss].mean()
+    n = np.asarray(states.en_n_shots)
+    assert n.max() <= C.SHOTS_MAX and n[boss].max() > 8
 
 
 # --------------------------------------------------------------------------- chargers

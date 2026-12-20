@@ -152,11 +152,13 @@ def vulnerable(guard, open_):
     return (guard == GUARD_NONE) | (((guard == GUARD_TIMED) | (guard == GUARD_NEAR)) & open_)
 
 
-def attacking(arch, timer, telegraph, guard, open_, dash):
-    """NpcState ATTACK: a shooter's last `telegraph` updates before a shot (not while its
-    guard is closed), a Host-like guard while open, a charger while charging."""
+def attacking(arch, timer, telegraph, guard, open_, dash, armed, gun_t):
+    """NpcState ATTACK: a shooter's (or an armed walker's or flyer's) last `telegraph`
+    updates before a shot (not while its guard is closed), a Host-like guard while open,
+    a charger while charging. Armed hoppers fire on landing, with no telegraph."""
     closed = ((guard == GUARD_TIMED) | (guard == GUARD_NEAR)) & ~open_
-    return (((arch == ARCH_SHOOTER) & (timer <= telegraph) & ~closed)
+    gun = armed & (arch != ARCH_HOPPER) & (gun_t <= telegraph)
+    return ((((arch == ARCH_SHOOTER) & (timer <= telegraph)) | gun) & ~closed
             | ((guard == GUARD_NEAR) & open_)
             | ((arch == ARCH_CHARGER) & (dash > 0)))
 
@@ -185,7 +187,7 @@ PUDDLE_LIFE = 1e6                      # floor puddles last the whole room
 
 # --- enemy projectiles ---
 PROJ_LIFE = 120                        # updates; walls usually end them first
-SHOTS_MAX = 8                          # most shots in one volley (ring)
+SHOTS_MAX = 12                         # most shots in one volley (boss rings; logged p90 up to 18)
 PROJ_RADIUS = 5.0                      # Size 5 on 99.7% of logged shots
 
 
@@ -225,6 +227,11 @@ class SimConfig:
     active_prob: float = 0.7           # holds an active item; charge 0..max, max 1..6
     boss_prob: float = 0.08            # per enemy: `is_boss`, with more HP
     boss_hp_mult: tuple[float, float] = (3.0, 8.0)
+    # Logged bosses: size p50 13-80 by type (half 20+); 41% of their shots fired while moving.
+    boss_radius: tuple[float, float] = (16.0, 36.0)
+    boss_armed_prob: float = 0.85      # bosses that aren't shooters carry a gun
+    boss_ring_shots: tuple[int, int] = (6, 12)
+    boss_spread_shots: tuple[int, int] = (3, 7)
     champion_prob: float = 0.1         # per enemy: `is_champion`, with more HP
     champion_hp_mult: tuple[float, float] = (1.0, 2.0)
     proj_height: tuple[float, float] = (-50.0, -10.0)  # world units (logged p10-p90)
@@ -253,6 +260,10 @@ class SimConfig:
     spread_shots: tuple[int, int] = (2, 5)
     spread_angle: tuple[float, float] = (0.15, 0.5)   # radians between neighbors
     ring_shots: tuple[int, int] = (4, 8)
+    # Armed movers: chasers, flies, hoppers and chargers that also shoot (logged: 57% of
+    # non-boss shots are fired while the shooter moves; v1.5 shooters all stood still).
+    # Same volley patterns and period as shooters; hoppers fire when they land.
+    armed_prob: float = 0.3
     hop_rest: tuple[float, float] = (8.0, 30.0)       # updates on the ground between hops
     hop_duration: tuple[float, float] = (12.0, 18.0)  # updates per hop
     hop_range: tuple[float, float] = (50.0, 160.0)    # longest hop, world units

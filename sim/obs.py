@@ -83,7 +83,7 @@ def _enemies(s: State):
         "is_flying": s.en_flying.astype(F32),
         "is_boss": s.en_boss.astype(F32), "is_champion": s.en_champion.astype(F32),
         "attacking": C.attacking(s.en_arch, s.en_timer, s.en_telegraph, s.en_guard, s.en_open,
-                                 s.en_dash).astype(F32),
+                                 s.en_dash, s.en_armed, s.en_gun_t).astype(F32),
         "is_invulnerable": (~C.vulnerable(s.en_guard, s.en_open)).astype(F32),
         "is_intangible": ghost.astype(F32),
         "jumping": ghost.astype(F32),

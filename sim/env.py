@@ -108,6 +108,9 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
     boss = jax.random.uniform(kx[0], (E,)) < cfg.boss_prob
     champ = jax.random.uniform(kx[1], (E,)) < cfg.champion_prob
     hp = hp * jnp.where(boss, _uniform(kx[2], cfg.boss_hp_mult, (E,)), 1.0)
+    kq = jax.random.split(jax.random.fold_in(key, 10), 8)
+    radius = jnp.where(boss, _uniform(kq[0], cfg.boss_radius, (E,)),
+                       _uniform(jax.random.fold_in(key, 1), cfg.enemy_radius, (E,)))
     hp = hp * jnp.where(champ, _uniform(kx[3], cfg.champion_hp_mult, (E,)), 1.0)
     soul = jnp.where(jax.random.uniform(kx[4], ()) < cfg.soul_prob,
                      jax.random.randint(kx[5], (), cfg.soul[0], cfg.soul[1] + 1), 0)
@@ -127,7 +130,19 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
     n_shots = jnp.where(pattern == 0, 1, jnp.where(
         ring, jax.random.randint(kp[1], (E,), cfg.ring_shots[0], cfg.ring_shots[1] + 1),
         jax.random.randint(kp[2], (E,), cfg.spread_shots[0], cfg.spread_shots[1] + 1)))
+    boss_n = jnp.where(ring, jax.random.randint(kq[1], (E,), cfg.boss_ring_shots[0],
+                                                cfg.boss_ring_shots[1] + 1),
+                       jax.random.randint(kq[2], (E,), cfg.boss_spread_shots[0],
+                                          cfg.boss_spread_shots[1] + 1))
+    n_shots = jnp.where(boss & (pattern > 0), boss_n, n_shots)
     spread = _uniform(kp[3], cfg.spread_angle, (E,))
+
+    # Armed movers: anything but shooters and wanderers may also carry a gun.
+    can_arm = (arch != C.ARCH_SHOOTER) & (arch != C.ARCH_WANDERER)
+    armed = can_arm & (jax.random.uniform(kq[3], (E,)) < jnp.where(
+        boss, cfg.boss_armed_prob, cfg.armed_prob))
+    gun_period = _uniform(kq[4], cfg.shot_period, (E,))
+    gun_t = telegraph + 5.0 + jax.random.uniform(kq[5], (E,), F32) * gun_period
 
     # Chargers wander on the axes and charge when the player lines up; `period` is the
     # rest after a charge, `timer` the rest left.
@@ -191,7 +206,7 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         pl_active_max=active_max.astype(jnp.int32),
         prev_move=jnp.int32(0), prev_shoot=jnp.int32(0),
         en_alive=alive, en_arch=arch.astype(jnp.int32), en_pos=en_pos, en_vel=z2(E),
-        en_radius=_uniform(jax.random.fold_in(key, 1), cfg.enemy_radius, (E,)),
+        en_radius=radius,
         en_hp=hp, en_max_hp=hp, en_speed=speed, en_flying=flying,
         en_timer=timer, en_period=period, en_telegraph=telegraph,
         en_proj_speed=_uniform(jax.random.fold_in(key, 2), cfg.proj_speed, (E,)),
@@ -203,6 +218,7 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         en_hop_height=_uniform(kh[5], cfg.hop_height, (E,)),
         en_boss=boss, en_champion=champ,
         en_n_shots=n_shots, en_spread=spread, en_ring=ring,
+        en_armed=armed, en_gun_t=gun_t, en_gun_period=gun_period,
         en_guard=guard.astype(jnp.int32), en_open=open0, en_gtimer=gtimer,
         en_gopen=gopen, en_gclosed=gclosed,
         en_gtrigger=_uniform(kg[8], cfg.guard_trigger, (E,)),
@@ -408,7 +424,15 @@ def _enemies(s: State, key, walk, fly, cfg, field):
     timer = jnp.where(shooter & ~g_closed, timer - 1.0, timer)
     fire = shooter & ~g_closed & (timer <= 0)
     timer = jnp.where(fire, s.en_period, timer)
-    s = s._replace(en_pos=pos, en_vel=vel, en_timer=timer, en_hop_left=new_left,
+    # Armed movers: walkers, flyers and chargers on their own gun timer (charging or not);
+    # armed hoppers when they land.
+    armed = s.en_alive & s.en_armed
+    gunner = armed & ~hopper
+    gun_t = jnp.where(gunner & ~g_closed, s.en_gun_t - 1.0, s.en_gun_t)
+    gun_fire = gunner & ~g_closed & (gun_t <= 0)
+    gun_t = jnp.where(gun_fire, s.en_gun_period, gun_t)
+    fire = fire | gun_fire | (armed & hopper & landed & ~g_closed)
+    s = s._replace(en_pos=pos, en_vel=vel, en_timer=timer, en_hop_left=new_left, en_gun_t=gun_t,
                    en_open=g_open, en_gtimer=g_timer, en_dir=cdir, en_dash=dash, en_turn=turn)
     return _spawn_projectiles(s, fire, dirp, k_proj, cfg)
 

@@ -121,6 +121,14 @@ def test_parity_chargers_and_guards():
     rollout(cfg, n_envs=16, n_steps=40, seed=21, check_every=4)
 
 
+def test_parity_armed_movers_and_bosses():
+    # Every mover armed, half of them bosses (big, 12-shot rings): attacking flags on
+    # walkers, flyers and chargers, and crowded projectile rows.
+    cfg = C.SimConfig(n_enemies=(4, 10), armed_prob=1.0, boss_prob=0.5,
+                      shot_period=(10.0, 20.0), hop_rest=(2.0, 6.0))
+    rollout(cfg, n_envs=16, n_steps=40, seed=13, check_every=4)
+
+
 def test_parity_hoppers_in_the_air():
     # All hoppers, half of them intangible in the air: jumping, is_intangible, height.
     cfg = C.SimConfig(n_enemies=(4, 10), arch_probs=(0.0, 0.0, 0.0, 1.0), hop_ghost_prob=0.5,

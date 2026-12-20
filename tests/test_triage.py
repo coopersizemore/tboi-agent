@@ -72,17 +72,17 @@ def test_profiles_and_hit_classification(tmp_path):
     hits = attempts[0].hits
     assert len(hits) == 4                                   # the human's hit is left out
     shot, chaser, poky, creep = hits
-    assert shot.source == "12.0" and shot.status == "missing" and "moves" in shot.mechanic
+    assert shot.source == "12.0" and shot.status == "modeled" and shot.mechanic == "straight shot"
     assert chaser.status == "modeled" and chaser.mechanic == "chaser" and chaser.enemy
     assert poky.status == "modeled" and poky.mechanic == "guarded enemy"     # sim v1.3 guards
-    assert creep.status == "missing" and creep.mechanic == "creep" and not creep.enemy
+    assert creep.status == "modeled" and creep.mechanic == "creep" and not creep.enemy   # v1.5
 
 
 def test_buckets_use_demo_coverage_only_for_modeled_enemies(tmp_path):
     attempts, _ = triage.walk_session(_session(tmp_path))
     shot, chaser, _, creep = attempts[0].hits
-    assert triage.bucket(shot, Counter()) == "sim-missing"
-    assert triage.bucket(creep, Counter()) == "sim-missing"
+    assert triage.bucket(shot, Counter()) == "demo-coverage"      # sim v1.6 armed movers
+    assert triage.bucket(creep, Counter()) == "policy"            # modeled, not an enemy
     assert triage.bucket(chaser, Counter({"10.0": 10})) == "demo-coverage"
     assert triage.bucket(chaser, Counter({"10.0": 5000})) == "policy"
     assert chaser.demo_steps == 5000
@@ -117,7 +117,7 @@ def test_full_report_and_session_lookup(tmp_path):
     assert [h.challenge for h in t["hits"]] == ["r001"] * 4
     assert t["failures"][0]["challenge"] == "r001"
     md = triage.report_markdown(t)
-    assert "sim-missing" in md and "shooter that moves" in md and "r001" in md
+    assert "demo-coverage" in md and "straight shot" in md and "r001" in md
 
 
 def test_tear_tracker_scores_hits_misses_and_lined_up_shots():

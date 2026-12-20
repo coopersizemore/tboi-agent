@@ -7,12 +7,15 @@
 Every hit the bot took (tier `low`; takeover and F5 hits are the human's) is put in
 one bucket, checked in this order:
 
-- **sim-missing**: the mechanic behind it isn't in the sim at all (lasers, creep,
-  explosions, curved/homing shots, shooters that move, segmented enemies). The fix
-  is a sim feature: sim/ and a new PPO run.
-- **sim-partial**: the sim has a rough version (bosses are archetypes with a boss
-  flag and more HP; arcing shots are straight in the sim; non-1x1 rooms are only an
-  input). Fix in the sim when it keeps showing up.
+- **sim-missing**: the mechanic behind it isn't in the sim at all (lasers,
+  explosions, curved/homing shots, segmented enemies). The fix is a sim feature:
+  sim/ and a new PPO run.
+- **sim-partial**: the sim has a rough version (bosses are bigger, usually armed
+  archetypes with more HP, without scripted attack phases; arcing shots are straight
+  in the sim). Fix in the sim when it keeps showing up.
+
+Modeled since: guarded enemies and axis chargers v1.3, big and L rooms v1.4, creep
+(damaging, slowing, slippery) v1.5, shooters that move (armed movers) v1.6.
 - **demo-coverage**: the sim has it, but the human demos and corrections have few
   steps with this enemy type in the room (< LOW_DEMO_STEPS). Matters for BC and BC
   fine-tuning: collect takeover corrections in rooms with it.
@@ -113,10 +116,10 @@ def coverage(prof: Profile | None) -> tuple[str, str]:
     st = prof.stats()
     if prof.segment:
         return "missing", "segmented enemy (worm, chain)"
-    if st["shoots"] and st["moves"] and not prof.boss:
-        return "missing", "shooter that moves (sim shooters stand still)"
     if prof.boss:
-        return "partial", "boss pattern (sim: archetypes with a boss flag and more HP)"
+        return "partial", "boss pattern (sim: bigger, usually armed archetypes; no phases)"
+    if st["shoots"] and st["moves"] and not st["dashes"]:
+        return "modeled", "shooter that moves"     # sim v1.6 armed movers
     if st["dashes"]:
         return "partial", "dash (sim chargers only dash along an axis to a wall)"
     if st["invulnerable"]:
@@ -359,7 +362,7 @@ def _hit(ev: dict, last: dict, profiles: dict[str, Profile]) -> Hit | None:
     h = Hit(None, _key(st, sv), src_name(st, sv),
             int(last.get("room", {}).get("shape", 1)), "hazard")
     if flags & DAMAGE_ACID:
-        h.status, h.mechanic = "missing", "creep"
+        h.status, h.mechanic = "modeled", "creep"      # sim v1.5 (damaging creep)
     elif flags & DAMAGE_EXPLOSION or st == T_BOMB:
         h.status, h.mechanic = "missing", "explosion"
     elif st == T_LASER:
@@ -641,7 +644,7 @@ def report_markdown(t: dict) -> str:
                      f"{h0.status}: {h0.mechanic} | {demo if demo else '-'} | {buckets} |")
     odd_rooms = Counter(h.room_shape for h in hits if h.room_shape != 1)
     if odd_rooms:
-        lines += ["", "Hits in non-1x1 rooms (the sim lays out 1x1 only): "
+        lines += ["", "Hits in rooms other than 1x1 (the sim lays out all shapes since v1.4): "
                       + ", ".join(f"shape {s} x{c}" for s, c in odd_rooms.most_common())]
 
     lines += aim_markdown(t.get("shots") or {})

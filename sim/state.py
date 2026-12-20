@@ -56,11 +56,14 @@ class State(NamedTuple):
     en_aim_err: Array     # std of the landing spot around the player, world units
     en_ghost: Array       # bool: intangible while in the air
     en_hop_height: Array  # peak height of a ghost hop, world units
-    en_boss: Array        # bool `is_boss` (more HP; otherwise the same)
+    en_boss: Array        # bool `is_boss` (more HP, bigger, usually armed)
     en_champion: Array    # bool `is_champion` (more HP)
     en_n_shots: Array     # int32 shots per volley (shooters): 1, a spread, or a ring
     en_spread: Array      # float32 radians between spread shots
     en_ring: Array        # bool: the volley is a ring around the shooter, not aimed
+    en_armed: Array       # bool: a mover (not ARCH_SHOOTER) that also shoots
+    en_gun_t: Array       # float32 armed movers: updates until the next volley
+    en_gun_period: Array  # float32 armed movers: updates between volleys
     en_guard: Array       # int32 config.GUARD_*: when it can be hurt
     en_open: Array        # bool: a TIMED / NEAR guard is open (hurtable) now
     en_gtimer: Array      # float32 updates left in the guard's current phase
