@@ -14,6 +14,10 @@ the floor (RoomConfig type, variant, shape, stage file, spawn entity types).
 Every room seen this way can be loaded again with `goto` on the same floor
 (stage and StageType). The item config table is dumped once.
 
+Start it from an UNSEEDED run: `restart` keeps the seed of a seeded run (any eval
+leaves one behind), so every harvest run would be the same floors. The harvest
+stops when a seed repeats; exit to the menu, start a normal run, and run it again.
+
 Also exported: the pools the suite generator (eval/room_suite.py) draws from.
 """
 
@@ -276,6 +280,7 @@ class CatalogController(Controller):
         self.items: dict[int, dict] = {}
         self.added = Counter()
         self.state_steps = 0
+        self.seen_seeds: set[str] = set()
 
     def _set(self, state: str) -> None:
         self.state, self.state_steps = state, 0
@@ -297,6 +302,13 @@ class CatalogController(Controller):
         name = msg.get("name")
         if name == "game_started" and not msg.get("continued") and self.state == "restarting":
             self.seed = str(msg.get("seed", ""))
+            if self.seed in self.seen_seeds:
+                self._set("done")
+                print(f"catalog: seed {self.seed} came back on restart: the game is on a seeded "
+                      "run, so every run would repeat it. Exit to the main menu, start a normal "
+                      "(unseeded) run, then start the harvest again. Type `quit`.")
+                return
+            self.seen_seeds.add(self.seed)
             if self.need_items:
                 self.commands.append({"name": "catalog", "args": {"what": "items"}})
                 self.need_items = False

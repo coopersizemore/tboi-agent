@@ -1,6 +1,6 @@
 # Checkpoint ledger
 
-Generated 2026-12-20 01:09 by `python -m eval.ledger`. Real-game results are the source of truth; sim numbers are each run's own training sim (not comparable across sim versions).
+Generated 2026-12-20 01:22 by `python -m eval.ledger`. Real-game results are the source of truth; sim numbers are each run's own training sim (not comparable across sim versions).
 
 ## Policies
 
@@ -18,6 +18,12 @@ Generated 2026-12-20 01:09 by `python -m eval.ledger`. Real-game results are the
 ## Room suite (real game)
 
 Pooled over runs; normal and boss as cleared/played.
+
+### Challenges rooms-wide: r001-r012 (12)
+
+| policy | runs | cleared | normal | boss | hits/room | deaths | timeouts |
+|---|---|---|---|---|---|---|---|
+| `scripted` | 1 | 8/12 (67%) | 8/10 | 0/2 | 2.33 | 4 | 0 |
 
 ### Challenges rooms: r001-r010 (10)
 

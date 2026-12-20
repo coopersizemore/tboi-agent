@@ -345,6 +345,10 @@ def test_generate_full_spreads_challenges_over_chapters_and_floors():
     held = {(c["stage"], c["stage_type"], c["goto"]) for c in cs}
     tr = generate_full(cat, 30, rng_seed=1, holdout=(held, set()))
     assert not {room_key(c) for c in tr} & held
+    # a seed is held out on its own floor only (one harvest run shares it across floors)
+    seeds = {(c["seed"], c["stage"], c["stage_type"]) for c in cs}
+    tr = generate_full(cat, 30, rng_seed=1, holdout=(held, seeds))
+    assert not {(c["seed"], c["stage"], c["stage_type"]) for c in tr} & seeds
 
 
 def test_alt_floor_challenge_stages_with_a_letter_and_waits_for_its_stage_type():
@@ -408,3 +412,15 @@ def test_catalog_controller_harvests_alt_floors(tmp_path):
     cat = Catalog.load(tmp_path / "c.json")
     assert cat.floors() == [(1, 0), (3, 4)]
     assert [r.goto for r in cat.floor_rooms(3, 4, False)] == ["d.8"]
+
+
+def test_catalog_stops_when_restart_keeps_a_seeded_runs_seed(tmp_path):
+    ctl = CatalogController(Catalog(items=[{"id": 1}]), runs=3, path=tmp_path / "c.json",
+                            floors=[(1, 0)])
+    ctl.act(raw_obs(), 0)
+    for _ in range(2):
+        ctl.on_event(_ev("game_started", seed="SAME SEED", continued=False))
+        ctl.on_event(_ev("new_level", stage=1, stage_type=0))
+        ctl.on_event(_ev("catalog_rooms", seed="SAME SEED", stage=1, stage_type=0, curses=0,
+                         rooms=[_room(7)]))
+    assert ctl.state == "done" and ctl.done_runs == 1

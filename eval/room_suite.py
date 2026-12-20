@@ -53,15 +53,20 @@ def draw_items(rng: random.Random, pool: list[dict], n: int, max_active: int = 1
     return out
 
 
-def load_holdout(paths: list[str]) -> tuple[set[tuple], set[str]]:
+def load_holdout(paths: list[str]) -> tuple[set[tuple], set]:
+    """(rooms, seeds) to leave out. Seeds come both as plain strings (the classic
+    generator keeps a seed off every depth) and as (seed, stage, stage_type): the full
+    generator holds a seed out only on that floor, since one harvest run shares its
+    seed across all 43 floors and a seed on another floor is another floor."""
     rooms: set[tuple] = set()
-    seeds: set[str] = set()
+    seeds: set = set()
     for p in paths:
         with open(p, "rb") as f:
             suite = tomllib.load(f)
         for c in suite.get("challenge", []):
             rooms.add(room_key(c))
             seeds.add(str(c["seed"]))
+            seeds.add((str(c["seed"]), int(c["stage"]), int(c.get("stage_type", 0))))
     return rooms, seeds
 
 
@@ -79,7 +84,7 @@ def generate_full(cat: Catalog, count: int, rng_seed: int, boss_every: int = 5,
     pool = cat.item_pool(use_blocklist)
     floors: dict[tuple[int, bool], list[tuple[int, int, list[RoomEntry], list[str]]]] = {}
     for stage, stype in cat.floors():
-        seeds = [s for s in cat.floor_seeds(stage, stype) if s not in held_seeds]
+        seeds = [s for s in cat.floor_seeds(stage, stype) if (s, stage, stype) not in held_seeds]
         if not seeds:
             continue
         for boss in (False, True):

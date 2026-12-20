@@ -1,0 +1,1931 @@
+# Room eval suite, made by `python -m eval.room_suite` on 2026-12-20
+# from eval/catalog/catalog.json with --rng 1. Each challenge: restart on `seed`,
+# `stage <stage>`, `giveitem` each item, `goto <goto>`, then clear the room.
+# Bot: python -m eval.run_rooms --suite <this file>   You: add --human
+name = "rooms-wide-train"
+kind = "rooms"
+purpose = "train"    # eval: baseline/eval only; train: for human demos
+character = 0          # `restart 0` = Isaac
+room_steps = 1800      # decision steps (15/s) for a normal room
+boss_steps = 3600      # for a boss room
+enter_steps = 300      # for the setup (restart, seed, stage, items, goto)
+
+[[challenge]]
+id = "r001"
+boss = false
+depth = 1
+stage = 1
+stage_type = 2
+seed = "P4JP 46BY"
+goto = "d.989"
+room_type = 1
+variant = 989
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [357, 697]
+item_names = ["#BOX_OF_FRIENDS_NAME", "#VANISHING_TWIN_NAME"]
+
+[[challenge]]
+id = "r002"
+boss = false
+depth = 2
+stage = 4
+stage_type = 0
+seed = "E06Q 8L80"
+goto = "d.461"
+room_type = 1
+variant = 461
+shape = 8
+room_name = "New Room"
+enemies = 6
+items = [370, 302, 684, 261]
+item_names = ["#MR_DOLLY_NAME", "#LEO_NAME", "#HUNGRY_SOUL_NAME", "#PROPTOSIS_NAME"]
+
+[[challenge]]
+id = "r003"
+boss = false
+depth = 3
+stage = 5
+stage_type = 5
+seed = "QCBA 7DNQ"
+goto = "d.420"
+room_type = 1
+variant = 420
+shape = 1
+room_name = "New Room"
+enemies = 6
+items = [595, 145, 120, 313, 379, 377]
+item_names = ["#SATURNUS_NAME", "#GUPPYS_HEAD_NAME", "#ODD_MUSHROOM_THIN_NAME", "#HOLY_MANTLE_NAME", "#PUPULA_DUPLEX_NAME", "#BURSTING_SACK_NAME"]
+
+[[challenge]]
+id = "r004"
+boss = false
+depth = 4
+stage = 7
+stage_type = 4
+seed = "4E1X JPG3"
+goto = "d.561"
+room_type = 1
+variant = 561
+shape = 11
+room_name = "New Room (L3)"
+enemies = 5
+items = [210, 453, 3, 701, 727, 377, 254, 150]
+item_names = ["#GNAWED_LEAF_NAME", "#COMPOUND_FRACTURE_NAME", "#SPOON_BENDER_NAME", "#ISAACS_TOMB_NAME", "#GHOST_BOMBS_NAME", "#BURSTING_SACK_NAME", "#BLOOD_CLOT_NAME", "#TOUGH_LOVE_NAME"]
+
+[[challenge]]
+id = "r005"
+boss = true
+depth = 5
+stage = 10
+stage_type = 1
+seed = "FLPF XNP8"
+goto = "s.boss.3383"
+room_type = 5
+variant = 3383
+shape = 1
+room_name = "Isaac"
+enemies = 1
+items = [45, 252, 172, 207, 420, 109, 575, 277, 562, 354]
+item_names = ["#YUM_HEART_NAME", "#LITTLE_BAGGY_NAME", "#SACRIFICIAL_DAGGER_NAME", "#BALL_OF_BANDAGES_NAME", "#BLACK_POWDER_NAME", "#MONEY__POWER_NAME", "#THE_INTRUDER_NAME", "#LIL_HAUNT_NAME", "#ROCK_BOTTOM_NAME", "#CRACK_JACKS_NAME"]
+
+[[challenge]]
+id = "r006"
+boss = false
+depth = 6
+stage = 11
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.33"
+room_type = 1
+variant = 33
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [724, 529, 437, 468, 647, 644, 23, 558, 312, 554, 206, 26]
+item_names = ["#HYPERCOAGULATION_NAME", "#POP_NAME", "#D7_NAME", "#SHADE_NAME", "#4_5_VOLT_NAME", "#CONSOLATION_PRIZE_NAME", "#DINNER_NAME", "#EYE_SORE_NAME", "#MAGGYS_BOW_NAME", "#2SPOOKY_NAME", "#GUILLOTINE_NAME", "#ROTTEN_MEAT_NAME"]
+
+[[challenge]]
+id = "r007"
+boss = false
+depth = 1
+stage = 1
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.323"
+room_type = 1
+variant = 323
+shape = 1
+room_name = "New Room"
+enemies = 6
+items = [506, 683]
+item_names = ["#BACKSTABBER_NAME", "#BONE_SPURS_NAME"]
+
+[[challenge]]
+id = "r008"
+boss = false
+depth = 2
+stage = 3
+stage_type = 0
+seed = "DCZG 9PX1"
+goto = "d.293"
+room_type = 1
+variant = 293
+shape = 1
+room_name = "New Room"
+enemies = 1
+items = [286, 31, 462, 230]
+item_names = ["#BLANK_CARD_NAME", "#MOMS_LIPSTICK_NAME", "#EYE_OF_BELIAL_NAME", "#ABADDON_NAME"]
+
+[[challenge]]
+id = "r009"
+boss = false
+depth = 3
+stage = 5
+stage_type = 2
+seed = "QCBA 7DNQ"
+goto = "d.896"
+room_type = 1
+variant = 896
+shape = 11
+room_name = "New Room"
+enemies = 5
+items = [592, 98, 710, 409, 31, 63]
+item_names = ["#TERRA_NAME", "#THE_RELIC_NAME", "#BAG_OF_CRAFTING_NAME", "#EMPTY_VESSEL_NAME", "#MOMS_LIPSTICK_NAME", "#THE_BATTERY_NAME"]
+
+[[challenge]]
+id = "r010"
+boss = true
+depth = 4
+stage = 8
+stage_type = 0
+seed = "62PL FVM6"
+goto = "s.boss.1091"
+room_type = 5
+variant = 1091
+shape = 1
+room_name = "It Lives!"
+enemies = 1
+items = [325, 593, 695, 505, 696, 446, 188, 2]
+item_names = ["#SCISSORS_NAME", "#MARS_NAME", "#BLOODY_GUST_NAME", "#POKE_GO_NAME", "#SALVATION_NAME", "#DEAD_TOOTH_NAME", "#ABEL_NAME", "#THE_INNER_EYE_NAME"]
+
+[[challenge]]
+id = "r011"
+boss = false
+depth = 5
+stage = 10
+stage_type = 1
+seed = "4E1X JPG3"
+goto = "d.552"
+room_type = 1
+variant = 552
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [86, 189, 312, 141, 259, 399, 679, 24, 180, 525]
+item_names = ["#MONSTROS_TOOTH_NAME", "#SMB_SUPER_FAN_NAME", "#MAGGYS_BOW_NAME", "#PAGEANT_BOY_NAME", "#DARK_MATTER_NAME", "#MAW_OF_THE_VOID_NAME", "#LIL_ABADDON_NAME", "#DESSERT_NAME", "#THE_BLACK_BEAN_NAME", "#LEPROSY_NAME"]
+
+[[challenge]]
+id = "r012"
+boss = false
+depth = 6
+stage = 11
+stage_type = 1
+seed = "P4JP 46BY"
+goto = "d.10"
+room_type = 1
+variant = 10
+shape = 1
+room_name = ""
+enemies = 3
+items = [497, 318, 646, 699, 601, 370, 428, 173, 346, 39, 469, 317]
+item_names = ["#CAMO_UNDIES_NAME", "#GEMINI_NAME", "#BRIMSTONE_BOMBS_NAME", "#AZAZELS_RAGE_NAME", "#ACT_OF_CONTRITION_NAME", "#MR_DOLLY_NAME", "#PJS_NAME", "#MITRE_NAME", "#A_SNACK_NAME", "#MOMS_BRA_NAME", "#DEPRESSION_NAME", "#MYSTERIOUS_LIQUID_NAME"]
+
+[[challenge]]
+id = "r013"
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "DCZG 9PX1"
+goto = "d.452"
+room_type = 1
+variant = 452
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [297, 528]
+item_names = ["#PANDORAS_BOX_NAME", "#ANGELIC_PRISM_NAME"]
+
+[[challenge]]
+id = "r014"
+boss = false
+depth = 2
+stage = 3
+stage_type = 0
+seed = "V4GY 2W7J"
+goto = "d.960"
+room_type = 1
+variant = 960
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [431, 216, 171, 500]
+item_names = ["#MULTIDIMENSIONAL_BABY_NAME", "#CEREMONIAL_ROBES_NAME", "#SPIDER_BUTT_NAME", "#SACK_OF_SACKS_NAME"]
+
+[[challenge]]
+id = "r015"
+boss = true
+depth = 3
+stage = 6
+stage_type = 1
+seed = "E06Q 8L80"
+goto = "s.boss.1062"
+room_type = 5
+variant = 1062
+shape = 1
+room_name = "Mom"
+enemies = 5
+items = [373, 342, 369, 98, 388, 501]
+item_names = ["#DEAD_EYE_NAME", "#BLUE_CAP_NAME", "#CONTINUUM_NAME", "#THE_RELIC_NAME", "#KEY_BUM_NAME", "#GREEDS_GULLET_NAME"]
+
+[[challenge]]
+id = "r016"
+boss = false
+depth = 4
+stage = 8
+stage_type = 1
+seed = "FLPF XNP8"
+goto = "d.1045"
+room_type = 1
+variant = 1045
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [122, 570, 359, 431, 647, 382, 414, 170]
+item_names = ["#WHORE_OF_BABYLON_NAME", "#PLAYDOUGH_COOKIE_NAME", "#8_INCH_NAILS_NAME", "#MULTIDIMENSIONAL_BABY_NAME", "#4_5_VOLT_NAME", "#FRIENDLY_BALL_NAME", "#MORE_OPTIONS_NAME", "#DADDY_LONGLEGS_NAME"]
+
+[[challenge]]
+id = "r017"
+boss = false
+depth = 5
+stage = 10
+stage_type = 0
+seed = "DCZG 9PX1"
+goto = "d.563"
+room_type = 1
+variant = 563
+shape = 1
+room_name = "New Room"
+enemies = 1
+items = [661, 615, 464, 467, 572, 353, 726, 672, 360, 95]
+item_names = ["#QUINTS_NAME", "#LIL_DUMPY_NAME", "#GLYPH_OF_BALANCE_NAME", "#FINGER_NAME", "#EYE_OF_THE_OCCULT_NAME", "#BOMBER_BOY_NAME", "#HEMOPTYSIS_NAME", "#A_POUND_OF_FLESH_NAME", "#INCUBUS_NAME", "#ROBOBABY_NAME"]
+
+[[challenge]]
+id = "r018"
+boss = false
+depth = 6
+stage = 11
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.148"
+room_type = 1
+variant = 148
+shape = 10
+room_name = "New Room (copy)"
+enemies = 3
+items = [637, 223, 293, 184, 275, 11, 128, 400, 72, 201, 652, 371]
+item_names = ["#KNOCKOUT_DROPS_NAME", "#PYROMANIAC_NAME", "#HEAD_OF_KRAMPUS_NAME", "#HOLY_GRAIL_NAME", "#LIL_BRIMSTONE_NAME", "#1UP_NAME", "#FOREVER_ALONE_NAME", "#SPEAR_OF_DESTINY_NAME", "#ROSARY_NAME", "#IRON_BAR_NAME", "#CUBE_BABY_NAME", "#CURSE_OF_THE_TOWER_NAME"]
+
+[[challenge]]
+id = "r019"
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "DCZG 9PX1"
+goto = "d.451"
+room_type = 1
+variant = 451
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [321, 175]
+item_names = ["#SAMSONS_CHAINS_NAME", "#DADS_KEY_NAME"]
+
+[[challenge]]
+id = "r020"
+boss = true
+depth = 2
+stage = 3
+stage_type = 2
+seed = "FLPF XNP8"
+goto = "s.boss.3281"
+room_type = 5
+variant = 3281
+shape = 1
+room_name = "Gurdy Jr."
+enemies = 1
+items = [312, 149, 108, 82]
+item_names = ["#MAGGYS_BOW_NAME", "#IPECAC_NAME", "#THE_WAFER_NAME", "#LORD_OF_THE_PIT_NAME"]
+
+[[challenge]]
+id = "r021"
+boss = false
+depth = 3
+stage = 5
+stage_type = 2
+seed = "E06Q 8L80"
+goto = "d.1262"
+room_type = 1
+variant = 1262
+shape = 4
+room_name = "New Room"
+enemies = 8
+items = [48, 710, 637, 571, 244, 237]
+item_names = ["#CUPIDS_ARROW_NAME", "#BAG_OF_CRAFTING_NAME", "#KNOCKOUT_DROPS_NAME", "#ORPHAN_SOCKS_NAME", "#TECH5_NAME", "#DEATHS_TOUCH_NAME"]
+
+[[challenge]]
+id = "r022"
+boss = false
+depth = 4
+stage = 7
+stage_type = 1
+seed = "4E1X JPG3"
+goto = "d.249"
+room_type = 1
+variant = 249
+shape = 1
+room_name = "Womb Copy"
+enemies = 5
+items = [290, 372, 311, 725, 300, 67, 267, 391]
+item_names = ["#THE_JAR_NAME", "#CHARGED_BABY_NAME", "#JUDAS_SHADOW_NAME", "#IBS_NAME", "#ARIES_NAME", "#SISTER_MAGGY_NAME", "#ROBOBABY_20_NAME", "#BETRAYAL_NAME"]
+
+[[challenge]]
+id = "r023"
+boss = false
+depth = 5
+stage = 10
+stage_type = 1
+seed = "4E1X JPG3"
+goto = "d.10"
+room_type = 1
+variant = 10
+shape = 1
+room_name = ""
+enemies = 6
+items = [502, 246, 216, 732, 574, 330, 458, 384, 726, 462]
+item_names = ["#LARGE_ZIT_NAME", "#BLUE_MAP_NAME", "#CEREMONIAL_ROBES_NAME", "#MOMS_RING_NAME", "#MONSTRANCE_NAME", "#SOY_MILK_NAME", "#BELLY_BUTTON_NAME", "#LIL_GURDY_NAME", "#HEMOPTYSIS_NAME", "#EYE_OF_BELIAL_NAME"]
+
+[[challenge]]
+id = "r024"
+boss = false
+depth = 6
+stage = 11
+stage_type = 1
+seed = "P4JP 46BY"
+goto = "d.10"
+room_type = 1
+variant = 10
+shape = 1
+room_name = ""
+enemies = 3
+items = [123, 246, 405, 12, 617, 672, 608, 31, 206, 431, 20, 211]
+item_names = ["#MONSTER_MANUAL_NAME", "#BLUE_MAP_NAME", "#GB_BUG_NAME", "#MAGIC_MUSHROOM_NAME", "#LODESTONE_NAME", "#A_POUND_OF_FLESH_NAME", "#FREEZER_BABY_NAME", "#MOMS_LIPSTICK_NAME", "#GUILLOTINE_NAME", "#MULTIDIMENSIONAL_BABY_NAME", "#TRANSCENDENCE_NAME", "#SPIDERBABY_NAME"]
+
+[[challenge]]
+id = "r025"
+boss = true
+depth = 1
+stage = 2
+stage_type = 1
+seed = "62PL FVM6"
+goto = "s.boss.3345"
+room_type = 5
+variant = 3345
+shape = 1
+room_name = "Widow (copy)"
+enemies = 3
+items = [602, 657]
+item_names = ["#MEMBER_CARD_NAME", "#VASCULITIS_NAME"]
+
+[[challenge]]
+id = "r026"
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "DCZG 9PX1"
+goto = "d.1064"
+room_type = 1
+variant = 1064
+shape = 1
+room_name = "New Room (copy)"
+enemies = 4
+items = [417, 583, 451, 5]
+item_names = ["#SUCCUBUS_NAME", "#ROCKET_IN_A_JAR_NAME", "#TAROT_CLOTH_NAME", "#MY_REFLECTION_NAME"]
+
+[[challenge]]
+id = "r027"
+boss = false
+depth = 3
+stage = 6
+stage_type = 0
+seed = "0A1K Q1NL"
+goto = "d.120"
+room_type = 1
+variant = 120
+shape = 1
+room_name = ""
+enemies = 3
+items = [262, 377, 339, 650, 217, 661]
+item_names = ["#MISSING_PAGE_2_NAME", "#BURSTING_SACK_NAME", "#SAFETY_PIN_NAME", "#PLUM_FLUTE_NAME", "#MOMS_WIG_NAME", "#QUINTS_NAME"]
+
+[[challenge]]
+id = "r028"
+boss = false
+depth = 4
+stage = 7
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.1155"
+room_type = 1
+variant = 1155
+shape = 10
+room_name = "New Room"
+enemies = 7
+items = [505, 242, 651, 592, 442, 342, 509, 201]
+item_names = ["#POKE_GO_NAME", "#INFAMY_NAME", "#STAR_OF_BETHLEHEM_NAME", "#TERRA_NAME", "#DARK_PRINCES_CROWN_NAME", "#BLUE_CAP_NAME", "#BLOODSHOT_EYE_NAME", "#IRON_BAR_NAME"]
+
+[[challenge]]
+id = "r029"
+boss = false
+depth = 5
+stage = 10
+stage_type = 0
+seed = "QCBA 7DNQ"
+goto = "d.0"
+room_type = 1
+variant = 0
+shape = 1
+room_name = ""
+enemies = 4
+items = [471, 361, 176, 406, 19, 207, 554, 11, 79, 519]
+item_names = ["#LIL_MONSTRO_NAME", "#FATES_REWARD_NAME", "#STEM_CELLS_NAME", "#D8_NAME", "#BOOM_NAME", "#BALL_OF_BANDAGES_NAME", "#2SPOOKY_NAME", "#1UP_NAME", "#THE_MARK_NAME", "#LIL_DELIRIUM_NAME"]
+
+[[challenge]]
+id = "r030"
+boss = true
+depth = 6
+stage = 11
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "s.boss.3392"
+room_type = 5
+variant = 3392
+shape = 1
+room_name = "???"
+enemies = 1
+items = [285, 462, 447, 312, 675, 376, 196, 152, 320, 637, 665, 455]
+item_names = ["#D10_NAME", "#EYE_OF_BELIAL_NAME", "#LINGER_BEAN_NAME", "#MAGGYS_BOW_NAME", "#CRACKED_ORB_NAME", "#RESTOCK_NAME", "#SQUEEZY_NAME", "#TECHNOLOGY_2_NAME", "#S_ONLY_FRIEND_NAME", "#KNOCKOUT_DROPS_NAME", "#GUPPYS_EYE_NAME", "#DADS_LOST_COIN_NAME"]
+
+[[challenge]]
+id = "r031"
+boss = false
+depth = 1
+stage = 2
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.1086"
+room_type = 1
+variant = 1086
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = [385, 370]
+item_names = ["#BUMBO_NAME", "#MR_DOLLY_NAME"]
+
+[[challenge]]
+id = "r032"
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "QCBA 7DNQ"
+goto = "d.912"
+room_type = 1
+variant = 912
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [479, 370, 303, 156]
+item_names = ["#SMELTER_NAME", "#MR_DOLLY_NAME", "#VIRGO_NAME", "#HABIT_NAME"]
+
+[[challenge]]
+id = "r033"
+boss = false
+depth = 3
+stage = 5
+stage_type = 2
+seed = "QCBA 7DNQ"
+goto = "d.1333"
+room_type = 1
+variant = 1333
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [427, 91, 6, 519, 590, 110]
+item_names = ["#MINE_CRAFTER_NAME", "#SPELUNKER_HAT_NAME", "#NUMBER_ONE_NAME", "#LIL_DELIRIUM_NAME", "#MERCURIUS_NAME", "#MOMS_CONTACTS_NAME"]
+
+[[challenge]]
+id = "r034"
+boss = false
+depth = 4
+stage = 8
+stage_type = 1
+seed = "62PL FVM6"
+goto = "d.850"
+room_type = 1
+variant = 850
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [384, 526, 518, 469, 693, 486, 446, 331]
+item_names = ["#LIL_GURDY_NAME", "#7_SEALS_NAME", "#BUDDY_IN_A_BOX_NAME", "#DEPRESSION_NAME", "#THE_SWARM_NAME", "#DULL_RAZOR_NAME", "#DEAD_TOOTH_NAME", "#GODHEAD_NAME"]
+
+[[challenge]]
+id = "r035"
+boss = true
+depth = 5
+stage = 10
+stage_type = 1
+seed = "4E1X JPG3"
+goto = "s.boss.3381"
+room_type = 5
+variant = 3381
+shape = 1
+room_name = "Isaac"
+enemies = 1
+items = [581, 64, 575, 516, 461, 63, 659, 584, 169, 156]
+item_names = ["#PSY_FLY_NAME", "#STEAM_SALE_NAME", "#THE_INTRUDER_NAME", "#SPRINKLER_NAME", "#PARASITOID_NAME", "#THE_BATTERY_NAME", "#TROPICAMIDE_NAME", "#BOOK_OF_VIRTUES_NAME", "#POLYPHEMUS_NAME", "#HABIT_NAME"]
+
+[[challenge]]
+id = "r036"
+boss = false
+depth = 6
+stage = 11
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.182"
+room_type = 1
+variant = 182
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [677, 60, 23, 465, 719, 122, 495, 120, 411, 244, 494, 180]
+item_names = ["#ASTRAL_PROJECTION_NAME", "#THE_LADDER_NAME", "#DINNER_NAME", "#ANALOG_STICK_NAME", "#KEEPERS_BOX_NAME", "#WHORE_OF_BABYLON_NAME", "#GHOST_PEPPER_NAME", "#ODD_MUSHROOM_THIN_NAME", "#LUSTY_BLOOD_NAME", "#TECH5_NAME", "#JACOBS_LADDER_NAME", "#THE_BLACK_BEAN_NAME"]
+
+[[challenge]]
+id = "r037"
+boss = false
+depth = 1
+stage = 2
+stage_type = 2
+seed = "FLPF XNP8"
+goto = "d.3"
+room_type = 1
+variant = 3
+shape = 1
+room_name = ""
+enemies = 8
+items = [290, 320]
+item_names = ["#THE_JAR_NAME", "#S_ONLY_FRIEND_NAME"]
+
+[[challenge]]
+id = "r038"
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "DCZG 9PX1"
+goto = "d.611"
+room_type = 1
+variant = 611
+shape = 2
+room_name = "New Room (copy)"
+enemies = 3
+items = [90, 226, 363, 339]
+item_names = ["#THE_SMALL_ROCK_NAME", "#BLACK_LOTUS_NAME", "#SWORN_PROTECTOR_NAME", "#SAFETY_PIN_NAME"]
+
+[[challenge]]
+id = "r039"
+boss = false
+depth = 3
+stage = 6
+stage_type = 5
+seed = "4E1X JPG3"
+goto = "d.492"
+room_type = 1
+variant = 492
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = [164, 336, 447, 509, 209, 128]
+item_names = ["#THE_CANDLE_NAME", "#DEAD_ONION_NAME", "#LINGER_BEAN_NAME", "#BLOODSHOT_EYE_NAME", "#BUTT_BOMBS_NAME", "#FOREVER_ALONE_NAME"]
+
+[[challenge]]
+id = "r040"
+boss = true
+depth = 4
+stage = 8
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "s.boss.1091"
+room_type = 5
+variant = 1091
+shape = 1
+room_name = "It Lives!"
+enemies = 1
+items = [510, 274, 196, 461, 217, 269, 50, 4]
+item_names = ["#DELIRIOUS_NAME", "#BEST_BUD_NAME", "#SQUEEZY_NAME", "#PARASITOID_NAME", "#MOMS_WIG_NAME", "#HEADLESS_BABY_NAME", "#STEVEN_NAME", "#CRICKETS_HEAD_NAME"]
+
+[[challenge]]
+id = "r041"
+boss = false
+depth = 5
+stage = 10
+stage_type = 0
+seed = "0A1K Q1NL"
+goto = "d.25"
+room_type = 1
+variant = 25
+shape = 1
+room_name = ""
+enemies = 1
+items = [237, 601, 93, 9, 664, 423, 198, 4, 659, 185]
+item_names = ["#DEATHS_TOUCH_NAME", "#ACT_OF_CONTRITION_NAME", "#THE_GAMEKID_NAME", "#SKATOLE_NAME", "#BINGE_EATER_NAME", "#CIRCLE_OF_PROTECTION_NAME", "#BOX_NAME", "#CRICKETS_HEAD_NAME", "#TROPICAMIDE_NAME", "#DEAD_DOVE_NAME"]
+
+[[challenge]]
+id = "r042"
+boss = false
+depth = 6
+stage = 11
+stage_type = 0
+seed = "4E1X JPG3"
+goto = "d.126"
+room_type = 1
+variant = 126
+shape = 2
+room_name = "New Room (copy)"
+enemies = 2
+items = [637, 565, 504, 401, 27, 354, 320, 420, 520, 342, 25, 89]
+item_names = ["#KNOCKOUT_DROPS_NAME", "#BLOOD_PUPPY_NAME", "#BROWN_NUGGET_NAME", "#EXPLOSIVO_NAME", "#WOODEN_SPOON_NAME", "#CRACK_JACKS_NAME", "#S_ONLY_FRIEND_NAME", "#BLACK_POWDER_NAME", "#JUMPER_CABLES_NAME", "#BLUE_CAP_NAME", "#BREAKFAST_NAME", "#SPIDER_BITE_NAME"]
+
+[[challenge]]
+id = "r043"
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "QCBA 7DNQ"
+goto = "d.803"
+room_type = 1
+variant = 803
+shape = 10
+room_name = "New Room (L2)"
+enemies = 7
+items = [180, 634]
+item_names = ["#THE_BLACK_BEAN_NAME", "#PURGATORY_NAME"]
+
+[[challenge]]
+id = "r044"
+boss = false
+depth = 2
+stage = 4
+stage_type = 5
+seed = "DCZG 9PX1"
+goto = "d.10019"
+room_type = 1
+variant = 10019
+shape = 1
+room_name = "Knife Piece Room"
+enemies = 2
+items = [525, 675, 570, 315]
+item_names = ["#LEPROSY_NAME", "#CRACKED_ORB_NAME", "#PLAYDOUGH_COOKIE_NAME", "#STRANGE_ATTRACTOR_NAME"]
+
+[[challenge]]
+id = "r045"
+boss = true
+depth = 3
+stage = 5
+stage_type = 5
+seed = "QCBA 7DNQ"
+goto = "s.boss.5300"
+room_type = 5
+variant = 5300
+shape = 1
+room_name = "The Visage"
+enemies = 1
+items = [208, 522, 197, 698, 573, 513]
+item_names = ["#CHAMPION_BELT_NAME", "#TELEKINESIS_NAME", "#JESUS_JUICE_NAME", "#TWISTED_PAIR_NAME", "#IMMACULATE_HEART_NAME", "#BOZO_NAME"]
+
+[[challenge]]
+id = "r046"
+boss = false
+depth = 4
+stage = 7
+stage_type = 2
+seed = "DCZG 9PX1"
+goto = "d.581"
+room_type = 1
+variant = 581
+shape = 1
+room_name = "New Room (copy)"
+enemies = 11
+items = [207, 673, 14, 410, 576, 194, 675, 36]
+item_names = ["#BALL_OF_BANDAGES_NAME", "#REDEMPTION_NAME", "#ROID_RAGE_NAME", "#EVIL_EYE_NAME", "#DIRTY_MIND_NAME", "#MAGIC_8_BALL_NAME", "#CRACKED_ORB_NAME", "#THE_POOP_NAME"]
+
+[[challenge]]
+id = "r047"
+boss = false
+depth = 5
+stage = 10
+stage_type = 0
+seed = "FLPF XNP8"
+goto = "d.480"
+room_type = 1
+variant = 480
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [406, 657, 696, 243, 391, 29, 301, 119, 262, 505]
+item_names = ["#D8_NAME", "#VASCULITIS_NAME", "#SALVATION_NAME", "#TRINITY_SHIELD_NAME", "#BETRAYAL_NAME", "#MOMS_UNDERWEAR_NAME", "#CANCER_NAME", "#BLOOD_BAG_NAME", "#MISSING_PAGE_2_NAME", "#POKE_GO_NAME"]
+
+[[challenge]]
+id = "r048"
+boss = false
+depth = 6
+stage = 11
+stage_type = 0
+seed = "P4JP 46BY"
+goto = "d.187"
+room_type = 1
+variant = 187
+shape = 1
+room_name = "New Room"
+enemies = 6
+items = [357, 548, 32, 165, 161, 350, 452, 433, 5, 584, 610, 94]
+item_names = ["#BOX_OF_FRIENDS_NAME", "#JAW_BONE_NAME", "#WIRE_COAT_HANGER_NAME", "#CATONINETAILS_NAME", "#ANKH_NAME", "#TOXIC_SHOCK_NAME", "#VARICOSE_VEINS_NAME", "#MY_SHADOW_NAME", "#MY_REFLECTION_NAME", "#BOOK_OF_VIRTUES_NAME", "#BIRD_CAGE_NAME", "#SACK_OF_PENNIES_NAME"]
+
+[[challenge]]
+id = "r049"
+boss = false
+depth = 1
+stage = 1
+stage_type = 0
+seed = "P3R8 89A2"
+goto = "d.456"
+room_type = 1
+variant = 456
+shape = 4
+room_name = "New Room"
+enemies = 6
+items = [393, 671]
+item_names = ["#SERPENTS_KISS_NAME", "#CANDY_HEART_NAME"]
+
+[[challenge]]
+id = "r050"
+boss = true
+depth = 2
+stage = 3
+stage_type = 2
+seed = "62PL FVM6"
+goto = "s.boss.1034"
+room_type = 5
+variant = 1034
+shape = 1
+room_name = "Chub"
+enemies = 6
+items = [215, 716, 591, 540]
+item_names = ["#GOAT_HEAD_NAME", "#KEEPERS_SACK_NAME", "#VENUS_NAME", "#FLAT_STONE_NAME"]
+
+[[challenge]]
+id = "r051"
+boss = false
+depth = 3
+stage = 5
+stage_type = 1
+seed = "61EQ J7EW"
+goto = "d.1108"
+room_type = 1
+variant = 1108
+shape = 11
+room_name = "New Room"
+enemies = 6
+items = [415, 317, 282, 193, 279, 99]
+item_names = ["#CROWN_OF_LIGHT_NAME", "#MYSTERIOUS_LIQUID_NAME", "#HOW_TO_JUMP_NAME", "#MEAT_NAME", "#BIG_FAN_NAME", "#LITTLE_GISH_NAME"]
+
+[[challenge]]
+id = "r052"
+boss = false
+depth = 4
+stage = 7
+stage_type = 2
+seed = "4E1X JPG3"
+goto = "d.98"
+room_type = 1
+variant = 98
+shape = 1
+room_name = ""
+enemies = 5
+items = [39, 412, 404, 148, 270, 701, 143, 612]
+item_names = ["#MOMS_BRA_NAME", "#CAMBION_CONCEPTION_NAME", "#FARTING_BABY_NAME", "#INFESTATION_NAME", "#LEECH_NAME", "#ISAACS_TOMB_NAME", "#SPEED_BALL_NAME", "#LOST_SOUL_NAME"]
+
+[[challenge]]
+id = "r053"
+boss = false
+depth = 5
+stage = 10
+stage_type = 1
+seed = "DCZG 9PX1"
+goto = "d.372"
+room_type = 1
+variant = 372
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [116, 152, 396, 120, 214, 313, 637, 423, 472, 100]
+item_names = ["#9_VOLT_NAME", "#TECHNOLOGY_2_NAME", "#VENTRICLE_RAZOR_NAME", "#ODD_MUSHROOM_THIN_NAME", "#ANEMIC_NAME", "#HOLY_MANTLE_NAME", "#KNOCKOUT_DROPS_NAME", "#CIRCLE_OF_PROTECTION_NAME", "#KING_BABY_NAME", "#LITTLE_STEVEN_NAME"]
+
+[[challenge]]
+id = "r054"
+boss = false
+depth = 6
+stage = 11
+stage_type = 0
+seed = "4E1X JPG3"
+goto = "d.116"
+room_type = 1
+variant = 116
+shape = 1
+room_name = "New Room (copy)"
+enemies = 8
+items = [559, 370, 470, 428, 252, 466, 624, 531, 280, 728, 575, 30]
+item_names = ["#120_VOLT_NAME", "#MR_DOLLY_NAME", "#HUSHY_NAME", "#PJS_NAME", "#LITTLE_BAGGY_NAME", "#CONTAGION_NAME", "#BOOSTER_PACK_NAME", "#HAEMOLACRIA_NAME", "#SISSY_LONGLEGS_NAME", "#GELLO_NAME", "#THE_INTRUDER_NAME", "#MOMS_HEELS_NAME"]
+
+[[challenge]]
+id = "r055"
+boss = true
+depth = 1
+stage = 1
+stage_type = 2
+seed = "DCZG 9PX1"
+goto = "s.boss.1023"
+room_type = 5
+variant = 1023
+shape = 1
+room_name = "Larry Jr."
+enemies = 8
+items = [413, 411]
+item_names = ["#IMMACULATE_CONCEPTION_NAME", "#LUSTY_BLOOD_NAME"]
+
+[[challenge]]
+id = "r056"
+boss = false
+depth = 2
+stage = 4
+stage_type = 5
+seed = "0A1K Q1NL"
+goto = "d.121"
+room_type = 1
+variant = 121
+shape = 1
+room_name = "New Room"
+enemies = 7
+items = [722, 144, 707, 524]
+item_names = ["#ANIMA_SOLA_NAME", "#BUM_FRIEND_NAME", "#SUPPER_NAME", "#TECHNOLOGY_ZERO_NAME"]
+
+[[challenge]]
+id = "r057"
+boss = false
+depth = 3
+stage = 6
+stage_type = 5
+seed = "0A1K Q1NL"
+goto = "d.309"
+room_type = 1
+variant = 309
+shape = 1
+room_name = "New Room"
+enemies = 7
+items = [49, 334, 64, 658, 509, 195]
+item_names = ["#SHOOP_DA_WHOOP_NAME", "#THE_BODY_NAME", "#STEAM_SALE_NAME", "#GIANT_CELL_NAME", "#BLOODSHOT_EYE_NAME", "#MOMS_COIN_PURSE_NAME"]
+
+[[challenge]]
+id = "r058"
+boss = false
+depth = 4
+stage = 7
+stage_type = 1
+seed = "4E1X JPG3"
+goto = "d.0"
+room_type = 1
+variant = 0
+shape = 1
+room_name = ""
+enemies = 8
+items = [290, 196, 493, 590, 385, 442, 67, 399]
+item_names = ["#THE_JAR_NAME", "#SQUEEZY_NAME", "#ADRENALINE_NAME", "#MERCURIUS_NAME", "#BUMBO_NAME", "#DARK_PRINCES_CROWN_NAME", "#SISTER_MAGGY_NAME", "#MAW_OF_THE_VOID_NAME"]
+
+[[challenge]]
+id = "r059"
+boss = false
+depth = 5
+stage = 10
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.104"
+room_type = 1
+variant = 104
+shape = 1
+room_name = "New Room"
+enemies = 1
+items = [182, 455, 204, 312, 250, 428, 267, 33, 23, 315]
+item_names = ["#SACRED_HEART_NAME", "#DADS_LOST_COIN_NAME", "#FANNY_PACK_NAME", "#MAGGYS_BOW_NAME", "#BOGO_BOMBS_NAME", "#PJS_NAME", "#ROBOBABY_20_NAME", "#THE_BIBLE_NAME", "#DINNER_NAME", "#STRANGE_ATTRACTOR_NAME"]
+
+[[challenge]]
+id = "r060"
+boss = true
+depth = 6
+stage = 11
+stage_type = 1
+seed = "E06Q 8L80"
+goto = "s.boss.3390"
+room_type = 5
+variant = 3390
+shape = 1
+room_name = "???"
+enemies = 1
+items = [312, 17, 103, 166, 230, 218, 414, 708, 209, 281, 266, 340]
+item_names = ["#MAGGYS_BOW_NAME", "#SKELETON_KEY_NAME", "#THE_COMMON_COLD_NAME", "#D20_NAME", "#ABADDON_NAME", "#PLACENTA_NAME", "#MORE_OPTIONS_NAME", "#STAPLER_NAME", "#BUTT_BOMBS_NAME", "#PUNCHING_BAG_NAME", "#JUICY_SACK_NAME", "#CAFFEINE_PILL_NAME"]
+
+[[challenge]]
+id = "r061"
+boss = false
+depth = 1
+stage = 2
+stage_type = 1
+seed = "62PL FVM6"
+goto = "d.320"
+room_type = 1
+variant = 320
+shape = 1
+room_name = "Copy from Basement"
+enemies = 6
+items = [624, 296]
+item_names = ["#BOOSTER_PACK_NAME", "#CONVERTER_NAME"]
+
+[[challenge]]
+id = "r062"
+boss = false
+depth = 2
+stage = 3
+stage_type = 0
+seed = "V4GY 2W7J"
+goto = "d.470"
+room_type = 1
+variant = 470
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [371, 381, 712, 322]
+item_names = ["#CURSE_OF_THE_TOWER_NAME", "#EDENS_BLESSING_NAME", "#LEMEGETON_NAME", "#MONGO_BABY_NAME"]
+
+[[challenge]]
+id = "r063"
+boss = false
+depth = 3
+stage = 5
+stage_type = 1
+seed = "0A1K Q1NL"
+goto = "d.410"
+room_type = 1
+variant = 410
+shape = 8
+room_name = "Depths Copy"
+enemies = 6
+items = [462, 79, 449, 711, 203, 322]
+item_names = ["#EYE_OF_BELIAL_NAME", "#THE_MARK_NAME", "#METAL_PLATE_NAME", "#FLIP_NAME", "#HUMBLEING_BUNDLE_NAME", "#MONGO_BABY_NAME"]
+
+[[challenge]]
+id = "r064"
+boss = false
+depth = 4
+stage = 7
+stage_type = 4
+seed = "P4JP 46BY"
+goto = "d.74"
+room_type = 1
+variant = 74
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [361, 171, 350, 116, 407, 531, 393, 262]
+item_names = ["#FATES_REWARD_NAME", "#SPIDER_BUTT_NAME", "#TOXIC_SHOCK_NAME", "#9_VOLT_NAME", "#PURITY_NAME", "#HAEMOLACRIA_NAME", "#SERPENTS_KISS_NAME", "#MISSING_PAGE_2_NAME"]
+
+[[challenge]]
+id = "r065"
+boss = true
+depth = 5
+stage = 10
+stage_type = 1
+seed = "DCZG 9PX1"
+goto = "s.boss.3380"
+room_type = 5
+variant = 3380
+shape = 1
+room_name = "Isaac"
+enemies = 1
+items = [444, 157, 351, 90, 176, 180, 96, 32, 74, 570]
+item_names = ["#LEAD_PENCIL_NAME", "#BLOODY_LUST_NAME", "#MEGA_BEAN_NAME", "#THE_SMALL_ROCK_NAME", "#STEM_CELLS_NAME", "#THE_BLACK_BEAN_NAME", "#LITTLE_CHAD_NAME", "#WIRE_COAT_HANGER_NAME", "#A_QUARTER_NAME", "#PLAYDOUGH_COOKIE_NAME"]
+
+[[challenge]]
+id = "r066"
+boss = false
+depth = 6
+stage = 11
+stage_type = 1
+seed = "E06Q 8L80"
+goto = "d.5"
+room_type = 1
+variant = 5
+shape = 1
+room_name = ""
+enemies = 2
+items = [637, 89, 420, 249, 573, 314, 496, 444, 283, 76, 375, 392]
+item_names = ["#KNOCKOUT_DROPS_NAME", "#SPIDER_BITE_NAME", "#BLACK_POWDER_NAME", "#THERES_OPTIONS_NAME", "#IMMACULATE_HEART_NAME", "#THUNDER_THIGHS_NAME", "#EUTHANASIA_NAME", "#LEAD_PENCIL_NAME", "#D100_NAME", "#XRAY_VISION_NAME", "#HOST_HAT_NAME", "#ZODIAC_NAME"]
+
+[[challenge]]
+id = "r067"
+boss = false
+depth = 1
+stage = 1
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.496"
+room_type = 1
+variant = 496
+shape = 1
+room_name = "Basement Copy2"
+enemies = 3
+items = [350, 129]
+item_names = ["#TOXIC_SHOCK_NAME", "#BUCKET_OF_LARD_NAME"]
+
+[[challenge]]
+id = "r068"
+boss = false
+depth = 2
+stage = 3
+stage_type = 1
+seed = "FLPF XNP8"
+goto = "d.775"
+room_type = 1
+variant = 775
+shape = 1
+room_name = "New Room (copy)"
+enemies = 6
+items = [707, 557, 379, 686]
+item_names = ["#SUPPER_NAME", "#FORTUNE_COOKIE_NAME", "#PUPULA_DUPLEX_NAME", "#SOUL_LOCKET_NAME"]
+
+[[challenge]]
+id = "r069"
+boss = false
+depth = 3
+stage = 6
+stage_type = 1
+seed = "FLPF XNP8"
+goto = "d.1100"
+room_type = 1
+variant = 1100
+shape = 9
+room_name = "New Room"
+enemies = 6
+items = [258, 310, 55, 498, 122, 428]
+item_names = ["#MISSING_NO_NAME", "#EVES_MASCARA_NAME", "#MOMS_EYE_NAME", "#DUALITY_NAME", "#WHORE_OF_BABYLON_NAME", "#PJS_NAME"]
+
+[[challenge]]
+id = "r070"
+boss = true
+depth = 4
+stage = 8
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "s.boss.1094"
+room_type = 5
+variant = 1094
+shape = 1
+room_name = "It Lives!"
+enemies = 1
+items = [424, 727, 42, 3, 157, 226, 459, 19]
+item_names = ["#SACK_HEAD_NAME", "#GHOST_BOMBS_NAME", "#BOBS_ROTTEN_HEAD_NAME", "#SPOON_BENDER_NAME", "#BLOODY_LUST_NAME", "#BLACK_LOTUS_NAME", "#SINUS_INFECTION_NAME", "#BOOM_NAME"]
+
+[[challenge]]
+id = "r071"
+boss = false
+depth = 5
+stage = 10
+stage_type = 0
+seed = "DCZG 9PX1"
+goto = "d.431"
+room_type = 1
+variant = 431
+shape = 3
+room_name = "New Room"
+enemies = 3
+items = [231, 677, 629, 77, 616, 29, 649, 68, 700, 310]
+item_names = ["#BALL_OF_TAR_NAME", "#ASTRAL_PROJECTION_NAME", "#BOT_FLY_NAME", "#MY_LITTLE_UNICORN_NAME", "#BIRDS_EYE_NAME", "#MOMS_UNDERWEAR_NAME", "#FRUITY_PLUM_NAME", "#TECHNOLOGY_NAME", "#ECHO_CHAMBER_NAME", "#EVES_MASCARA_NAME"]
+
+[[challenge]]
+id = "r072"
+boss = false
+depth = 6
+stage = 11
+stage_type = 0
+seed = "4E1X JPG3"
+goto = "d.123"
+room_type = 1
+variant = 123
+shape = 2
+room_name = "New Room (copy)"
+enemies = 1
+items = [646, 350, 470, 243, 712, 509, 141, 87, 281, 343, 260, 269]
+item_names = ["#BRIMSTONE_BOMBS_NAME", "#TOXIC_SHOCK_NAME", "#HUSHY_NAME", "#TRINITY_SHIELD_NAME", "#LEMEGETON_NAME", "#BLOODSHOT_EYE_NAME", "#PAGEANT_BOY_NAME", "#LOKIS_HORNS_NAME", "#PUNCHING_BAG_NAME", "#LATCH_KEY_NAME", "#BLACK_CANDLE_NAME", "#HEADLESS_BABY_NAME"]
+
+[[challenge]]
+id = "r073"
+boss = false
+depth = 1
+stage = 2
+stage_type = 2
+seed = "QCBA 7DNQ"
+goto = "d.159"
+room_type = 1
+variant = 159
+shape = 1
+room_name = ""
+enemies = 4
+items = [469, 440]
+item_names = ["#DEPRESSION_NAME", "#KIDNEY_STONE_NAME"]
+
+[[challenge]]
+id = "r074"
+boss = false
+depth = 2
+stage = 4
+stage_type = 4
+seed = "P3R8 89A2"
+goto = "d.433"
+room_type = 1
+variant = 433
+shape = 1
+room_name = "New Room"
+enemies = 1
+items = [160, 449, 697, 600]
+item_names = ["#CRACK_THE_SKY_NAME", "#METAL_PLATE_NAME", "#VANISHING_TWIN_NAME", "#EYE_DROPS_NAME"]
+
+[[challenge]]
+id = "r075"
+boss = true
+depth = 3
+stage = 5
+stage_type = 1
+seed = "0A1K Q1NL"
+goto = "s.boss.1061"
+room_type = 5
+variant = 1061
+shape = 1
+room_name = "Mom"
+enemies = 5
+items = [644, 663, 690, 540, 564, 665]
+item_names = ["#CONSOLATION_PRIZE_NAME", "#TOOTH_AND_NAIL_NAME", "#BELLY_JELLY_NAME", "#FLAT_STONE_NAME", "#A_BAR_OF_SOAP_NAME", "#GUPPYS_EYE_NAME"]
+
+[[challenge]]
+id = "r076"
+boss = false
+depth = 4
+stage = 8
+stage_type = 4
+seed = "DCZG 9PX1"
+goto = "d.290"
+room_type = 1
+variant = 290
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [142, 609, 140, 533, 342, 345, 495, 558]
+item_names = ["#SCAPULAR_NAME", "#ETERNAL_D6_NAME", "#BOBS_CURSE_NAME", "#TRISAGION_NAME", "#BLUE_CAP_NAME", "#SYNTHOIL_NAME", "#GHOST_PEPPER_NAME", "#EYE_SORE_NAME"]
+
+[[challenge]]
+id = "r077"
+boss = false
+depth = 5
+stage = 10
+stage_type = 1
+seed = "DCZG 9PX1"
+goto = "d.289"
+room_type = 1
+variant = 289
+shape = 3
+room_name = "New Room"
+enemies = 3
+items = [117, 433, 568, 343, 242, 128, 618, 428, 204, 639]
+item_names = ["#DEAD_BIRD_NAME", "#MY_SHADOW_NAME", "#DIVINE_INTERVENTION_NAME", "#LATCH_KEY_NAME", "#INFAMY_NAME", "#FOREVER_ALONE_NAME", "#ROTTEN_TOMATO_NAME", "#PJS_NAME", "#FANNY_PACK_NAME", "#YUCK_HEART_NAME"]
+
+[[challenge]]
+id = "r078"
+boss = false
+depth = 6
+stage = 11
+stage_type = 1
+seed = "E06Q 8L80"
+goto = "d.28"
+room_type = 1
+variant = 28
+shape = 1
+room_name = ""
+enemies = 4
+items = [561, 453, 125, 681, 402, 190, 616, 675, 92, 722, 173, 647]
+item_names = ["#ALMOND_MILK_NAME", "#COMPOUND_FRACTURE_NAME", "#BOBBYBOMB_NAME", "#LIL_PORTAL_NAME", "#CHAOS_NAME", "#PYRO_NAME", "#BIRDS_EYE_NAME", "#CRACKED_ORB_NAME", "#SUPER_BANDAGE_NAME", "#ANIMA_SOLA_NAME", "#MITRE_NAME", "#4_5_VOLT_NAME"]
+
+[[challenge]]
+id = "r079"
+boss = false
+depth = 1
+stage = 2
+stage_type = 2
+seed = "QCBA 7DNQ"
+goto = "d.1125"
+room_type = 1
+variant = 1125
+shape = 1
+room_name = "New Room"
+enemies = 6
+items = [85, 573]
+item_names = ["#DECK_OF_CARDS_NAME", "#IMMACULATE_HEART_NAME"]
+
+[[challenge]]
+id = "r080"
+boss = true
+depth = 2
+stage = 3
+stage_type = 4
+seed = "DCZG 9PX1"
+goto = "s.boss.5213"
+room_type = 5
+variant = 5213
+shape = 4
+room_name = "Great Gideon"
+enemies = 1
+items = [266, 253, 131, 79]
+item_names = ["#JUICY_SACK_NAME", "#MAGIC_SCAB_NAME", "#BOMB_BAG_NAME", "#THE_MARK_NAME"]
+
+[[challenge]]
+id = "r081"
+boss = false
+depth = 3
+stage = 5
+stage_type = 5
+seed = "4E1X JPG3"
+goto = "d.434"
+room_type = 1
+variant = 434
+shape = 1
+room_name = "New Room"
+enemies = 8
+items = [497, 220, 364, 103, 528, 351]
+item_names = ["#CAMO_UNDIES_NAME", "#SAD_BOMBS_NAME", "#FRIEND_ZONE_NAME", "#THE_COMMON_COLD_NAME", "#ANGELIC_PRISM_NAME", "#MEGA_BEAN_NAME"]
+
+[[challenge]]
+id = "r082"
+boss = false
+depth = 4
+stage = 7
+stage_type = 2
+seed = "DCZG 9PX1"
+goto = "d.1122"
+room_type = 1
+variant = 1122
+shape = 1
+room_name = "New Room"
+enemies = 7
+items = [487, 266, 207, 505, 496, 391, 658, 14]
+item_names = ["#POTATO_PEELER_NAME", "#JUICY_SACK_NAME", "#BALL_OF_BANDAGES_NAME", "#POKE_GO_NAME", "#EUTHANASIA_NAME", "#BETRAYAL_NAME", "#GIANT_CELL_NAME", "#ROID_RAGE_NAME"]
+
+[[challenge]]
+id = "r083"
+boss = false
+depth = 5
+stage = 10
+stage_type = 0
+seed = "P4JP 46BY"
+goto = "d.500"
+room_type = 1
+variant = 500
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [223, 272, 408, 417, 625, 341, 92, 141, 554, 302]
+item_names = ["#PYROMANIAC_NAME", "#BBF_NAME", "#ATHAME_NAME", "#SUCCUBUS_NAME", "#MEGA_MUSH_NAME", "#TORN_PHOTO_NAME", "#SUPER_BANDAGE_NAME", "#PAGEANT_BOY_NAME", "#2SPOOKY_NAME", "#LEO_NAME"]
+
+[[challenge]]
+id = "r084"
+boss = false
+depth = 6
+stage = 11
+stage_type = 0
+seed = "4E1X JPG3"
+goto = "d.110"
+room_type = 1
+variant = 110
+shape = 1
+room_name = "New Room (copy)"
+enemies = 2
+items = [38, 592, 180, 617, 413, 228, 141, 185, 716, 253, 374, 443]
+item_names = ["#TAMMYS_HEAD_NAME", "#TERRA_NAME", "#THE_BLACK_BEAN_NAME", "#LODESTONE_NAME", "#IMMACULATE_CONCEPTION_NAME", "#MOMS_PERFUME_NAME", "#PAGEANT_BOY_NAME", "#DEAD_DOVE_NAME", "#KEEPERS_SACK_NAME", "#MAGIC_SCAB_NAME", "#HOLY_LIGHT_NAME", "#APPLE_NAME"]
+
+[[challenge]]
+id = "r085"
+boss = true
+depth = 1
+stage = 1
+stage_type = 0
+seed = "E06Q 8L80"
+goto = "s.boss.5161"
+room_type = 5
+variant = 5161
+shape = 1
+room_name = "Baby Plum"
+enemies = 1
+items = [387, 142]
+item_names = ["#CENSER_NAME", "#SCAPULAR_NAME"]
+
+[[challenge]]
+id = "r086"
+boss = false
+depth = 2
+stage = 3
+stage_type = 2
+seed = "62PL FVM6"
+goto = "d.598"
+room_type = 1
+variant = 598
+shape = 1
+room_name = "New Room (copy)"
+enemies = 4
+items = [710, 236, 119, 46]
+item_names = ["#BAG_OF_CRAFTING_NAME", "#E_COLI_NAME", "#BLOOD_BAG_NAME", "#LUCKY_FOOT_NAME"]
+
+[[challenge]]
+id = "r087"
+boss = false
+depth = 3
+stage = 6
+stage_type = 0
+seed = "P4JP 46BY"
+goto = "d.1017"
+room_type = 1
+variant = 1017
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [18, 707, 82, 13, 279, 529]
+item_names = ["#A_DOLLAR_NAME", "#SUPPER_NAME", "#LORD_OF_THE_PIT_NAME", "#THE_VIRUS_NAME", "#BIG_FAN_NAME", "#POP_NAME"]
+
+[[challenge]]
+id = "r088"
+boss = false
+depth = 4
+stage = 7
+stage_type = 4
+seed = "P4JP 46BY"
+goto = "d.341"
+room_type = 1
+variant = 341
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = [413, 141, 319, 641, 27, 50, 113, 111]
+item_names = ["#IMMACULATE_CONCEPTION_NAME", "#PAGEANT_BOY_NAME", "#CAINS_OTHER_EYE_NAME", "#AKELDAMA_NAME", "#WOODEN_SPOON_NAME", "#STEVEN_NAME", "#DEMON_BABY_NAME", "#THE_BEAN_NAME"]
+
+[[challenge]]
+id = "r089"
+boss = false
+depth = 5
+stage = 10
+stage_type = 0
+seed = "DCZG 9PX1"
+goto = "d.143"
+room_type = 1
+variant = 143
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [612, 478, 430, 599, 150, 116, 63, 368, 457, 246]
+item_names = ["#LOST_SOUL_NAME", "#PAUSE_NAME", "#PAPA_FLY_NAME", "#VOODOO_HEAD_NAME", "#TOUGH_LOVE_NAME", "#9_VOLT_NAME", "#THE_BATTERY_NAME", "#EPIPHORA_NAME", "#CONE_HEAD_NAME", "#BLUE_MAP_NAME"]
+
+[[challenge]]
+id = "r090"
+boss = true
+depth = 6
+stage = 11
+stage_type = 1
+seed = "P3R8 89A2"
+goto = "s.boss.3393"
+room_type = 5
+variant = 3393
+shape = 1
+room_name = "???"
+enemies = 1
+items = [459, 50, 684, 264, 403, 336, 154, 600, 253, 81, 692, 494]
+item_names = ["#SINUS_INFECTION_NAME", "#STEVEN_NAME", "#HUNGRY_SOUL_NAME", "#SMART_FLY_NAME", "#SPIDER_MOD_NAME", "#DEAD_ONION_NAME", "#CHEMICAL_PEEL_NAME", "#EYE_DROPS_NAME", "#MAGIC_SCAB_NAME", "#DEAD_CAT_NAME", "#SANGUINE_BOND_NAME", "#JACOBS_LADDER_NAME"]
+
+[[challenge]]
+id = "r091"
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "E06Q 8L80"
+goto = "d.199"
+room_type = 1
+variant = 199
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [650, 234]
+item_names = ["#PLUM_FLUTE_NAME", "#INFESTATION_2_NAME"]
+
+[[challenge]]
+id = "r092"
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "QCBA 7DNQ"
+goto = "d.349"
+room_type = 1
+variant = 349
+shape = 6
+room_name = "New Room"
+enemies = 8
+items = [17, 710, 566, 387]
+item_names = ["#SKELETON_KEY_NAME", "#BAG_OF_CRAFTING_NAME", "#DREAM_CATCHER_NAME", "#CENSER_NAME"]
+
+[[challenge]]
+id = "r093"
+boss = false
+depth = 3
+stage = 5
+stage_type = 5
+seed = "0A1K Q1NL"
+goto = "d.308"
+room_type = 1
+variant = 308
+shape = 1
+room_name = "New Room"
+enemies = 7
+items = [153, 553, 332, 496, 5, 165]
+item_names = ["#MUTANT_SPIDER_NAME", "#MUCORMYCOSIS_NAME", "#LAZARUS_RAGS_NAME", "#EUTHANASIA_NAME", "#MY_REFLECTION_NAME", "#CATONINETAILS_NAME"]
+
+[[challenge]]
+id = "r094"
+boss = false
+depth = 4
+stage = 7
+stage_type = 4
+seed = "FLPF XNP8"
+goto = "d.335"
+room_type = 1
+variant = 335
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [522, 698, 71, 674, 74, 310, 237, 455]
+item_names = ["#TELEKINESIS_NAME", "#TWISTED_PAIR_NAME", "#MINI_MUSH_NAME", "#SPIRIT_SHACKLES_NAME", "#A_QUARTER_NAME", "#EVES_MASCARA_NAME", "#DEATHS_TOUCH_NAME", "#DADS_LOST_COIN_NAME"]
+
+[[challenge]]
+id = "r095"
+boss = true
+depth = 5
+stage = 10
+stage_type = 1
+seed = "DCZG 9PX1"
+goto = "s.boss.3382"
+room_type = 5
+variant = 3382
+shape = 1
+room_name = "Isaac"
+enemies = 1
+items = [285, 81, 381, 661, 344, 13, 112, 268, 473, 610]
+item_names = ["#D10_NAME", "#DEAD_CAT_NAME", "#EDENS_BLESSING_NAME", "#QUINTS_NAME", "#MATCH_BOOK_NAME", "#THE_VIRUS_NAME", "#GUARDIAN_ANGEL_NAME", "#ROTTEN_BABY_NAME", "#BIG_CHUBBY_NAME", "#BIRD_CAGE_NAME"]
+
+[[challenge]]
+id = "r096"
+boss = false
+depth = 6
+stage = 11
+stage_type = 0
+seed = "P4JP 46BY"
+goto = "d.44"
+room_type = 1
+variant = 44
+shape = 4
+room_name = "New Room"
+enemies = 6
+items = [151, 594, 392, 583, 184, 132, 39, 50, 675, 645, 101, 584]
+item_names = ["#THE_MULLIGAN_NAME", "#JUPITER_NAME", "#ZODIAC_NAME", "#ROCKET_IN_A_JAR_NAME", "#HOLY_GRAIL_NAME", "#A_LUMP_OF_COAL_NAME", "#MOMS_BRA_NAME", "#STEVEN_NAME", "#CRACKED_ORB_NAME", "#TINYTOMA_NAME", "#THE_HALO_NAME", "#BOOK_OF_VIRTUES_NAME"]
+
+[[challenge]]
+id = "r097"
+boss = false
+depth = 1
+stage = 1
+stage_type = 0
+seed = "0A1K Q1NL"
+goto = "d.1075"
+room_type = 1
+variant = 1075
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = [290, 708]
+item_names = ["#THE_JAR_NAME", "#STAPLER_NAME"]
+
+[[challenge]]
+id = "r098"
+boss = false
+depth = 2
+stage = 3
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.562"
+room_type = 1
+variant = 562
+shape = 6
+room_name = "New Room (wide)"
+enemies = 8
+items = [299, 16, 98, 398]
+item_names = ["#TAURUS_NAME", "#RAW_LIVER_NAME", "#THE_RELIC_NAME", "#GODS_FLESH_NAME"]
+
+[[challenge]]
+id = "r099"
+boss = false
+depth = 3
+stage = 5
+stage_type = 0
+seed = "0A1K Q1NL"
+goto = "d.315"
+room_type = 1
+variant = 315
+shape = 4
+room_name = "New Room"
+enemies = 8
+items = [646, 616, 578, 141, 446, 423]
+item_names = ["#BRIMSTONE_BOMBS_NAME", "#BIRDS_EYE_NAME", "#FREE_LEMONADE_NAME", "#PAGEANT_BOY_NAME", "#DEAD_TOOTH_NAME", "#CIRCLE_OF_PROTECTION_NAME"]
+
+[[challenge]]
+id = "r100"
+boss = true
+depth = 4
+stage = 7
+stage_type = 2
+seed = "P3R8 89A2"
+goto = "s.boss.1074"
+room_type = 5
+variant = 1074
+shape = 1
+room_name = "Scolex"
+enemies = 3
+items = [362, 549, 385, 333, 660, 18, 532, 344]
+item_names = ["#LIL_CHEST_NAME", "#BRITTLE_BONES_NAME", "#BUMBO_NAME", "#THE_MIND_NAME", "#CARD_READING_NAME", "#A_DOLLAR_NAME", "#LACHRYPHAGY_NAME", "#MATCH_BOOK_NAME"]
+
+[[challenge]]
+id = "r101"
+boss = false
+depth = 5
+stage = 10
+stage_type = 1
+seed = "4E1X JPG3"
+goto = "d.0"
+room_type = 1
+variant = 0
+shape = 1
+room_name = ""
+enemies = 4
+items = [199, 359, 8, 148, 562, 166, 549, 122, 581, 531]
+item_names = ["#MOMS_KEY_NAME", "#8_INCH_NAILS_NAME", "#BROTHER_BOBBY_NAME", "#INFESTATION_NAME", "#ROCK_BOTTOM_NAME", "#D20_NAME", "#BRITTLE_BONES_NAME", "#WHORE_OF_BABYLON_NAME", "#PSY_FLY_NAME", "#HAEMOLACRIA_NAME"]
+
+[[challenge]]
+id = "r102"
+boss = false
+depth = 6
+stage = 11
+stage_type = 1
+seed = "P4JP 46BY"
+goto = "d.100"
+room_type = 1
+variant = 100
+shape = 1
+room_name = "New Room (copy)"
+enemies = 2
+items = [452, 508, 36, 634, 520, 409, 251, 302, 141, 525, 204, 599]
+item_names = ["#VARICOSE_VEINS_NAME", "#MOMS_RAZOR_NAME", "#THE_POOP_NAME", "#PURGATORY_NAME", "#JUMPER_CABLES_NAME", "#EMPTY_VESSEL_NAME", "#STARTER_DECK_NAME", "#LEO_NAME", "#PAGEANT_BOY_NAME", "#LEPROSY_NAME", "#FANNY_PACK_NAME", "#VOODOO_HEAD_NAME"]
+
+[[challenge]]
+id = "r103"
+boss = false
+depth = 1
+stage = 1
+stage_type = 1
+seed = "DCZG 9PX1"
+goto = "d.98"
+room_type = 1
+variant = 98
+shape = 1
+room_name = ""
+enemies = 1
+items = [578, 691]
+item_names = ["#FREE_LEMONADE_NAME", "#SACRED_ORB_NAME"]
+
+[[challenge]]
+id = "r104"
+boss = false
+depth = 2
+stage = 4
+stage_type = 4
+seed = "P4JP 46BY"
+goto = "d.10023"
+room_type = 1
+variant = 10023
+shape = 1
+room_name = "Knife Piece Room"
+enemies = 2
+items = [147, 708, 237, 372]
+item_names = ["#NOTCHED_AXE_NAME", "#STAPLER_NAME", "#DEATHS_TOUCH_NAME", "#CHARGED_BABY_NAME"]
+
+[[challenge]]
+id = "r105"
+boss = true
+depth = 3
+stage = 6
+stage_type = 2
+seed = "QCBA 7DNQ"
+goto = "s.boss.1062"
+room_type = 5
+variant = 1062
+shape = 1
+room_name = "Mom"
+enemies = 5
+items = [645, 407, 553, 377, 275, 596]
+item_names = ["#TINYTOMA_NAME", "#PURITY_NAME", "#MUCORMYCOSIS_NAME", "#BURSTING_SACK_NAME", "#LIL_BRIMSTONE_NAME", "#URANUS_NAME"]
+
+[[challenge]]
+id = "r106"
+boss = false
+depth = 4
+stage = 8
+stage_type = 1
+seed = "62PL FVM6"
+goto = "d.879"
+room_type = 1
+variant = 879
+shape = 1
+room_name = "New Room"
+enemies = 6
+items = [208, 374, 387, 158, 194, 308, 460, 258]
+item_names = ["#CHAMPION_BELT_NAME", "#HOLY_LIGHT_NAME", "#CENSER_NAME", "#CRYSTAL_BALL_NAME", "#MAGIC_8_BALL_NAME", "#AQUARIUS_NAME", "#GLAUCOMA_NAME", "#MISSING_NO_NAME"]
+
+[[challenge]]
+id = "r107"
+boss = false
+depth = 5
+stage = 10
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.466"
+room_type = 1
+variant = 466
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [330, 198, 586, 387, 120, 426, 574, 224, 458, 317]
+item_names = ["#SOY_MILK_NAME", "#BOX_NAME", "#THE_STAIRWAY_NAME", "#CENSER_NAME", "#ODD_MUSHROOM_THIN_NAME", "#OBSESSED_FAN_NAME", "#MONSTRANCE_NAME", "#CRICKETS_BODY_NAME", "#BELLY_BUTTON_NAME", "#MYSTERIOUS_LIQUID_NAME"]
+
+[[challenge]]
+id = "r108"
+boss = false
+depth = 6
+stage = 11
+stage_type = 1
+seed = "4E1X JPG3"
+goto = "d.101"
+room_type = 1
+variant = 101
+shape = 1
+room_name = "New Room (copy)"
+enemies = 5
+items = [260, 641, 397, 215, 686, 145, 590, 565, 436, 209, 24, 152]
+item_names = ["#BLACK_CANDLE_NAME", "#AKELDAMA_NAME", "#TRACTOR_BEAM_NAME", "#GOAT_HEAD_NAME", "#SOUL_LOCKET_NAME", "#GUPPYS_HEAD_NAME", "#MERCURIUS_NAME", "#BLOOD_PUPPY_NAME", "#MILK_NAME", "#BUTT_BOMBS_NAME", "#DESSERT_NAME", "#TECHNOLOGY_2_NAME"]
+
+[[challenge]]
+id = "r109"
+boss = false
+depth = 1
+stage = 2
+stage_type = 2
+seed = "62PL FVM6"
+goto = "d.1049"
+room_type = 1
+variant = 1049
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [68, 372]
+item_names = ["#TECHNOLOGY_NAME", "#CHARGED_BABY_NAME"]
+
+[[challenge]]
+id = "r110"
+boss = true
+depth = 2
+stage = 3
+stage_type = 0
+seed = "SX98 W3WE"
+goto = "s.boss.1030"
+room_type = 5
+variant = 1030
+shape = 1
+room_name = "Chub"
+enemies = 5
+items = [54, 362, 149, 283]
+item_names = ["#TREASURE_MAP_NAME", "#LIL_CHEST_NAME", "#IPECAC_NAME", "#D100_NAME"]
+
+[[challenge]]
+id = "r111"
+boss = false
+depth = 3
+stage = 5
+stage_type = 5
+seed = "61EQ J7EW"
+goto = "d.486"
+room_type = 1
+variant = 486
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [701, 440, 257, 111, 731, 374]
+item_names = ["#ISAACS_TOMB_NAME", "#KIDNEY_STONE_NAME", "#FIRE_MIND_NAME", "#THE_BEAN_NAME", "#STYE_NAME", "#HOLY_LIGHT_NAME"]
+
+[[challenge]]
+id = "r112"
+boss = false
+depth = 4
+stage = 7
+stage_type = 4
+seed = "P4JP 46BY"
+goto = "d.249"
+room_type = 1
+variant = 249
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [649, 645, 732, 504, 558, 454, 257, 664]
+item_names = ["#FRUITY_PLUM_NAME", "#TINYTOMA_NAME", "#MOMS_RING_NAME", "#BROWN_NUGGET_NAME", "#EYE_SORE_NAME", "#POLYDACTYLY_NAME", "#FIRE_MIND_NAME", "#BINGE_EATER_NAME"]
+
+[[challenge]]
+id = "r113"
+boss = false
+depth = 5
+stage = 10
+stage_type = 1
+seed = "DCZG 9PX1"
+goto = "d.2"
+room_type = 1
+variant = 2
+shape = 1
+room_name = ""
+enemies = 5
+items = [720, 594, 272, 302, 449, 519, 377, 266, 350, 634]
+item_names = ["#EVERYTHING_JAR_NAME", "#JUPITER_NAME", "#BBF_NAME", "#LEO_NAME", "#METAL_PLATE_NAME", "#LIL_DELIRIUM_NAME", "#BURSTING_SACK_NAME", "#JUICY_SACK_NAME", "#TOXIC_SHOCK_NAME", "#PURGATORY_NAME"]
+
+[[challenge]]
+id = "r114"
+boss = false
+depth = 6
+stage = 11
+stage_type = 1
+seed = "4E1X JPG3"
+goto = "d.186"
+room_type = 1
+variant = 186
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [566, 277, 187, 359, 258, 116, 407, 47, 691, 350, 185, 379]
+item_names = ["#DREAM_CATCHER_NAME", "#LIL_HAUNT_NAME", "#GUPPYS_HAIRBALL_NAME", "#8_INCH_NAILS_NAME", "#MISSING_NO_NAME", "#9_VOLT_NAME", "#PURITY_NAME", "#DOCTORS_REMOTE_NAME", "#SACRED_ORB_NAME", "#TOXIC_SHOCK_NAME", "#DEAD_DOVE_NAME", "#PUPULA_DUPLEX_NAME"]
+
+[[challenge]]
+id = "r115"
+boss = true
+depth = 1
+stage = 2
+stage_type = 4
+seed = "P4JP 46BY"
+goto = "s.boss.5181"
+room_type = 5
+variant = 5181
+shape = 1
+room_name = "Wormwood"
+enemies = 1
+items = [100, 604]
+item_names = ["#LITTLE_STEVEN_NAME", "#MOMS_BRACELET_NAME"]
+
+[[challenge]]
+id = "r116"
+boss = false
+depth = 2
+stage = 3
+stage_type = 0
+seed = "G12B TQNY"
+goto = "d.396"
+room_type = 1
+variant = 396
+shape = 4
+room_name = "New Room"
+enemies = 4
+items = [107, 322, 409, 244]
+item_names = ["#THE_PINKING_SHEARS_NAME", "#MONGO_BABY_NAME", "#EMPTY_VESSEL_NAME", "#TECH5_NAME"]
+
+[[challenge]]
+id = "r117"
+boss = false
+depth = 3
+stage = 6
+stage_type = 2
+seed = "E06Q 8L80"
+goto = "d.897"
+room_type = 1
+variant = 897
+shape = 2
+room_name = "New Room"
+enemies = 3
+items = [397, 304, 652, 658, 66, 53]
+item_names = ["#TRACTOR_BEAM_NAME", "#LIBRA_NAME", "#CUBE_BABY_NAME", "#GIANT_CELL_NAME", "#THE_HOURGLASS_NAME", "#MAGNETO_NAME"]
+
+[[challenge]]
+id = "r118"
+boss = false
+depth = 4
+stage = 8
+stage_type = 2
+seed = "62PL FVM6"
+goto = "d.592"
+room_type = 1
+variant = 592
+shape = 1
+room_name = "New Room (copy)"
+enemies = 3
+items = [489, 149, 456, 362, 600, 612, 399, 392]
+item_names = ["#D_INFINITY_NAME", "#IPECAC_NAME", "#MIDNIGHT_SNACK_NAME", "#LIL_CHEST_NAME", "#EYE_DROPS_NAME", "#LOST_SOUL_NAME", "#MAW_OF_THE_VOID_NAME", "#ZODIAC_NAME"]
+
+[[challenge]]
+id = "r119"
+boss = false
+depth = 5
+stage = 10
+stage_type = 1
+seed = "4E1X JPG3"
+goto = "d.352"
+room_type = 1
+variant = 352
+shape = 1
+room_name = "New Room"
+enemies = 6
+items = [291, 360, 535, 304, 23, 693, 196, 497, 141, 520]
+item_names = ["#FLUSH_NAME", "#INCUBUS_NAME", "#BLANKET_NAME", "#LIBRA_NAME", "#DINNER_NAME", "#THE_SWARM_NAME", "#SQUEEZY_NAME", "#CAMO_UNDIES_NAME", "#PAGEANT_BOY_NAME", "#JUMPER_CABLES_NAME"]
+
+[[challenge]]
+id = "r120"
+boss = true
+depth = 6
+stage = 11
+stage_type = 1
+seed = "4E1X JPG3"
+goto = "s.boss.3390"
+room_type = 5
+variant = 3390
+shape = 1
+room_name = "???"
+enemies = 1
+items = [710, 549, 376, 581, 261, 570, 417, 519, 531, 677, 495, 562]
+item_names = ["#BAG_OF_CRAFTING_NAME", "#BRITTLE_BONES_NAME", "#RESTOCK_NAME", "#PSY_FLY_NAME", "#PROPTOSIS_NAME", "#PLAYDOUGH_COOKIE_NAME", "#SUCCUBUS_NAME", "#LIL_DELIRIUM_NAME", "#HAEMOLACRIA_NAME", "#ASTRAL_PROJECTION_NAME", "#GHOST_PEPPER_NAME", "#ROCK_BOTTOM_NAME"]
