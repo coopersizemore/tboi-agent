@@ -56,12 +56,15 @@ def main(argv: list[str] | None = None) -> None:
         names.append(str(desc.get("meta", {}).get("name")
                          or policy_file(p).parent.name))
         print(f"{p}: clear {r['clear_rate']:.1%}  hits/room {r['hits_per_room']:.2f}  "
-              f"deaths {r['death_rate']:.1%}  steps/room {r['steps_per_room']:.0f}", flush=True)
+              f"deaths {r['death_rate']:.1%}  steps/room {r['steps_per_room']:.0f}  "
+              f"wasted tears/room {r['blocked_per_room']:.1f}", flush=True)
     print(f"\n{args.rooms} sim rooms, seed {args.seed}, greedy\n")
-    print("| policy | clear | hits/room | deaths | steps/room |\n|---|---|---|---|---|")
+    print("| policy | clear | hits/room | deaths | steps/room | wasted tears/room |\n"
+          "|---|---|---|---|---|---|")
     for p, r in rows:
         print(f"| `{p}` | {r['clear_rate']:.1%} | {r['hits_per_room']:.2f} | "
-              f"{r['death_rate']:.1%} | {r['steps_per_room']:.0f} |")
+              f"{r['death_rate']:.1%} | {r['steps_per_room']:.0f} | "
+              f"{r['blocked_per_room']:.1f} |")
     if not args.no_save:
         path = save(rows, names, args.rooms, args.seed, args.set)
         print(f"\nsaved {path}")

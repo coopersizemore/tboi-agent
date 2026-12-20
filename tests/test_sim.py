@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -120,7 +122,7 @@ def test_reset_and_step_are_jittable_and_vmappable():
         assert obs[name].shape == (8, *shape), name
         assert obs[name].dtype == np.dtype(dtype), name
     assert r.shape == d.shape == (8,)
-    assert set(info) == {"hits", "dealt", "cleared", "dead", "timeout"}
+    assert set(info) == {"hits", "dealt", "cleared", "dead", "timeout", "blocked"}
 
 
 def test_reset_is_deterministic_and_varies_with_key():
@@ -531,6 +533,57 @@ def test_reset_rolls_chargers_and_guards():
     assert {C.GUARD_TIMED, C.GUARD_NEAR, C.GUARD_NEVER} <= set(guard.tolist())
     assert (arch[guard == C.GUARD_NEAR] == C.ARCH_SHOOTER).all()
     assert (np.asarray(states.en_guard)[:, 0] != C.GUARD_NEVER).all()      # one killable
+
+
+def test_tears_into_a_closed_guard_cost_a_little_and_open_ones_dont():
+    closed = scene([dict(col=10, row=4, arch=C.ARCH_SHOOTER, guard=C.GUARD_TIMED, open=0.0,
+                         gtimer=1000.0, hp=10.0)])
+    _, out = _shoot_at_enemy(closed, 30)
+    blocked = sum(float(o[3]["blocked"]) for o in out)
+    assert blocked >= 3
+    assert sum(o[1] for o in out) == pytest.approx(
+        30 * OPEN.reward_time + OPEN.reward_blocked * blocked, abs=1e-4)
+    opened = scene([dict(col=10, row=4, arch=C.ARCH_CHASER, speed=0.0, guard=C.GUARD_TIMED,
+                         open=1.0, gtimer=1000.0, hp=1000.0)])
+    _, out = _shoot_at_enemy(opened, 30)
+    assert sum(float(o[3]["blocked"]) for o in out) == 0.0
+    assert sum(o[1] for o in out) > 30 * OPEN.reward_time                  # damage pays
+
+
+def test_corridor_room_is_a_connected_maze_with_hosts_far_off():
+    from sim import room as R
+    cfg = dataclasses.replace(OPEN, n_enemies=(3, 3), corridor_prob=1.0,
+                              corridor_keep=(1.0, 1.0), corridor_host_prob=1.0,
+                              pit_density=(0.2, 0.2))
+    for i in range(6):
+        s, _ = reset(jax.random.PRNGKey(i), cfg)
+        t = np.asarray(s.tiles)
+        inner = t[1:C.ROOM_H - 1, 1:C.ROOM_W - 1]
+        assert (inner[1::2, 1::2] == C.ROCK).all()                # pillars
+        assert not (t == C.PIT).any()
+        # A perfect maze on 4 x 7 cells: 45 walls between cells, 27 carved; the tiles
+        # just inside the (absent) doors are always cleared, so up to 4 fewer.
+        assert 32 <= int((inner == C.ROCK).sum()) <= 18 + 18
+        pc, pr = R.tile_of(s.pl_pos)
+        start = np.zeros_like(t, bool)
+        start[int(pr), int(pc)] = True
+        reach = np.asarray(R.flood(jnp.asarray(start), jnp.asarray(t == C.FLOOR)))
+        assert (reach == (t == C.FLOOR)).all()                    # every corridor connects
+        alive = np.asarray(s.en_alive)
+        assert (np.asarray(s.en_arch)[alive] == C.ARCH_SHOOTER).all()
+        assert (np.asarray(s.en_guard)[alive] == C.GUARD_NEAR).all()
+        for e in np.flatnonzero(alive):
+            ec, er = (int(v) for v in R.tile_of(s.en_pos[e]))
+            assert np.hypot(ec - int(pc), er - int(pr)) >= cfg.wanderer_far - 0.5
+
+
+def test_corridors_and_hosts_only_in_1x1_rooms():
+    cfg = C.SimConfig(shape_probs=only(6), corridor_prob=1.0, corridor_host_prob=1.0,
+                      arch_probs=(1.0, 0, 0, 0, 0, 0), guard_probs=(1.0, 0, 0, 0),
+                      rock_density=(0.0, 0.0))
+    s, _ = reset(jax.random.PRNGKey(0), cfg)
+    assert not (np.asarray(s.tiles) == C.ROCK).any()
+    assert (np.asarray(s.en_arch)[np.asarray(s.en_alive)] == C.ARCH_CHASER).all()
 
 
 # --------------------------------------------------------------------------- v1.4: room shapes

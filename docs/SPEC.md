@@ -712,6 +712,12 @@ No time estimates: each milestone is done when its exit criteria pass.
 - `ppo-v17-200m` (200M steps from `ppo-v16-200m/best.npz`, lr 1e-4, ~1 h) on the final v1.7 (base 20-80 updates, dash 0.65): 1024 default rooms 88.1% / 0.60 hits / 2.1% deaths vs v16 86.8% / 0.75 / 2.8%; boss-only rooms 69.8% / 1.26 / 6.2% vs v16 67.3% / 1.63 / 7.9%. Real-game evals queued after v16's.
 - Sim tests: the two sim test files clear JAX's compile cache per module; together they hit WSL's memory-map limit (65530) and LLVM failed with "Cannot allocate memory".
 
+**Sim v1.8 (2026-12-20): rock corridors with Hosts, and a cost for wasted tears** (in the game the policies still struggle to reach Hosts behind rocks, and they keep firing at closed ones).
+- *Corridor rooms:* 25% of 1x1 rooms (`corridor_prob`, about 11% of all rooms) replace the scattered rocks with a maze of 1-tile corridors: a binary-tree maze on the floor tiles with even offsets (4 x 7 cells, all connected), rock pillars between cells, and each wall between two cells kept with probability 0.6-1.0 (`corridor_keep`; gaps make loops). Mirrored at random; no pits (one would seal a corridor). Each enemy there is a Host (stationary shooter, NEAR guard) with probability 0.5, spawned at least 6 tiles from the player when it can be, so reaching a line of fire takes a path.
+- *Wasted tears:* `reward_blocked` = -0.01 per tear absorbed by an enemy that can't be hurt (a closed guard or an unkillable enemy). A landed tear earns about 0.05-0.1; misses cost nothing. `info["blocked"]`; `train.sim_eval` reports wasted tears per room.
+- No schema change (rocks and guards were already observed: `is_invulnerable`, the tile window).
+- `ppo-v17-200m` on v1.8 (1024 rooms): corridor rooms only 35.1% cleared / 0.92 hits / 5.5% deaths / 6.6 wasted tears (v13 29.7% / 1.47 / 9.0% / 9.4); with 3 minutes instead of 60 s still 38.5%, so it gets stuck rather than runs out of time. Corridors without Hosts 56.4%; Hosts with pillars only 57.0%. Default rooms 83.3% / 0.61 vs 88.1% / 0.60 with corridors off.
+
 Open: whether fine-tuning PPO policies with BC on corrections helps at all, or corrections should only steer which sim mechanics to add; anchor and correction weights; takeover in full-floor play (it would make mid-level hits human too).
 
 ### M6 — Charge weapons and active items

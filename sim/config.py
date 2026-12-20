@@ -317,6 +317,12 @@ class SimConfig:
     guard_open: tuple[float, float] = (30.0, 90.0)    # updates hurtable
     guard_closed: tuple[float, float] = (40.0, 150.0) # updates closed (NEAR: least closed time)
     guard_trigger: tuple[float, float] = (100.0, 220.0)  # NEAR: player distance that opens it
+    # Rock corridors (v1.8): a share of 1x1 rooms is a maze of 1-tile corridors (no pits),
+    # where each enemy is a Host (stationary shooter, NEAR guard) with corridor_host_prob,
+    # spawned far from the player when it can be, so reaching a line of fire takes a path.
+    corridor_prob: float = 0.25        # of 1x1 rooms
+    corridor_keep: tuple[float, float] = (0.6, 1.0)   # share of maze walls left standing
+    corridor_host_prob: float = 0.5
 
     # Creep. Logged: on screen in 4.3% of steps, median 10 blobs (trails); by blob count
     # 64% damaging, 20% slowing, 16% slippery; blob size (radius) red ~9, others 16-40;
@@ -337,3 +343,7 @@ class SimConfig:
     reward_clear: float = 1.0
     reward_time: float = -0.001
     reward_death: float = -5.0
+    # Per tear absorbed by an enemy that can't be hurt (a closed guard, an unkillable one):
+    # a nudge to hold fire or switch targets. A landed tear earns ~0.05-0.1 (its share of
+    # the room's HP); a miss costs nothing; ~60 wasted tears (10 s of firing) cost 0.6 hits.
+    reward_blocked: float = -0.01

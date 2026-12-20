@@ -97,10 +97,43 @@ def flood(start: jax.Array, passable: jax.Array, iters: int = 64) -> jax.Array:
     return jax.lax.fori_loop(0, iters, lambda _, m: _dilate(m) & passable, start & passable)
 
 
-def random_layout(key: jax.Array, cfg: C.SimConfig) -> tuple[jax.Array, jax.Array]:
+CORRIDOR_H, CORRIDOR_W = C.ROOM_H - 2, C.ROOM_W - 2     # a 1x1 room's floor: 7 x 13
+
+
+def corridor_rocks(key: jax.Array, keep: jax.Array) -> jax.Array:
+    """Rock walls that turn a 1x1 room's floor into 1-tile corridors: (GRID_H, GRID_W) bool.
+
+    A binary-tree maze on the floor tiles with even (row, col) offsets (4 x 7 cells): each
+    cell opens east or south (whichever exists), so every cell is connected. Tiles between
+    two cells stay rock with probability `keep` (gaps make loops and short cuts); tiles
+    between four cells are always rock. Mirrored at random so the maze's open edge corridors
+    can be on any side.
+    """
+    k_e, k_k, k_h, k_v = jax.random.split(key, 4)
+    ih, iw = CORRIDOR_H, CORRIDOR_W
+    ch, cw = (ih + 1) // 2, (iw + 1) // 2
+    has_e = (jnp.arange(cw) < cw - 1)[None, :]
+    has_s = (jnp.arange(ch) < ch - 1)[:, None]
+    east = jax.random.uniform(k_e, (ch, cw)) < 0.5
+    carve_e = has_e & (east | ~has_s)
+    carve_s = has_s & ~carve_e
+    open_ = jnp.zeros((ih, iw), bool).at[0::2, 0::2].set(True)
+    open_ = open_.at[0::2, 1::2].set(carve_e[:, :-1]).at[1::2, 0::2].set(carve_s[:-1, :])
+    r, c = jnp.arange(ih)[:, None] % 2, jnp.arange(iw)[None, :] % 2
+    pillar = (r == 1) & (c == 1)
+    between = (r + c == 1) & ~open_
+    rock = pillar | (between & (jax.random.uniform(k_k, (ih, iw)) < keep))
+    rock = jnp.where(jax.random.uniform(k_h) < 0.5, rock[:, ::-1], rock)
+    rock = jnp.where(jax.random.uniform(k_v) < 0.5, rock[::-1, :], rock)
+    return jnp.zeros((C.GRID_H, C.GRID_W), bool).at[1:1 + ih, 1:1 + iw].set(rock)
+
+
+def random_layout(key: jax.Array, cfg: C.SimConfig) -> tuple[jax.Array, jax.Array, jax.Array]:
     """A room of a random shape (cfg.shape_probs over config.LAYOUT_SHAPES) in a
     (GRID_H, GRID_W) grid: wall ring (and an L's inner walls), random closed doors;
-    inside random rocks, pits, poop, fireplaces and spikes. Returns (tiles, layout index)."""
+    inside random rocks, pits, poop, fireplaces and spikes. A share of 1x1 rooms
+    (cfg.corridor_prob) gets rock corridors in place of scattered rocks.
+    Returns (tiles, layout index, corridor flag)."""
     k_rd, k_pd, k_r, k_p, k_d = jax.random.split(key, 5)
     li = jax.random.categorical(jax.random.fold_in(key, 2),
                                 jnp.log(jnp.array(cfg.shape_probs, jnp.float32)))
@@ -110,6 +143,12 @@ def random_layout(key: jax.Array, cfg: C.SimConfig) -> tuple[jax.Array, jax.Arra
     rd = jax.random.uniform(k_rd, (), minval=cfg.rock_density[0], maxval=cfg.rock_density[1])
     pd = jax.random.uniform(k_pd, (), minval=cfg.pit_density[0], maxval=cfg.pit_density[1])
     rock = jax.random.uniform(k_r, tiles.shape) < rd
+    k_c = jax.random.split(jax.random.fold_in(key, 3), 3)
+    corridor = (li == 0) & (jax.random.uniform(k_c[0]) < cfg.corridor_prob)
+    keep = jax.random.uniform(k_c[1], (), minval=cfg.corridor_keep[0],
+                              maxval=cfg.corridor_keep[1])
+    rock = jnp.where(corridor, corridor_rocks(k_c[2], keep), rock)
+    pd = jnp.where(corridor, 0.0, pd)  # a pit in a 1-tile corridor would seal it off
     pit = (jax.random.uniform(k_p, tiles.shape) < pd) & ~rock
     tiles = jnp.where(~border & rock, C.ROCK, tiles)
     tiles = jnp.where(~border & pit, C.PIT, tiles)
@@ -129,7 +168,7 @@ def random_layout(key: jax.Array, cfg: C.SimConfig) -> tuple[jax.Array, jax.Arra
         tiles = tiles.at[r, c].set(jnp.where(has_door[i], C.DOOR, tiles[r, c]))
         ic, ir = inner[i, 0], inner[i, 1]
         tiles = tiles.at[ir, ic].set(jnp.where(ok[i], C.FLOOR, tiles[ir, ic]))
-    return tiles, li
+    return tiles, li, corridor
 
 
 _N8 = ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1))   # (dr, dc)
