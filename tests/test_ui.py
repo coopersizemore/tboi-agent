@@ -257,3 +257,23 @@ def test_git_rev_does_not_hang_under_a_dashboard_stdin_pipe():
     p.kill()
     assert got and got[0].startswith("rev "), "git rev-parse hung under a stdin pipe"
     assert float(got[0].split()[-1]) < 8
+
+
+def test_fighters_list_runs_by_algo_with_archived_last(tmp_path, monkeypatch):
+    import json
+    import os
+    monkeypatch.setattr(catalog, "ROOT", tmp_path)
+    for rel_dir, cfg, t in (("runs/bc-new", {"data": {}}, 30),
+                            ("runs/ppo-a", {"ppo": {"total_steps": 10}}, 20),
+                            ("runs/_archive/schema-v5/bc-old", {"data": {}}, 40)):
+        d = tmp_path / rel_dir
+        d.mkdir(parents=True)
+        (d / "config.json").write_text(json.dumps(cfg))
+        os.utime(d / "config.json", (t, t))
+    (tmp_path / "runs/ppo-a/metrics.jsonl").write_text(
+        "".join(json.dumps({"steps": s, "clear_rate": c}) + "\n" for s, c in ((5, .5), (10, .8))))
+    f = catalog.fighters()
+    assert [x["name"] for x in f] == ["human", "scripted", "bc-new", "ppo-a", "bc-old"]
+    assert [x["algo"] for x in f][2:] == ["bc", "ppo", "bc"] and f[-1]["archived"]
+    ppo = next(r for r in catalog.runs() if r["name"] == "ppo-a")
+    assert ppo["algo"] == "ppo" and ppo["ppo"]["steps"] == 10 and ppo["ppo"]["clear_rate"] == 0.8

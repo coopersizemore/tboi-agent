@@ -165,6 +165,26 @@ def unique_evals(entries: list[dict] | None = None) -> list[dict]:
 
 # ---------------------------------------------------------------- training
 
+def algo_of(cfg: dict) -> str:
+    """"ppo" (train.ppo writes a [ppo] section) or "bc"."""
+    return "ppo" if "ppo" in cfg else "bc"
+
+
+def _last_line(p: Path) -> dict:
+    if not p.exists():
+        return {}
+    for ln in reversed(p.read_text(encoding="utf-8").splitlines()):
+        if ln.strip():
+            try:
+                return json.loads(ln)
+            except json.JSONDecodeError:
+                return {}
+    return {}
+
+
+BEST_SIM = re.compile(r"Best sim eval.*?clear ([\d.]+)%, ([\d.]+) hits per room")
+
+
 def run_entry(d: Path) -> dict:
     cfg = _json(d / "config.json") or {}
     res = _json(d / "result.json") or {}
@@ -172,8 +192,21 @@ def run_entry(d: Path) -> dict:
     epochs = sum(1 for ln in metrics.read_text(encoding="utf-8").splitlines()
                  if ln.strip()) if metrics.exists() else 0
     val = res.get("val", {})
+    algo = algo_of(cfg)
+    ppo = {}
+    if algo == "ppo":
+        last = _last_line(metrics)
+        summary = d / "summary.md"
+        best = BEST_SIM.search(summary.read_text(encoding="utf-8")) if summary.exists() else None
+        ppo = {"steps": last.get("steps"), "clear_rate": last.get("clear_rate"),
+               "hits_per_ep": last.get("hits_per_ep"), "death_rate": last.get("death_rate"),
+               "target_steps": cfg.get("ppo", {}).get("total_steps"),
+               "init": cfg.get("ppo", {}).get("init"),
+               "best_clear": float(best.group(1)) / 100 if best else None,
+               "best_hpr": float(best.group(2)) if best else None,
+               "best": rel(d / "best.npz") if (d / "best.npz").exists() else None}
     return {
-        "name": d.name, "path": rel(d),
+        "name": d.name, "path": rel(d), "algo": algo, "ppo": ppo,
         "mtime": (d / "config.json").stat().st_mtime if (d / "config.json").exists() else 0,
         "data": cfg.get("data", {}).get("path"),
         "epochs": epochs, "best_epoch": res.get("best_epoch"),
@@ -192,6 +225,26 @@ def runs() -> list[dict]:
         return []
     out = [run_entry(d) for d in root.iterdir() if d.is_dir() and (d / "config.json").exists()]
     return sorted(out, key=lambda r: r["mtime"], reverse=True)
+
+
+def fighters() -> list[dict]:
+    """Everyone who can play: human, scripted, and every training run (archived
+    ones too: old sessions and evals still name them), newest run first."""
+    out = [{"name": "human", "algo": "human", "mtime": 0, "archived": False},
+           {"name": "scripted", "algo": "scripted", "mtime": 0, "archived": False}]
+    seen = {"human", "scripted"}
+    root = ROOT / "runs"
+    found = []
+    if root.exists():
+        for cfg in list(root.glob("*/config.json")) + list(root.glob("_archive/*/*/config.json")):
+            d = cfg.parent
+            found.append({"name": d.name, "algo": algo_of(_json(cfg) or {}),
+                          "mtime": cfg.stat().st_mtime, "archived": "_archive" in d.parts})
+    for f in sorted(found, key=lambda f: (f["archived"], -f["mtime"])):
+        if f["name"] not in seen:
+            seen.add(f["name"])
+            out.append(f)
+    return out
 
 
 def run_detail(name: str) -> dict:

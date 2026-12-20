@@ -202,6 +202,10 @@ def create_app(jobs: JobManager | None = None) -> FastAPI:
         except (ValueError, OSError) as e:
             raise HTTPException(404, str(e)) from e
 
+    @app.get("/api/fighters")
+    def fighters():
+        return catalog.fighters()
+
     @app.get("/api/datasets")
     def datasets():
         return catalog.datasets()
