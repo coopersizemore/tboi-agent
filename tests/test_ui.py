@@ -165,6 +165,40 @@ def test_analysis_counts_hits_and_actions_and_caches(tmp_path):
     assert analysis.cached_summary(s) == a["summary"]
 
 
+def test_eval_setup_steps_are_not_credited_to_the_scripted_fighter(tmp_path):
+    """A policy room eval: steps the eval harness drives (debug {"room_eval": ...})
+    are setup, not "scripted"; only the policy's steps count as played."""
+    from bridge.server import Controller
+
+    class FakeEval(Controller):
+        def __init__(self):
+            self.n = 0
+
+        def act(self, msg, step):
+            self.n += 1
+            return 0, 0
+
+        def debug(self):
+            if self.n <= 2 or self.n > 5:
+                return {"room_eval": "next" if self.n <= 2 else "done"}
+            return {"task": "fight", "mode": "combat", "low": "ppo-x"}
+
+    log = DemoLogger(tmp_path, session="s")
+    b = Bridge(mode="control", controller=FakeEval(), logger=log)
+    b.handle({"v": SCHEMA_VERSION, "t": "hello", "mod_version": "0.3.2"})
+    for step in range(9):
+        msg = raw_obs(step=step, frame=2 * step, npcs=[npc(9, 4)])
+        msg["mode"] = "control"
+        if step:
+            del msg["room"]["grid"]
+        b.handle(msg)
+    log.close()
+    a = analysis.analyze(tmp_path / "s")
+    assert a["summary"]["players"] == {"ppo-x": 3}
+    assert a["summary"]["setup_steps"] == 6
+    assert set(a["actions"]) == {"ppo-x"}
+
+
 def test_api_serves_commands_sessions_replay_and_refuses_outside_paths(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 

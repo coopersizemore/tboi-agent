@@ -11,6 +11,10 @@ One pass over `raw.jsonl.gz` gives:
 - the action distribution while an active enemy is in the room, per player
   (human, scripted, or the policy run's name), from the chunks' actions
 
+Steps where an eval harness drives the game (restart, seed, stage, goto, the gap
+between challenges, idling after the suite) are "setup": nobody plays them, so
+they are left out of `players` (counted in `setup_steps`) and of the actions.
+
 The result is cached in `<session>/.ui_analysis.json`, keyed on the raw log's
 size and mtime, so each session is read once.
 """
@@ -30,7 +34,7 @@ from bridge import schema as S
 from bridge.logger import load_session, read_raw
 from tools.perf import table as perf_table
 
-VERSION = 1
+VERSION = 2
 CACHE = ".ui_analysis.json"
 ENUMS = Path(r"C:\Program Files (x86)\Steam\steamapps\common\The Binding of Isaac Rebirth"
              r"\resources\scripts\enums.lua")
@@ -95,10 +99,16 @@ def analyze(session: Path, use_cache: bool = True) -> dict:
     return d
 
 
+SETUP = "setup"
+
+
 def _player(control: bool, dbg: dict | None) -> str:
     if not control:
         return "human"
-    return (dbg or {}).get("low") or "scripted"
+    dbg = dbg or {}
+    if "room_eval" in dbg or "eval" in dbg:     # an eval controller between runs
+        return SETUP
+    return dbg.get("low") or "scripted"
 
 
 def _analyze(session: Path) -> dict:
@@ -195,6 +205,7 @@ def _analyze(session: Path) -> dict:
     fps = [r["fps"] for r in perf if r["fps"]]
     real_hits = [h for h in hits if h["class"] == "hit"]
     pl = Counter(players)
+    setup_steps = pl.pop(SETUP, 0)
     summary = {
         "mod": mod, "steps": step,
         "minutes": round((walls[-1] - walls[0]) / 60, 1) if len(walls) > 1 else 0,
@@ -204,6 +215,7 @@ def _analyze(session: Path) -> dict:
         "rooms": len(visits), "hits": len(real_hits),
         "hits_per_room": round(len(real_hits) / max(len(visits), 1), 2),
         "players": dict(pl.most_common()),
+        "setup_steps": setup_steps,
         "fps": round(sum(fps) / len(fps), 1) if fps else None,
         "fps_min": round(min(fps), 1) if fps else None,
     }
@@ -235,7 +247,7 @@ def _actions(session: Path, combat: list[bool], players: list[str]) -> dict:
     mask = np.array(combat[:n])
     pl = np.array(players[:n])
     out = {}
-    for who in sorted(set(pl[mask].tolist())):
+    for who in sorted(set(pl[mask].tolist()) - {SETUP}):
         sel = mask & (pl == who)
         out[who] = {"n": int(sel.sum()),
                     "move": np.bincount(move[sel], minlength=len(S.MOVE)).tolist(),
