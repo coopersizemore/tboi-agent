@@ -700,6 +700,7 @@ No time estimates: each milestone is done when its exit criteria pass.
 - *Bosses:* radius 16-36, rings of 6-12 and spreads of 3-7 shots (`SHOTS_MAX` 12). Still no scripted attack phases.
 - Triage labels now count creep and moving shooters as modeled; re-triaged v13 wide: sim-missing 20%, sim-partial 55% (boss patterns 145, other dashes 63), policy 16% (creep 43: v15 is trained on it).
 - `ppo-v15-200m` on 1024 v1.6 rooms: 87.7% / 0.65 hits / 1.7% deaths (v1.5 rooms: 87.6% / 0.47). Training `ppo-v16-200m` from `ppo-v15-200m/best.npz`.
+- `ppo-v16-200m` on the same 1024 v1.6 rooms: 87.0% / 0.61 hits / 2.0% deaths (v15 87.9% / 0.65 / 1.7%; v14 79.3% / 1.27 / 6.5%). A small gain: 200M steps of fine-tuning barely moved it (its in-training eval read 0.43 hits, on fewer rooms). Real-game evals queued after v15's.
 
 Open: whether fine-tuning PPO policies with BC on corrections helps at all, or corrections should only steer which sim mechanics to add; anchor and correction weights; takeover in full-floor play (it would make mid-level hits human too).
 
