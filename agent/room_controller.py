@@ -4,7 +4,9 @@ Given the high level's goal for this room (a door, the trapdoor, a tile, or
 nothing), it picks a mode each decision step:
 
     COMBAT   targets present            -> the low level (tier "low"): the scripted
-                                           BaselineCombat, or a trained PolicyCombat
+                                           BaselineCombat, or a trained PolicyCombat;
+                                           also when the only enemies can't be hurt
+                                           right now (closed Host, invulnerable phase)
     WAIT     room not clear, nothing to shoot yet (spawning, burrowed)
     PUZZLE   room not clear, nothing to shoot, an unpressed pressure plate
     CLEANUP  room clear, wanted pickups on the floor
@@ -54,6 +56,7 @@ from bridge import schema as S
 CONFIG = Path(__file__).parent / "config" / "items.toml"
 
 WAIT_LIMIT = 450          # steps (30 s) waiting for something to shoot before moving on
+GUARDED_LIMIT = 1350      # steps (90 s) when the enemies are there but can't be hurt yet
 CLEAR_FIGHT_LIMIT = 600   # steps spent fighting leftovers in an already clear room
 CLEANUP_LIMIT = 450       # steps spent collecting pickups per room
 PUSH_LIMIT = 40           # steps pushing into a door before calling it failed
@@ -260,8 +263,8 @@ class RoomController:
         """
         st = self.state
         move, shoot = self.combat.act(world)
-        p, targets = world.player, world.targets
-        hp = sum(e.hp for e in targets)
+        p = world.player
+        hp = sum(e.hp for e in world.threats)   # damage to anything, guarded or not
         if step < st.approach_until:
             if hp < st.approach_hp - 0.5:
                 st.approach_until = -1               # hurting something again: done
@@ -281,7 +284,7 @@ class RoomController:
         grid, p = world.grid, world.player
         cost = self._cost(world)
         field = distance_field(avoid_spikes(grid, cost), grid.tile_of(p.x, p.y))
-        target = min(world.targets, key=lambda e: walk_dist(grid, field, e))
+        target = min(world.targets or world.threats, key=lambda e: walk_dist(grid, field, e))
         c, r = grid.tile_of(target.x, target.y)
         tile = (min(max(c, 0), grid.w - 1), min(max(r, 0), grid.h - 1))
         out = self._navigate(world, cost, tile, step, "approach", arrive=S.TILE)
@@ -482,6 +485,11 @@ def fight_mode(world: World, st: _RoomState, step: int) -> str | None:
     COMBAT: there are targets, and the room isn't clear (or leftovers in a
     clear room have been fought for less than CLEAR_FIGHT_LIMIT steps). WAIT:
     the room isn't clear but nothing can be shot yet (spawning, burrowed).
+    Enemies that are there but can't be hurt right now (a closed Host, an
+    invulnerable phase) are still COMBAT: the fighter has to make them open up
+    or wait them out, and it may shoot. That gets GUARDED_LIMIT instead of
+    WAIT_LIMIT before the room is given up on; the clock restarts whenever
+    something can be hurt.
     Updates the room state's counters. Shared by RoomController and the BC
     dataset builder (train/dataset.py), which trains on exactly these steps.
     """
@@ -496,7 +504,8 @@ def fight_mode(world: World, st: _RoomState, step: int) -> str | None:
         return None                              # PUZZLE handles it
     if st.wait_since is None:
         st.wait_since = step
-    if step - st.wait_since < WAIT_LIMIT:
-        return "wait"
+    guarded = bool(world.threats)
+    if step - st.wait_since < (GUARDED_LIMIT if guarded else WAIT_LIMIT):
+        return "combat" if guarded else "wait"
     st.wait_timed_out = True
     return "wait_timeout"

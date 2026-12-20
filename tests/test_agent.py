@@ -214,6 +214,22 @@ def test_room_controller_waits_then_times_out():
     assert out.event == "wait_timeout"
 
 
+def test_room_controller_fights_enemies_that_cant_be_hurt_yet():
+    # A closed Host reports vuln=False (r017, 2026-12-19): the controller used to WAIT
+    # (no shooting) for 30 s, then stand still, so Host rarely opened. It's a fight.
+    from agent.room_controller import GUARDED_LIMIT, WAIT_LIMIT
+    rc = RoomController()
+    host = npc(10, 4, type=27, vuln=False)
+    w = world_of(player=at(2, 4), npcs=[host])
+    assert w.targets == [] and len(w.threats) == 1
+    assert rc.act(w, Goal(), step=1).mode == "combat"
+    assert rc.act(w, Goal(), step=WAIT_LIMIT + 10).mode != "wait"     # no 30 s give-up
+    modes = {rc.act(w, Goal(), step=s).mode for s in range(WAIT_LIMIT + 11, WAIT_LIMIT + 200)}
+    assert "approach" in modes or "navigate" in modes    # the stall watchdog walks to it
+    out = rc.act(w, Goal(), step=GUARDED_LIMIT + 10)
+    assert out.event == "wait_timeout"
+
+
 # --------------------------------------------------------------------------- strategy
 
 def floor_obs(room_id: int, doors: list[dict], **over) -> dict:
