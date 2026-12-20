@@ -40,6 +40,7 @@ from pathlib import Path
 from agent.controller import AgentController
 from agent.damage import DamageLog
 from agent.policy_combat import add_policy_args, combat_from_args
+from agent.world import GRID_TRAPDOOR, parse_grid
 from bridge import schema as S
 from bridge.server import Controller, serve
 from eval.aggregate import UNSCORED
@@ -52,6 +53,8 @@ SUITES = Path(__file__).parent / "suites"
 ROOM_DEBUG_IDX = -3          # GridRooms.ROOM_DEBUG_IDX: where `goto` puts the room
 EMPTY_STEPS = 5              # clear this long after entering, never uncleared -> no enemies
 NEXT_DELAY = 15              # steps (1 s) to show the result before the next restart
+DESCENT_EMPTY_STEPS = 60     # after a trapdoor: 4 s for the boss to show up before "empty"
+STEER_DEADZONE = 6.0         # world units: walk straight on an axis once this close to it
 SEED_TRIES = 2
 
 
@@ -112,6 +115,9 @@ class RoomEvalController(Controller):
         self.run_steps = 0
         self.next_steps = 0
         self.uncleared = False
+        self.room_idx = ROOM_DEBUG_IDX   # the challenge's room; a trapdoor boss moves it
+        self.trapdoor: tuple[float, float] | None = None
+        self.descended_at: int | None = None   # run step of the fall, at most one per challenge
         self.variant_ok: bool | None = None
         self.curses = 0
         self.control_steps = 0
@@ -136,6 +142,8 @@ class RoomEvalController(Controller):
 
     def act(self, msg: dict, step: int) -> tuple[int, int]:
         self._on_obs(msg, control=True)
+        if self.state == "running" and self.trapdoor is not None:
+            return self._steer(msg.get("player", {}), self.trapdoor), 0
         if self.state == "running":
             return self.agent.act(msg, step)
         return 0, 0
@@ -266,16 +274,46 @@ class RoomEvalController(Controller):
         self.health = {k: p.get(k) for k in ("hearts", "max_hearts", "soul")}
         c = self.challenge
         limit = self.suite.boss_steps if c["boss"] else self.suite.room_steps
-        if int(room.get("idx", ROOM_DEBUG_IDX)) != ROOM_DEBUG_IDX:
+        idx = int(room.get("idx", ROOM_DEBUG_IDX))
+        if idx != self.room_idx and self.trapdoor is not None:
+            # Fell through the trapdoor: the fight is in this room (Mother, Corpse II).
+            print(f"{c['id']}: through the trapdoor into room {idx}")
+            self.room_idx, self.trapdoor, self.descended_at = idx, None, self.run_steps
+            if hasattr(self.agent, "reset"):
+                self.agent.reset()
+        elif idx != self.room_idx:
             self._finish("left")
+        elif self.trapdoor is not None:
+            if self.run_steps >= limit:
+                self._finish("timeout")
         elif not room.get("clear"):
             self.uncleared = True
             if self.run_steps >= limit:
                 self._finish("timeout")
         elif self.uncleared:
             self._finish("success")
-        elif self.run_steps >= EMPTY_STEPS:
+        elif (c["boss"] and self.descended_at is None
+              and (spot := self._trapdoor(room)) is not None):
+            self.trapdoor = spot         # the boss waits below: walk into the hole first
+        elif self.descended_at is None and self.run_steps >= EMPTY_STEPS:
             self._finish("empty")
+        elif self.descended_at is not None and (
+                self.run_steps - self.descended_at >= DESCENT_EMPTY_STEPS):
+            self._finish("empty")
+
+    @staticmethod
+    def _trapdoor(room: dict) -> tuple[float, float] | None:
+        grid = parse_grid(room)
+        tiles = grid.tiles_of_type(GRID_TRAPDOOR) if grid is not None else []
+        return grid.center(*tiles[0]) if tiles else None
+
+    @staticmethod
+    def _steer(player: dict, target: tuple[float, float]) -> int:
+        dx = target[0] - float(player.get("x", target[0]))
+        dy = target[1] - float(player.get("y", target[1]))
+        sx = 0 if abs(dx) < STEER_DEADZONE else (1 if dx > 0 else -1)
+        sy = 0 if abs(dy) < STEER_DEADZONE else (1 if dy > 0 else -1)
+        return S.MOVE_VEC.index((sx, sy))
 
     def _start_next(self) -> None:
         self._reset_challenge()

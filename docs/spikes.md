@@ -217,7 +217,7 @@ Measured on 3 human demo sessions (`data/demos/20261218-122924`, `-194200`, `202
 
 - **Bosses that break the room eval** (2026-12-20, rooms-wide):
   - *The Lamb* (`s.boss.5130`, Dark Room): winning ends the run. A "victory lap?" prompt pauses the game (and the mod) about a second after the room clears, until a key is pressed; it stalled an overnight eval for 7.4 h. `eval.run_rooms` now restarts at once after any boss win instead of waiting 1 s. Not yet confirmed in the game that the restart beats the prompt. Blue Baby (`s.boss.3391`, The Chest) was won 3 times with no prompt.
-  - *Mother* (`s.boss.6000`, Corpse II): the boss room is clear and empty on arrival, with a trapdoor (grid type 17) in the middle; the fight is in the room below. Every policy scores r040 "empty" (unscored). Fixing it needs the eval to walk into the trapdoor and follow the challenge into the next room.
+  - *Mother* (`s.boss.6000`, Corpse II): the boss room is clear and empty on arrival, with a trapdoor (grid type 17) in the middle; the fight is in the room below. Every policy before this fix scored rooms-wide r040 "empty" (unscored). `eval.run_rooms` now walks a boss challenge that arrives clear with a trapdoor into it (direct steering, the fighter off), then scores the room it lands in (4 s grace for the boss to appear). Unconfirmed: whether the trapdoor of a `goto` copy of the room leads to Mother's arena or to the next floor (then it still ends "empty"). Compare runs across this change without r040.
 
 ## M4: first PPO policy in the game, and why it transfers poorly (2026-12-19)
 

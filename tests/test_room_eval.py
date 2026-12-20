@@ -8,7 +8,7 @@ from bridge.server import Bridge, Controller
 from eval.catalog import ITEM_ACTIVE, Catalog, CatalogController
 from eval.room_suite import draw_items, generate, generate_full, load_holdout, room_key, write_suite
 from eval.run_rooms import ROOM_DEBUG_IDX, RoomEvalController, RoomSuite
-from tests.fixtures import raw_obs
+from tests.fixtures import grid_1x1, raw_obs
 
 
 def _room(variant: int, rtype: int = 1, ents=(10,), stage_id: int = 1, **kw) -> dict:
@@ -173,6 +173,38 @@ def test_boss_win_restarts_at_once_before_an_ending_can_pause_the_game():
     ctl.act(raw_obs(room={"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": True}), 2)
     assert ctl.results[-1]["outcome"] == "success"
     assert ctl.state == "restarting" and ctl.take_commands() == ["restart 0"]
+
+
+def test_trapdoor_boss_walks_into_the_hole_and_scores_the_room_below():
+    # Mother (Corpse II): the boss room is clear and empty, the fight is through a trapdoor.
+    suite = _suite()
+    suite.challenges[0]["boss"] = True
+    agent = StubAgent()
+    ctl = RoomEvalController(suite, None, agent=agent)
+    _setup(ctl)
+    hole = {"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": True,
+            "grid": grid_1x1({(10, 4): (17, 1, 0)})}
+    for step in range(10):                       # longer than the empty-room wait
+        assert ctl.act(raw_obs(room=hole), step) == (3, 0)   # E, toward the hole; no agent
+    assert ctl.state == "running" and agent.acts == 0
+    below = {"idx": 130, "variant": 6000, "clear": True}
+    for step in range(20):                       # the boss takes a moment to show up
+        ctl.act(raw_obs(room=below), 10 + step)
+    assert ctl.state == "running" and agent.resets == 2
+    ctl.act(raw_obs(room={**below, "clear": False}), 30)
+    assert ctl.act(raw_obs(room={**below, "clear": False}), 31) == (3, 2)   # the agent fights
+    ctl.act(raw_obs(room=below), 32)
+    assert ctl.results[-1]["outcome"] == "success"
+
+
+def test_trapdoor_in_a_normal_room_is_still_empty():
+    ctl = RoomEvalController(_suite(), None, agent=StubAgent())
+    _setup(ctl)
+    hole = {"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": True,
+            "grid": grid_1x1({(10, 4): (17, 1, 0)})}
+    for step in range(6):
+        ctl.act(raw_obs(room=hole), step)
+    assert ctl.results[-1]["outcome"] == "empty"
 
 
 def test_death_moves_on_at_once_and_suite_finishes(tmp_path):
