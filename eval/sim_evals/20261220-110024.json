@@ -1,0 +1,27 @@
+{
+  "rooms": 1024,
+  "seed": 2026,
+  "overrides": [],
+  "git": {
+    "commit": "21c89af",
+    "dirty": true
+  },
+  "policies": [
+    {
+      "path": "runs/ppo-v14-200m/best.npz",
+      "name": "ppo-v14-200m",
+      "clear_rate": 0.79296875,
+      "death_rate": 0.0654296875,
+      "hits_per_room": 1.2666015625,
+      "steps_per_room": 320.5791015625
+    },
+    {
+      "path": "runs/ppo-v15-200m/best.npz",
+      "name": "ppo-v15-200m",
+      "clear_rate": 0.876953125,
+      "death_rate": 0.0166015625,
+      "hits_per_room": 0.6533203125,
+      "steps_per_room": 290.6279296875
+    }
+  ]
+}
