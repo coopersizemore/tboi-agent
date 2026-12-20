@@ -410,6 +410,10 @@ class RoomEvalController(Controller):
             self._start_next()
             return
         self.state = "done"
+        # Leave the game in a live run: after a death on the last challenge it would sit on
+        # the death screen, and the next eval (it starts on the first obs) would never begin.
+        # Sent with the reply to the event that ended the suite, before any `quit` is read.
+        self.commands.append(f"restart {self.suite.character}")
         if len(self.out_dirs) > 1:
             dirs = " ".join(d.as_posix() for d in self.out_dirs)
             print(f"all {len(self.out_dirs)} runs: {dirs}")

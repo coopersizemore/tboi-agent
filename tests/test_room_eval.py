@@ -217,6 +217,16 @@ def test_death_moves_on_at_once_and_suite_finishes(tmp_path):
     assert (tmp_path / "summary.md").exists() and (tmp_path / "results.jsonl").exists()
 
 
+def test_death_on_the_last_challenge_restarts_the_game_for_the_next_eval():
+    ctl = RoomEvalController(_suite(1), None, agent=StubAgent())
+    bridge = Bridge(mode="control", controller=ctl)
+    _setup(ctl)
+    bridge.handle(raw_obs(room={"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": False}))
+    replies, _ = bridge.handle(_ev("game_end", gameover=True))   # obs stop after this
+    assert ctl.state == "done"
+    assert [r["args"] for r in replies if r["name"] == "exec"] == [{"command": "restart 0"}]
+
+
 def test_empty_room_timeout_and_left():
     ctl = RoomEvalController(_suite(3), None, agent=StubAgent())
     _setup(ctl)
