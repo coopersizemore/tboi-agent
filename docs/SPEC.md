@@ -709,6 +709,7 @@ No time estimates: each milestone is done when its exit criteria pass.
 - In the air the raw NpcState is JUMP even if also attacking (one state); the sim's `attacking` is masked the same way.
 - Sim mix (boss-only rooms, idle player): base 65%, windup 17%, slam 8%, burst 8%, dash 2%; airborne 13%, > 6 units/update 5% (logged 8.5% / 8.2%).
 - `ppo-v16-200m` on v1.7: 1024 default rooms 86.5% / 0.72 hits / 3.1% deaths (v1.6: 0.61); boss-only rooms (1-3 enemies) 67.2% / 1.55 / 7.4% vs 69.2% / 0.95 / 3.7% with the moves off.
+- `ppo-v17-200m` (200M steps from `ppo-v16-200m/best.npz`, lr 1e-4, ~1 h) on the final v1.7 (base 20-80 updates, dash 0.65): 1024 default rooms 88.1% / 0.60 hits / 2.1% deaths vs v16 86.8% / 0.75 / 2.8%; boss-only rooms 69.8% / 1.26 / 6.2% vs v16 67.3% / 1.63 / 7.9%. Real-game evals queued after v16's.
 - Sim tests: the two sim test files clear JAX's compile cache per module; together they hit WSL's memory-map limit (65530) and LLVM failed with "Cannot allocate memory".
 
 Open: whether fine-tuning PPO policies with BC on corrections helps at all, or corrections should only steer which sim mechanics to add; anchor and correction weights; takeover in full-floor play (it would make mid-level hits human too).
