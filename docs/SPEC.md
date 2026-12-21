@@ -777,6 +777,16 @@ The v1.11 sim only had axis chargers: wander, then charge when lined up within ~
 
 **Sim v1.13 (2026-12-21): procedural volleys** (no schema change). Splitting v20's and v21's boss-room hits by cause (r040 dropped): boss rooms are 33 of 177 challenges but take 112 of v20's 299 hits (v21: 129 of 298), ~3.5 per room against ~1.3 elsewhere. By cause (v20 / v21): boss projectiles 31 / 48 (Gurdy, The Fallen, Isaac, Hush, The Lamb, Satan; v21's rise is almost all Gurdy, 6 → 16), boss contact 32 / 33 (Bumbino, The Fallen, Clog, Brownie, Mom), lasers 25 / 24 (Eye, The Fallen, The Lamb, Satan), minion contact 12 / 17, minion shots 8 / 3, explosions 4 / 4. No cause dominates; projectiles are the largest and the sim's simplest part (one aimed shot, a spread or a ring at one speed). Modeling bosses one by one would chase a long tail, so the sim randomizes volleys generically instead:
 - `en_proc` enemies (70% of bosses that shoot, 15% of other shooters and armed enemies) draw every volley afresh: a shape (fan 30%, ring 20%, random spray 30%, stream 20%: one direction, speeds staggered down to 40-80%), 3-12 shots, a 0.4-2.6 rad arc, the whole volley rotated off the aim (0.35 rad std), each shot's speed x U(0.65, 1.35), starting anywhere within 0.6 x the enemy's radius. Each volley of a boss burst is drawn separately; a slam's landing ring is unchanged.
+- v20 on v1.13 vs the same rooms with the procedural volleys off: one armed boss per room 67.8% cleared / 2.24 hits / 19.8% deaths vs 70.9% / 1.90 / 15.7%; default rooms 78.1% / 1.55 (v1.12: 1.47). The procedural volleys are harder, as intended.
+- `ppo-v22-200m` (PPO from v20's best, lr 1e-4, 200M steps on v1.13; `eval/sim_evals/20261221-165050.json`, `-165254.json`, 1024 rooms, greedy):
+
+| policy | default rooms: clear / hits per room / deaths | one armed boss: clear / hits / deaths |
+|---|---|---|
+| v20 | 78.1% / 1.55 / 9.8% | 67.8% / 2.24 / 19.6% |
+| v21 | 77.6% / 1.52 / 9.9% | – |
+| v22 | 77.7% / 1.46 / 9.1% | 68.4% / 2.16 / 17.2% |
+
+  v22 takes ~6% fewer hits on default rooms and ~4% fewer on boss rooms; clear rates don't move. That gain is small, like v21's on v1.12.
 
 Open: whether fine-tuning PPO policies with BC on corrections helps at all, or corrections should only steer which sim mechanics to add; anchor and correction weights; takeover in full-floor play (it would make mid-level hits human too).
 

@@ -1,0 +1,33 @@
+{
+  "rooms": 1024,
+  "seed": 2026,
+  "overrides": [
+    "sim.boss_prob=1.0",
+    "sim.n_enemies=[1,1]",
+    "sim.boss_armed_prob=1.0"
+  ],
+  "git": {
+    "commit": "2a9520e",
+    "dirty": false
+  },
+  "policies": [
+    {
+      "path": "runs/ppo-v20-200m/best.npz",
+      "name": "ppo-v20-200m",
+      "blocked_per_room": 3.1572265625,
+      "clear_rate": 0.677734375,
+      "death_rate": 0.1962890625,
+      "hits_per_room": 2.2392578125,
+      "steps_per_room": 356.7578125
+    },
+    {
+      "path": "runs/ppo-v22-200m/best.npz",
+      "name": "ppo-v22-200m",
+      "blocked_per_room": 2.98828125,
+      "clear_rate": 0.68359375,
+      "death_rate": 0.171875,
+      "hits_per_room": 2.1552734375,
+      "steps_per_room": 367.4052734375
+    }
+  ]
+}
