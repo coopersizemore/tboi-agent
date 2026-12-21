@@ -1,6 +1,6 @@
 # Checkpoint ledger
 
-Generated 2026-12-20 22:31 by `python -m eval.ledger`. Real-game results are the source of truth; sim numbers are each run's own training sim (not comparable across sim versions).
+Generated 2026-12-21 09:57 by `python -m eval.ledger`. Real-game results are the source of truth; sim numbers are each run's own training sim (not comparable across sim versions).
 
 ## Policies
 
@@ -18,6 +18,10 @@ Generated 2026-12-20 22:31 by `python -m eval.ledger`. Real-game results are the
 | `ppo-v15-200m` | ppo | ppo-v14-200m | sim n_enemies=[1, 7], max_steps=900 | 05b4ae4 | 89.3% / 0.42 / 0.4% | - |
 | `ppo-v16-200m` | ppo | ppo-v15-200m | sim n_enemies=[1, 7], max_steps=900 | 6051cd1 | 88.9% / 0.59 / 0.0% | - |
 | `ppo-v17-200m` | ppo | ppo-v16-200m | sim n_enemies=[1, 7], max_steps=900 | da34703* | 90.0% / 0.52 / 0.6% | - |
+| `ppo-v18-200m` | ppo | ppo-v17-200m | sim n_enemies=[1, 7], max_steps=900 | bf91679 | 81.2% / 1.01 / 5.3% | - |
+| `m3-first-v7` | bc | scratch | data/bc/m3-first-v7 | 745f01f | - | 0.707 / 0.799 |
+| `ppo-v19-200m` | ppo | ppo-v18-200m | sim n_enemies=[1, 7], max_steps=900 | 899f2de | 80.7% / 1.44 / 7.8% | - |
+| `ppo-v20-200m` | ppo | ppo-v19-200m | sim n_enemies=[1, 7], max_steps=900 | 2ef3da5 | 82.8% / 1.27 / 5.5% | - |
 
 ## Room suite (real game)
 
@@ -33,8 +37,11 @@ Pooled over runs; normal and boss as cleared/played.
 
 | policy | runs | cleared | normal | boss | hits/room | deaths | timeouts |
 |---|---|---|---|---|---|---|---|
+| `ppo-v20-200m` | 3 | 147/180 (82%) | 130/144 | 17/36 | 1.71 | 33 | 0 |
+| `ppo-v19-200m` | 3 | 145/180 (81%) | 131/144 | 14/36 | 1.72 | 32 | 2 |
 | `scripted` | 3 | 142/177 (80%) | 126/144 | 16/33 | 1.65 | 34 | 0 |
 | `ppo-v17-200m` | 3 | 140/180 (78%) | 124/144 | 16/36 | 1.88 | 37 | 2 |
+| `ppo-v18-200m` | 3 | 139/180 (77%) | 128/144 | 11/36 | 1.85 | 38 | 1 |
 | `ppo-v16-200m` | 3 | 138/180 (77%) | 125/144 | 13/36 | 2.03 | 39 | 0 |
 | `ppo-v15-200m` | 3 | 137/180 (76%) | 123/144 | 14/36 | 1.98 | 40 | 1 |
 | `ppo-v14-200m` | 3 | 134/180 (74%) | 124/144 | 10/36 | 2.06 | 43 | 0 |
@@ -82,6 +89,7 @@ Pooled over runs; normal and boss as cleared/played.
 
 | policy | seeds per run | runs | success | hits/room |
 |---|---|---|---|---|
+| `ppo-v17-200m` | 10 | 1 | 6/10 | 0.31 |
 | `scripted` | 2 | 2 | 0/4 | 0.63 |
 | `scripted` | 10 | 6 | 20/60 | 0.39 |
 
