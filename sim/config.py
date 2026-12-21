@@ -177,6 +177,12 @@ BOMB_VARIANT_TROLL = 3                  # raw `var` (replays only)
 ENTITY_LITTLE_HORN = 404                # raw bomb `spawner` (replays only)
 ENTITY_BOOMFLY = 25                     # raw type of exploding flies (schema.EXPLODING_ENEMIES)
 
+# Segmented enemies (v1.10). Logged: worms (Larry Jr. 19: 7-9 parts ~26 units apart;
+# Pin 62: burrows, 7 parts) whose segments trail the head and hurt on contact; and
+# invulnerable parts orbiting a host (Mask around Heart, Eternal Flies) that die with it.
+LINK_NONE, LINK_SEGMENT, LINK_ORBIT = 0, 1, 2
+SEG_MAX = 8                             # longest chain (rope passes per update)
+
 
 # These work on NumPy and JAX arrays alike, so `obs.py` and `raw.py` share the rules.
 
@@ -294,7 +300,17 @@ class SimConfig:
     proj_fall_speed: tuple[float, float] = (-2.0, 3.0)
     proj_fall_accel_prob: float = 0.25
     proj_fall_accel: tuple[float, float] = (0.0, 1.0)
-    proj_curved_prob: float = 0.15     # flag only: sim shots still fly straight
+    # Homing and curving shots (v1.10). Logged: homing shots (SMART flags; The Lamb, Isaac)
+    # turn toward the player, p90 ~7 deg/update; curving ones (CURVE_*) turn at a steady
+    # 0.7-3 deg/update, orbiting ones (ORBIT_*) 6-20. Mostly bosses'.
+    proj_curved_prob: float = 0.04
+    boss_curved_prob: float = 0.2
+    curve_turn: tuple[float, float] = (0.5, 3.0)        # degrees per update, either way
+    orbit_turn_prob: float = 0.2                        # of curving shots
+    orbit_turn: tuple[float, float] = (5.0, 15.0)
+    proj_homing_prob: float = 0.03
+    boss_homing_prob: float = 0.25
+    homing_turn: tuple[float, float] = (2.0, 8.0)
     # Room layouts (config.LAYOUT_SHAPES order: 1x1, 1x2, 2x1, 2x2, LTL, LTR, LBL, LBR).
     # Real normal rooms are ~84% 1x1 (catalog); big ones get more practice here.
     shape_probs: tuple[float, ...] = (0.45, 0.08, 0.08, 0.11, 0.07, 0.07, 0.07, 0.07)
@@ -366,6 +382,18 @@ class SimConfig:
     bomb_long_fuse: tuple[float, float] = (55.0, 65.0)
     bomb_big_prob: float = 0.3         # a full heart, else half
     explode_prob: float = 0.25         # of non-boss flies (Boom Fly)
+    # Segmented enemies (v1.10): up to two worms per room (a walking non-boss enemy's
+    # free slots become its body), and one host with orbiters.
+    worm_prob: float = 0.08            # per walking non-boss enemy
+    worm_segments: tuple[int, int] = (3, 8)
+    worm_gap: tuple[float, float] = (18.0, 30.0)        # world units between parts
+    worm_burrow_prob: float = 0.3
+    burrow_up: tuple[float, float] = (50.0, 120.0)      # updates above ground
+    burrow_down: tuple[float, float] = (25.0, 60.0)     # updates underground
+    orbit_prob: float = 0.05           # per enemy
+    orbiters: tuple[int, int] = (1, 3)
+    orbit_radius: tuple[float, float] = (30.0, 60.0)
+    orbit_speed: tuple[float, float] = (2.0, 8.0)       # degrees per update
 
     # Creep. Logged: on screen in 4.3% of steps, median 10 blobs (trails); by blob count
     # 64% damaging, 20% slowing, 16% slippery; blob size (radius) red ~9, others 16-40;

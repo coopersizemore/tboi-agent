@@ -39,6 +39,11 @@ def assert_parity(state, obs, where=""):
     info.jumping = int(enc["enemies"][:, S.ENEMY_FEATURES.index("jumping")].sum())
     info.n_lasers, info.n_bombs = len(raw["lasers"]), len(raw["bombs"])
     info.n_exploders = sum(n["type"] in S.EXPLODING_ENEMIES for n in raw["npcs"])
+    info.n_segments = sum(bool(n.get("segment")) for n in raw["npcs"])
+    info.n_under = sum(n.get("coll") == 0 and n.get("state") != C.NPC_STATE_JUMP
+                       for n in raw["npcs"])
+    info.n_homing = sum(bool(p["flags"] & S.PROJ_HOMING) for p in raw["projectiles"])
+    info.n_curved = sum(bool(p["flags"] & S.PROJ_CURVED) for p in raw["projectiles"])
     for name in S.OBS_SPEC:
         a, b = np.asarray(obs[name]), enc[name]
         if a.dtype == bool or b.dtype == bool or name == "active_item":
@@ -239,4 +244,16 @@ def test_parity_bombs_and_exploders():
     infos = rollout(cfg, n_envs=16, n_steps=40, seed=61, check_every=2)
     assert sum(i.n_bombs for i in infos) > 20
     assert sum(i.n_exploders for i in infos) > 0
+
+
+def test_parity_homing_curving_and_segmented():
+    cfg = C.SimConfig(n_enemies=(2, 6), arch_probs=(0.5, 0.1, 0.3, 0.0, 0.1, 0.0),
+                      worm_prob=0.6, worm_burrow_prob=0.5, burrow_up=(5.0, 15.0),
+                      burrow_down=(5.0, 15.0), orbit_prob=0.4, proj_homing_prob=0.4,
+                      proj_curved_prob=0.5, boss_prob=0.2, telegraph=(2.0, 4.0),
+                      shot_period=(8.0, 16.0), hearts=(200, 200))
+    infos = rollout(cfg, n_envs=16, n_steps=40, seed=71, check_every=2)
+    assert sum(i.n_segments for i in infos) > 50
+    assert sum(i.n_homing for i in infos) > 20 and sum(i.n_curved for i in infos) > 20
+    assert sum(i.n_under for i in infos) > 5
 

@@ -88,7 +88,7 @@ def _enemies(s: State):
                                  s.en_dash, s.en_armed, s.en_gun_t, s.en_move)
                       & ~ghost).astype(F32),           # one NpcState: JUMP wins (raw.py)
         "is_invulnerable": (~C.vulnerable(s.en_guard, s.en_open)).astype(F32),
-        "is_intangible": ghost.astype(F32),
+        "is_intangible": (ghost | s.en_under).astype(F32),     # in the air or underground
         "jumping": ghost.astype(F32),
         "height": jnp.minimum(height / S.TILE, S.HEIGHT_CLIP),
         "explodes_on_death": s.en_explode.astype(F32),
@@ -115,7 +115,7 @@ def _projectiles(s: State):
         "dx": d[:, 0], "dy": d[:, 1], "vx": v[:, 0], "vy": v[:, 1],
         "radius": s.pr_radius / S.TILE, "height": s.pr_height / S.TILE,
         "fall_speed": s.pr_fall_speed / S.TILE, "fall_accel": s.pr_fall_accel / S.TILE,
-        "curved": s.pr_curved.astype(F32),
+        "curved": s.pr_curved.astype(F32), "homing": s.pr_homing.astype(F32),
         "tca": t / S.TCA_HORIZON, "dca": dca,
     }
     rows = jnp.stack([cols.get(k, zero) for k in S.PROJECTILE_FEATURES], -1)

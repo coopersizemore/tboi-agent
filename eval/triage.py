@@ -8,7 +8,7 @@ Every hit the bot took (tier `low`; takeover and F5 hits are the human's) is put
 one bucket, checked in this order:
 
 - **sim-missing**: the mechanic behind it isn't in the sim at all (circular or
-  special lasers, curved/homing shots, segmented enemies, shockwaves). The fix is a sim feature:
+  special lasers, exploding shots, shockwaves). The fix is a sim feature:
   sim/ and a new PPO run.
 - **sim-partial**: the sim has a rough version (bosses are bigger, usually armed
   archetypes with generic moves since v1.7, not each boss's own attacks; arcing shots
@@ -17,7 +17,9 @@ one bucket, checked in this order:
 Modeled since: guarded enemies and axis chargers v1.3, big and L rooms v1.4, creep
 (damaging, slowing, slippery) v1.5, shooters that move (armed movers) v1.6, boss
 movesets (windup, slam, dash, burst, summon) v1.7, straight lasers (enemies and a boss
-laser move), troll bombs and exploding flies v1.9. Laser and explosion hits are told
+laser move), troll bombs and exploding flies v1.9, homing and curving shots, worm
+chains and orbiters v1.10 (segmented enemies stay "partial": each boss's own parts
+aren't modeled). Laser and explosion hits are told
 apart by the damage event's DamageFlag, since their source is usually the enemy
 that fired or dropped them.
 - **demo-coverage**: the sim has it, but the human demos and corrections have few
@@ -122,8 +124,8 @@ def coverage(prof: Profile | None) -> tuple[str, str]:
     if prof is None:
         return "partial", "unknown enemy (never seen in an obs)"
     st = prof.stats()
-    if prof.segment:
-        return "missing", "segmented enemy (worm, chain)"
+    if prof.segment:     # sim v1.10 has generic worms and orbiters, not each boss's parts
+        return "partial", "segmented enemy (worm, chain, orbiter)"
     if prof.boss:
         return "partial", "boss pattern (sim: generic slam/dash/burst/summon moves)"
     if st["shoots"] and st["moves"] and not st["dashes"]:
@@ -145,9 +147,9 @@ def coverage(prof: Profile | None) -> tuple[str, str]:
 def projectile_coverage(p: dict, spawner: Profile | None) -> tuple[str, str]:
     flags = int(p.get("flags", 0))
     if flags & S.PROJ_HOMING:
-        return "missing", "homing shot"
+        return "modeled", "homing shot"                # sim v1.10
     if flags & S.PROJ_CURVED:
-        return "missing", "curved shot"
+        return "modeled", "curved shot"                # sim v1.10: steady turns, orbits
     if flags & S.PROJ_EXPLODES:
         return "missing", "exploding shot"
     if spawner is not None:

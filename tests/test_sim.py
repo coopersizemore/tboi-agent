@@ -20,7 +20,9 @@ OPEN = C.SimConfig(rock_density=(0.0, 0.0), pit_density=(0.0, 0.0), door_prob=0.
                    n_enemies=(1, 1), shape_probs=(1.0,) + (0.0,) * 7, shape_narrow_prob=0.0,
                    creep_enemy_prob=0.0, puddle_prob=0.0, armed_prob=0.0,
                    boss_armed_prob=0.0, laser_shooter_prob=0.0, bomber_prob=0.0,
-                   explode_prob=0.0, reward_progress=0.0, reward_aimless=0.0)
+                   explode_prob=0.0, reward_progress=0.0, reward_aimless=0.0,
+                   worm_prob=0.0, orbit_prob=0.0, proj_curved_prob=0.0, boss_curved_prob=0.0,
+                   proj_homing_prob=0.0, boss_homing_prob=0.0)
 E = S.MOVE.index("E")
 W = S.MOVE.index("W")
 
@@ -93,6 +95,11 @@ def scene(enemies=(), player=(7, 4), tiles=None, **player_over):
         en_laser=col("laser", 0.0) > 0, en_lcard=col("lcard", 1.0) > 0,
         en_lhalf=col("lhalf", C.LASER_HALF_THICK), en_bomber=col("bomber", 0.0) > 0,
         en_explode=col("explode", 0.0) > 0,
+        en_parent=col("parent", -1.0).astype(jnp.int32),
+        en_link=col("link", 0.0).astype(jnp.int32), en_gap=col("gap", 24.0),
+        en_orbit=col("orbit", 0.0), en_ospeed=col("ospeed", 0.0),
+        en_burrow=col("burrow", 0.0) > 0, en_under=col("under", 0.0) > 0,
+        en_btimer=col("btimer", 1000.0),
         pl_soul=jnp.int32(0), pl_radius=jnp.float32(C.PLAYER_RADIUS),
         room_hp=jnp.float32(hp[:n].sum()) if n else jnp.float32(1.0),
     )
@@ -675,7 +682,8 @@ def test_wanderer_walks_its_axis_and_never_charges():
 def test_wanderers_spawn_far_and_big_rooms_get_more_enemies():
     from sim import room as R
     cfg = C.SimConfig(shape_probs=only(8), arch_probs=(0, 0, 0, 0, 0, 1.0),
-                      n_enemies=(2, 2), extra_enemies_big=(3, 3))
+                      n_enemies=(2, 2), extra_enemies_big=(3, 3), worm_prob=0.0,
+                      orbit_prob=0.0)
     for i in range(6):
         s, _ = reset(jax.random.PRNGKey(i), cfg)
         assert int(s.en_alive.sum()) == 5
@@ -983,4 +991,90 @@ def test_aimless_counts_shots_with_no_enemy_in_the_lane():
     assert sum(float(o[3]["aimless"]) for o in at_it) == 0.0
     assert sum(float(o[3]["aimless"]) for o in away) >= 1.0
     assert sum(o[1] for o in away) < sum(o[1] for o in at_it)
+
+
+# --------------------------------------------------------------------------- v1.10
+
+def test_worm_body_trails_the_head_on_its_ropes():
+    # A head chasing the player from the right, two parts stacked on it at the start.
+    s = scene([{"col": 12, "row": 4, "speed": 2.0},
+               {"col": 12, "row": 4, "speed": 0.0, "parent": 0, "link": C.LINK_SEGMENT,
+                "gap": 24.0, "ospeed": 2.0},
+               {"col": 12, "row": 4, "speed": 0.0, "parent": 1, "link": C.LINK_SEGMENT,
+                "gap": 24.0, "ospeed": 2.0}], player=(2, 4))
+    s, _ = run(s, [(0, 0)] * 30)
+    p = np.asarray(s.en_pos)
+    assert p[0, 0] < p[1, 0] < p[2, 0]                      # strung out behind the head
+    assert np.linalg.norm(p[1] - p[0]) == pytest.approx(24.0, abs=0.5)
+    assert np.linalg.norm(p[2] - p[1]) == pytest.approx(24.0, abs=0.5)
+
+
+def test_a_worm_part_whose_parent_dies_becomes_a_head():
+    s = scene([{"col": 12, "row": 4, "speed": 2.0, "hp": 0.5},
+               {"col": 13, "row": 4, "speed": 0.0, "parent": 0, "link": C.LINK_SEGMENT,
+                "ospeed": 2.0}], player=(7, 4))
+    s, _ = run(s, [(0, S.SHOOT.index("E"))] * 12)
+    assert not bool(s.en_alive[0]) and bool(s.en_alive[1])
+    assert int(s.en_parent[1]) == -1 and int(s.en_link[1]) == C.LINK_NONE
+    assert float(s.en_speed[1]) == pytest.approx(2.0)
+
+
+def test_orbiter_circles_its_host_blocks_tears_and_dies_with_it():
+    s = scene([{"col": 10, "row": 4, "speed": 0.0, "arch": C.ARCH_SHOOTER, "hp": 100.0},
+               {"col": 11, "row": 4, "arch": C.ARCH_FLY, "speed": 0.0, "parent": 0,
+                "link": C.LINK_ORBIT, "gap": 40.0, "ospeed": 0.1,
+                "guard": C.GUARD_NEVER}], player=(3, 4))
+    s, _ = run(s, [(0, 0)] * 10)
+    p = np.asarray(s.en_pos)
+    assert np.linalg.norm(p[1] - p[0]) == pytest.approx(40.0, abs=0.1)
+    assert float(s.en_orbit[1]) == pytest.approx(10 * 2 * 0.1, abs=1e-4)
+    s = s._replace(en_hp=s.en_hp.at[0].set(-1.0), en_alive=s.en_alive.at[0].set(False))
+    s, out = run(s, [(0, 0)])
+    assert not bool(np.asarray(s.en_alive).any())
+    assert bool(out[-1][3]["cleared"])
+
+
+def test_burrowed_worm_is_intangible_and_its_body_too():
+    s = scene([{"col": 8, "row": 4, "speed": 0.0, "burrow": 1, "btimer": 1.0},
+               {"col": 8, "row": 4, "speed": 0.0, "parent": 0, "link": C.LINK_SEGMENT}],
+              player=(7.6, 4))
+    s, out = run(s, [(0, 0)] * 3)
+    assert bool(s.en_under[0]) and bool(s.en_under[1])
+    assert sum(int(o[3]["hits"]) for o in out) == 0          # overlapping, but underground
+    obs = out[-1][0]
+    ii = S.ENEMY_FEATURES.index("is_intangible")
+    assert np.asarray(obs["enemies"])[:2, ii].tolist() == [1.0, 1.0]
+
+
+def test_homing_shot_turns_toward_the_player_and_curving_shot_turns_steadily():
+    s = scene([], player=(7, 6))
+    up = jnp.array([0.0, -6.0])
+    s = s._replace(pr_alive=s.pr_alive.at[:2].set(True),
+                   pr_pos=s.pr_pos.at[0].set(at(7, 3)).at[1].set(at(3, 6)),
+                   pr_vel=s.pr_vel.at[0].set(jnp.array([6.0, 0.0])).at[1].set(up),
+                   pr_life=s.pr_life.at[:2].set(100), pr_radius=s.pr_radius.at[:2].set(7.0),
+                   pr_homing=s.pr_homing.at[0].set(True), pr_curved=s.pr_curved.at[1].set(True),
+                   pr_turn=s.pr_turn.at[0].set(5.0).at[1].set(2.0))
+    s2, _ = run(s, [(0, 0)])
+    v = np.asarray(s2.pr_vel)
+    # Homing: heading east, the player is south: turned 2 x 5 degrees clockwise (down).
+    assert np.degrees(np.arctan2(v[0, 1], v[0, 0])) == pytest.approx(10.0, abs=1e-3)
+    assert np.degrees(np.arctan2(v[1, 1], v[1, 0])) == pytest.approx(-90.0 + 4.0, abs=1e-3)
+    assert np.linalg.norm(v[0]) == pytest.approx(6.0, abs=1e-4)
+
+
+def test_reset_makes_worms_and_orbiters_with_consistent_links():
+    cfg = dataclasses.replace(C.SimConfig(), worm_prob=1.0, orbit_prob=1.0, n_enemies=(2, 4),
+                              arch_probs=(1.0, 0.0, 0.0, 0.0, 0.0, 0.0), boss_prob=0.0,
+                              armed_prob=0.0)
+    keys = jax.random.split(jax.random.PRNGKey(4), 16)
+    s, _ = jax.vmap(lambda k: reset(k, cfg))(keys)
+    par, link, alive = np.asarray(s.en_parent), np.asarray(s.en_link), np.asarray(s.en_alive)
+    assert (link == C.LINK_SEGMENT).sum() > 16 and (link == C.LINK_ORBIT).sum() > 0
+    for e in range(16):
+        for i in np.flatnonzero(link[e] > 0):
+            assert alive[e, i] and 0 <= par[e, i] < C.E_MAX and alive[e, par[e, i]]
+            assert par[e, i] != i
+    guard = np.asarray(s.en_guard)
+    assert (guard[link == C.LINK_ORBIT] == C.GUARD_NEVER).all()
 

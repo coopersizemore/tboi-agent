@@ -279,6 +279,9 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         en_moves=moves, en_move=jnp.zeros(E, jnp.int32), en_mnext=jnp.zeros(E, jnp.int32),
         en_mtimer=mtimer, en_mcount=jnp.zeros(E, F32), en_summons=summons.astype(jnp.int32),
         en_laser=laser, en_lcard=lcard, en_lhalf=lhalf, en_bomber=bomber, en_explode=explode,
+        en_parent=jnp.full(E, -1, jnp.int32), en_link=jnp.zeros(E, jnp.int32),
+        en_gap=jnp.zeros(E, F32), en_orbit=jnp.zeros(E, F32), en_ospeed=jnp.zeros(E, F32),
+        en_burrow=jnp.zeros(E, bool), en_under=jnp.zeros(E, bool), en_btimer=jnp.zeros(E, F32),
         lz_alive=jnp.zeros(LM, bool), lz_pos=z2(LM), lz_ang=jnp.zeros(LM, F32),
         lz_len=jnp.zeros(LM, F32), lz_half=jnp.zeros(LM, F32), lz_life=jnp.zeros(LM, F32),
         lz_dmg=jnp.zeros(LM, jnp.int32),
@@ -293,15 +296,142 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         pr_radius=jnp.zeros(P, F32), pr_life=jnp.zeros(P, jnp.int32),
         pr_height=jnp.zeros(P, F32), pr_fall_speed=jnp.zeros(P, F32),
         pr_fall_accel=jnp.zeros(P, F32), pr_curved=jnp.zeros(P, bool),
+        pr_homing=jnp.zeros(P, bool), pr_turn=jnp.zeros(P, F32),
         te_alive=jnp.zeros(T, bool), te_pos=z2(T), te_vel=z2(T),
         te_life=jnp.zeros(T, F32), te_damage=jnp.zeros(T, F32),
         frame=frame0.astype(jnp.int32), steps=jnp.int32(0),
         room_hp=jnp.sum(jnp.where(counts, hp, 0.0)),
         room_shape=shape.astype(jnp.int32),
     )
+    state = _link_up(state, jax.random.fold_in(key, 15), cfg)
     path, pdist = path_hint(state)
     state = state._replace(pl_path=path, pl_pdist=pdist)
     return state, observe(state)
+
+
+def _link_up(s: State, key, cfg) -> State:
+    """Segmented enemies: up to two walking non-boss enemies become worm heads and free
+    slots their bodies (a chain, each part on a rope to the one ahead); one enemy gets
+    invulnerable orbiters. Bodies start inside the head and string out as it moves."""
+    E = C.E_MAX
+    k = jax.random.split(key, 12)
+    idx = jnp.arange(E)
+    walker = ((s.en_arch == C.ARCH_CHASER) | (s.en_arch == C.ARCH_WANDERER)) & ~s.en_flying
+    ok = s.en_alive & ~s.en_boss & walker & (s.en_guard == C.GUARD_NONE) & ~s.en_armed
+    worm = ok & (jax.random.uniform(k[0], (E,)) < cfg.worm_prob)
+    h1 = jnp.argmax(worm)
+    has1 = worm.any()
+    worm2 = worm & (idx != h1)
+    h2 = jnp.argmax(worm2)
+    has2 = worm2.any()
+    host_ok = s.en_alive & (s.en_guard != C.GUARD_NEVER) & ~worm
+    host = host_ok & (jax.random.uniform(k[1], (E,)) < cfg.orbit_prob)
+    h3 = jnp.argmax(host)
+    has3 = host.any()
+    rint = lambda kk, r: jax.random.randint(kk, (), r[0], r[1] + 1)  # noqa: E731
+    k1 = rint(k[2], cfg.worm_segments) * has1
+    k2 = rint(k[3], cfg.worm_segments) * has2
+    k3 = rint(k[4], cfg.orbiters) * has3
+
+    free = ~s.en_alive
+    rank = jnp.where(free, jnp.cumsum(free) - 1, E)
+    slot_of = jnp.argsort(rank)                       # slot_of[r] = the free slot of rank r
+    prev = slot_of[jnp.clip(rank - 1, 0, E - 1)]
+    in1 = free & (rank < k1)
+    in2 = free & (rank >= k1) & (rank < k1 + k2)
+    in3 = free & (rank >= k1 + k2) & (rank < k1 + k2 + k3)
+    parent = jnp.where(in1, jnp.where(rank == 0, h1, prev),
+                       jnp.where(in2, jnp.where(rank == k1, h2, prev),
+                                 jnp.where(in3, h3, -1))).astype(jnp.int32)
+    seg = in1 | in2
+    head = jnp.where(in1, h1, jnp.where(in2, h2, h3))
+    new = seg | in3
+    gap1, gap2 = _uniform(k[5], cfg.worm_gap), _uniform(k[6], cfg.worm_gap)
+    gap = jnp.where(in1, gap1, jnp.where(in2, gap2, _uniform(k[7], cfg.orbit_radius)))
+    j3 = (rank - k1 - k2).astype(F32)
+    orbit = (2 * jnp.pi * j3 / jnp.maximum(k3, 1).astype(F32)
+             + jax.random.uniform(k[8], (), F32, 0.0, 2 * jnp.pi))
+    ospeed = jnp.where(in3, jnp.deg2rad(_uniform(k[9], cfg.orbit_speed))
+                       * jnp.where(jax.random.uniform(k[10], ()) < 0.5, 1.0, -1.0),
+                       s.en_speed[head])
+    burrow_h = (jax.random.uniform(k[11], (E,)) < cfg.worm_burrow_prob)
+    is_head = ((idx == h1) & has1) | ((idx == h2) & has2)
+    burrow = is_head & burrow_h
+    w = lambda new_v, old: jnp.where(new.reshape((E,) + (1,) * (old.ndim - 1)), new_v, old)  # noqa: E731
+    hp = jnp.where(in3, 10.0, s.en_hp[head])
+    radius = jnp.where(in3, 10.0, s.en_radius[head])
+    s = s._replace(
+        en_alive=s.en_alive | new,
+        en_arch=w(jnp.where(in3, C.ARCH_FLY, C.ARCH_CHASER).astype(jnp.int32), s.en_arch),
+        en_pos=w(s.en_pos[head] + jnp.where(in3[:, None], gap[:, None] * jnp.stack(
+            [jnp.cos(orbit), jnp.sin(orbit)], -1), 0.0), s.en_pos),
+        en_vel=w(jnp.zeros((E, 2), F32), s.en_vel),
+        en_radius=w(radius, s.en_radius), en_hp=w(hp, s.en_hp), en_max_hp=w(hp, s.en_max_hp),
+        en_speed=w(jnp.zeros(E, F32), s.en_speed), en_flying=w(in3, s.en_flying),
+        en_timer=w(jnp.full(E, 1000.0, F32), s.en_timer),
+        en_hop_left=w(jnp.zeros(E, F32), s.en_hop_left), en_ghost=w(jnp.zeros(E, bool), s.en_ghost),
+        en_boss=w(jnp.zeros(E, bool), s.en_boss), en_champion=w(jnp.zeros(E, bool), s.en_champion),
+        en_armed=w(jnp.zeros(E, bool), s.en_armed),
+        en_guard=w(jnp.where(in3, C.GUARD_NEVER, C.GUARD_NONE).astype(jnp.int32), s.en_guard),
+        en_open=w(jnp.zeros(E, bool), s.en_open), en_dash=w(jnp.zeros(E, F32), s.en_dash),
+        en_creep=w(jnp.full(E, -1, jnp.int32), s.en_creep),
+        en_moves=w(jnp.zeros(E, jnp.int32), s.en_moves),
+        en_move=w(jnp.full(E, C.MOVE_BASE, jnp.int32), s.en_move),
+        en_summons=w(jnp.zeros(E, jnp.int32), s.en_summons),
+        en_laser=w(jnp.zeros(E, bool), s.en_laser), en_bomber=w(jnp.zeros(E, bool), s.en_bomber),
+        en_explode=w(jnp.zeros(E, bool), s.en_explode),
+        en_parent=w(parent, s.en_parent),
+        en_link=w(jnp.where(seg, C.LINK_SEGMENT, C.LINK_ORBIT).astype(jnp.int32), s.en_link),
+        en_gap=w(gap, s.en_gap), en_orbit=w(orbit, s.en_orbit), en_ospeed=w(ospeed, s.en_ospeed),
+        en_burrow=s.en_burrow | burrow,
+        en_btimer=jnp.where(burrow, _uniform(jax.random.fold_in(key, 1), cfg.burrow_up, (E,)),
+                            s.en_btimer),
+    )
+    counts = s.en_alive & (s.en_guard != C.GUARD_NEVER)
+    return s._replace(room_hp=jnp.sum(jnp.where(counts, s.en_hp, 0.0)))
+
+
+def _links(s: State, pos0, key, cfg) -> State:
+    """One update of the segmented enemies, after everyone else moved: worm heads dive
+    and surface; each body part is pulled to within its rope length of the part ahead
+    (from where it stood, ignoring its own archetype's step); orbiters circle their host.
+    A part whose parent died is free: a worm part becomes a head, an orbiter dies."""
+    E = C.E_MAX
+    par = jnp.clip(s.en_parent, 0, E - 1)
+    attached = s.en_alive & (s.en_parent >= 0) & s.en_alive[par]
+    seg = attached & (s.en_link == C.LINK_SEGMENT)
+    orb = attached & (s.en_link == C.LINK_ORBIT)
+    loose_seg = s.en_alive & (s.en_link == C.LINK_SEGMENT) & ~attached
+    loose_orb = s.en_alive & (s.en_link == C.LINK_ORBIT) & ~attached
+    # Burrowing heads.
+    heads = s.en_alive & s.en_burrow
+    bt = jnp.where(heads, s.en_btimer - 1.0, s.en_btimer)
+    flip = heads & (bt <= 0)
+    under = jnp.where(flip, ~s.en_under, s.en_under)
+    k = jax.random.split(key, 2)
+    bt = jnp.where(flip, jnp.where(under, _uniform(k[0], cfg.burrow_down, (E,)),
+                                   _uniform(k[1], cfg.burrow_up, (E,))), bt)
+    pos = jnp.where(seg[:, None], pos0, s.en_pos)
+    for _ in range(C.SEG_MAX):                         # a chain settles one link per pass
+        pp = pos[par]
+        v = pos - pp
+        d = jnp.linalg.norm(v, axis=-1)
+        pulled = pp + v * (s.en_gap / jnp.maximum(d, 1e-3))[:, None]
+        pos = jnp.where((seg & (d > s.en_gap))[:, None], pulled, pos)
+        under = jnp.where(seg, under[par], under)
+    ang = jnp.where(orb, s.en_orbit + s.en_ospeed, s.en_orbit)
+    ring = pos[par] + s.en_gap[:, None] * jnp.stack([jnp.cos(ang), jnp.sin(ang)], -1)
+    pos = jnp.where(orb[:, None], ring, pos)
+    moved = seg | orb
+    return s._replace(
+        en_pos=pos,
+        en_vel=jnp.where(moved[:, None], pos - jnp.where(seg[:, None], pos0, s.en_pos), s.en_vel),
+        en_orbit=ang, en_under=under & s.en_alive, en_btimer=bt,
+        en_alive=s.en_alive & ~loose_orb,
+        en_link=jnp.where(loose_seg, C.LINK_NONE, s.en_link),
+        en_parent=jnp.where(loose_seg | loose_orb, -1, s.en_parent),
+        en_speed=jnp.where(loose_seg, s.en_ospeed, s.en_speed),
+    )
 
 
 def path_hint(s: State):
@@ -400,7 +530,7 @@ def _tears(s: State, shot_solid):
 
 def _tangible(s: State) -> jax.Array:
     """Enemies that tears and the player can touch (airborne ghost hoppers can't)."""
-    return ~C.airborne_ghost(s.en_arch, s.en_hop_left, s.en_ghost)
+    return ~C.airborne_ghost(s.en_arch, s.en_hop_left, s.en_ghost) & ~s.en_under
 
 
 def _guards(s: State, dist):
@@ -677,6 +807,8 @@ def _summon(s: State, summon, key, cfg) -> State:
         en_moves=w(i32(0), s.en_moves), en_move=w(i32(C.MOVE_BASE), s.en_move),
         en_laser=w(b(False), s.en_laser), en_bomber=w(b(False), s.en_bomber),
         en_explode=w(b(False), s.en_explode),
+        en_parent=w(i32(-1), s.en_parent), en_link=w(i32(C.LINK_NONE), s.en_link),
+        en_burrow=w(b(False), s.en_burrow), en_under=w(b(False), s.en_under),
         en_summons=w(i32(0), s.en_summons - spent.astype(jnp.int32)),
     )
 
@@ -709,7 +841,18 @@ def _spawn_projectiles(s: State, fire, aim, key, cfg, force_ring=None):
     fall = _uniform(k[1], cfg.proj_fall_speed, (N,))
     accel = jnp.where(jax.random.uniform(k[2], (N,)) < cfg.proj_fall_accel_prob,
                       _uniform(k[3], cfg.proj_fall_accel, (N,)), 0.0)
-    curved = jax.random.uniform(k[4], (N,)) < cfg.proj_curved_prob
+    boss = jnp.repeat(s.en_boss, K)
+    kt = jax.random.split(jax.random.fold_in(key, 7), 6)
+    homing = jax.random.uniform(kt[0], (N,)) < jnp.where(boss, cfg.boss_homing_prob,
+                                                         cfg.proj_homing_prob)
+    curved = ~homing & (jax.random.uniform(k[4], (N,)) < jnp.where(
+        boss, cfg.boss_curved_prob, cfg.proj_curved_prob))
+    orbit = jax.random.uniform(kt[1], (N,)) < cfg.orbit_turn_prob
+    side = jnp.where(jax.random.uniform(kt[2], (N,)) < 0.5, 1.0, -1.0)
+    turn = jnp.where(homing, _uniform(kt[3], cfg.homing_turn, (N,)),
+                     jnp.where(orbit, _uniform(kt[4], cfg.orbit_turn, (N,)),
+                               _uniform(kt[5], cfg.curve_turn, (N,))) * side)
+    turn = jnp.where(homing | curved, turn, 0.0).astype(F32)
     P = C.P_MAX
     order = jnp.argsort(s.pr_alive, stable=True)          # free slots first
     rank = jnp.cumsum(fire) - 1
@@ -724,11 +867,24 @@ def _spawn_projectiles(s: State, fire, aim, key, cfg, force_ring=None):
         pr_fall_speed=s.pr_fall_speed.at[slot].set(fall, mode="drop"),
         pr_fall_accel=s.pr_fall_accel.at[slot].set(accel, mode="drop"),
         pr_curved=s.pr_curved.at[slot].set(curved, mode="drop"),
+        pr_homing=s.pr_homing.at[slot].set(homing, mode="drop"),
+        pr_turn=s.pr_turn.at[slot].set(turn, mode="drop"),
     )
 
 
 
 def _projectiles(s: State, shot_solid):
+    # Curving shots turn at their own rate; homing ones toward the player, at most theirs.
+    to = s.pl_pos[None, :] - s.pr_pos
+    want = jnp.arctan2(to[:, 1], to[:, 0]) - jnp.arctan2(s.pr_vel[:, 1], s.pr_vel[:, 0])
+    want = (want + jnp.pi) % (2 * jnp.pi) - jnp.pi
+    lim = jnp.deg2rad(jnp.abs(s.pr_turn))
+    rot = jnp.where(s.pr_homing, jnp.clip(want, -lim, lim),
+                    jnp.where(s.pr_curved, jnp.deg2rad(s.pr_turn), 0.0))
+    c, si = jnp.cos(rot), jnp.sin(rot)
+    vel = jnp.stack([c * s.pr_vel[:, 0] - si * s.pr_vel[:, 1],
+                     si * s.pr_vel[:, 0] + c * s.pr_vel[:, 1]], -1)
+    s = s._replace(pr_vel=jnp.where(s.pr_alive[:, None], vel, s.pr_vel))
     pos = s.pr_pos + s.pr_vel
     life = s.pr_life - 1
     c, r = R.tile_of(pos)
@@ -814,7 +970,9 @@ def _update(s: State, move, shoot, key, cfg, field):
     # Exploding enemies killed by this update's tears go off where they died.
     died = alive0 & ~s.en_alive & s.en_explode
     boom_e = (died & (jnp.linalg.norm(s.en_pos - s.pl_pos, axis=-1) < C.BOMB_RADIUS)).any()
+    pos0 = s.en_pos
     s = _enemies(s, key, walk, fly, cfg, field)
+    s = _links(s, pos0, jax.random.fold_in(key, 21), cfg)
     s = _creep(s, jax.random.fold_in(key, 11), cfg)
     s = _projectiles(s, shot)
     s, boom_b, boom_dmg = _bombs(s)

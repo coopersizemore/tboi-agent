@@ -92,6 +92,15 @@ class State(NamedTuple):
     en_lhalf: Array       # float32 its lasers' half-width, world units
     en_bomber: Array      # bool: its volleys are a troll bomb dropped near the player
     en_explode: Array     # bool: explodes when it dies (Boom Fly)
+    en_parent: Array      # int32 slot it is attached to, -1 if free (v1.10)
+    en_link: Array        # int32 config.LINK_*: none, worm segment, orbiter
+    en_gap: Array         # float32 rope length to the parent (segment) or orbit radius
+    en_orbit: Array       # float32 orbit angle, radians
+    en_ospeed: Array      # float32 orbit speed (rad/update), or a segment's own speed for
+                          #   when its parent dies and it becomes a head
+    en_burrow: Array      # bool: a worm head that dives underground now and then
+    en_under: Array       # bool: underground now (intangible, invulnerable)
+    en_btimer: Array      # float32 updates to the next dive or surfacing
 
     # Enemy projectiles [P_MAX].
     pr_alive: Array
@@ -102,7 +111,9 @@ class State(NamedTuple):
     pr_height: Array      # float32 (negative = above the floor); input only
     pr_fall_speed: Array  # float32; input only
     pr_fall_accel: Array  # float32; input only
-    pr_curved: Array      # bool flag; input only (sim shots fly straight)
+    pr_curved: Array      # bool: curves at a constant rate `pr_turn` (v1.10)
+    pr_homing: Array      # bool: turns toward the player, at most `pr_turn` per update
+    pr_turn: Array        # float32 degrees per update (signed for curving shots)
 
     # Player tears [T_MAX].
     te_alive: Array

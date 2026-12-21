@@ -31,6 +31,7 @@ _GRID = {
 ENTITY_FIREPLACE = 33
 WEAPON_TEARS = 1            # WeaponType.WEAPON_TEARS
 PROJ_WIGGLE = 1 << 5        # ProjectileFlags.WIGGLE: one of schema.PROJ_CURVED
+PROJ_SMART = 1 << 0         # ProjectileFlags.SMART: one of schema.PROJ_HOMING
 
 
 def unbatch(state: State, i: int) -> State:
@@ -85,7 +86,8 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
             "active": True, "vuln": bool(vuln[e]), "boss": bool(s.en_boss[e]),
             "flying": bool(s.en_flying[e]),
             # EntityCollisionClass 0 (none) in the air, 4 (all) otherwise.
-            "invinc": False, "coll": 0 if ghost[e] else 4, "visible": True, "state": state,
+            "invinc": False, "coll": 0 if (ghost[e] or s.en_under[e]) else 4, "visible": True,
+            "state": state, "segment": bool(s.en_parent[e] >= 0),
             "off_y": -float(height[e]), "champion": 0 if s.en_champion[e] else -1,
             "eflags": 0,
         })
@@ -101,7 +103,8 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
         "vx": float(s.pr_vel[p, 0]) * orr, "vy": float(s.pr_vel[p, 1]) * orr,
         "size": float(s.pr_radius[p]), "height": float(s.pr_height[p]),
         "fall_speed": float(s.pr_fall_speed[p]), "fall_accel": float(s.pr_fall_accel[p]),
-        "flags": PROJ_WIGGLE if s.pr_curved[p] else 0, "var": 0,
+        "flags": (PROJ_WIGGLE if s.pr_curved[p] else 0) | (PROJ_SMART if s.pr_homing[p] else 0),
+        "var": 0,
     } for p in np.flatnonzero(s.pr_alive)]
     tears = [{
         "x": gx + float(s.te_pos[t, 0]), "y": gy + float(s.te_pos[t, 1]),
