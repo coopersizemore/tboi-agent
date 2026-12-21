@@ -59,6 +59,13 @@ DESCENT_EMPTY_STEPS = 60     # after a trapdoor: 4 s for the boss to show up bef
 # win paused the game (The Lamb's "victory lap?" prompt freezes it at the kill, before the
 # room reads clear). Scored as a win; `restart` is sent while paused (the mod reads it).
 BOSS_WIN_STALL_S = 3.0
+# Connected but no obs this long: the game is on the death screen, a prompt or paused (an
+# eval before this one ended there). Start anyway: `restart` works from there.
+INIT_STALL_S = 2.0
+# The suite is over: `restart` leaves the game in a live run for the next eval, and
+# "finished" is announced once it's live (a queue sends `quit` on it). Resent this often.
+FINISH_RETRY_S = 5.0
+FINISH_TRIES = 3
 STEER_DEADZONE = 6.0         # world units: walk straight on an axis once this close to it
 SEED_TRIES = 2
 
@@ -108,7 +115,9 @@ class RoomEvalController(Controller):
         self.HOTKEYS = {"F8": "skip"} | ({"F7": "retry"} if player == "human" else {})
         self.results: list[dict] = []
         self.index = 0
-        self.state = "init"    # init|restarting|seeding|staging|entering|running|next|done
+        # init|restarting|seeding|staging|entering|running|next|finishing|done
+        self.state = "init"
+        self.finish_tries, self.finish_t = 0, 0.0
         self._rev: str | None = None   # git commit for summary.md, read once
         self.commands: list[str | dict] = []
         self.last_note = ""
@@ -180,6 +189,8 @@ class RoomEvalController(Controller):
                     self.commands.append(f"seed {c['seed']}")
                 else:
                     self._finish("setup_failed")
+            elif self.state == "finishing":
+                self._announce_done()
         elif name == "new_level" and self.state == "staging":
             if (int(msg.get("stage", 0)) == int(c["stage"])
                     and int(msg.get("stage_type", 0)) == int(c.get("stage_type", 0))):
@@ -190,6 +201,14 @@ class RoomEvalController(Controller):
             self._finish("death" if msg.get("gameover", True) else "ended")
 
     def on_stall(self, seconds: float) -> None:
+        if self.state == "init" and seconds >= INIT_STALL_S:
+            print(f"the game sent no obs for {seconds:.1f} s (death screen, prompt or paused): "
+                  "restarting it")
+            self._start_next()
+            return
+        if self.state == "finishing":
+            self._finish_check()
+            return
         c = self.challenge
         if (self.state == "running" and c and c["boss"] and self.uncleared
                 and self.foes_left == 0 and seconds >= BOSS_WIN_STALL_S):
@@ -204,7 +223,7 @@ class RoomEvalController(Controller):
     def user_command(self, line: str) -> bool:
         cmd = line.strip()
         if cmd in ("skip", "retry"):
-            if self.state in ("init", "done"):
+            if self.state in ("init", "finishing", "done"):
                 print(f"{cmd}: no challenge in progress ({self.state})")
             elif self.state == "next":
                 self._start_next()      # between challenges: just don't wait
@@ -218,6 +237,8 @@ class RoomEvalController(Controller):
 
     def status(self) -> str:
         c = self.challenge
+        if self.state == "finishing":
+            return f"suite over ({self._tally()}): restarting the game for the next eval"
         if self.state == "done":
             runs = f"{self.repeat} runs, last " if self.repeat > 1 else ""
             return (f"ROOM EVAL FINISHED ({runs}{len(self.results)}): {self._tally()}. "
@@ -252,6 +273,9 @@ class RoomEvalController(Controller):
         room = msg.get("room", {})
         if self.state == "init":        # first obs: a run is in progress, commands work
             self._start_next()
+            return
+        if self.state == "finishing":
+            self._finish_check()
             return
         if self.state == "next":
             self.next_steps += 1
@@ -409,11 +433,32 @@ class RoomEvalController(Controller):
             self.results, self.index = [], 0
             self._start_next()
             return
-        self.state = "done"
         # Leave the game in a live run: after a death on the last challenge it would sit on
-        # the death screen, and the next eval (it starts on the first obs) would never begin.
-        # Sent with the reply to the event that ended the suite, before any `quit` is read.
+        # the death screen, and the next eval's bridge couldn't reach a mod older than 0.3.3.
+        # "finished" (a queue's cue to send `quit`) waits for the new run to start: a `quit`
+        # right after the restart closed the socket before the mod had read it.
+        self.state = "finishing"
+        self.finish_tries = 0
+        self._send_finish_restart()
+
+    def _send_finish_restart(self) -> None:
+        self.finish_tries += 1
+        self.finish_t = time.monotonic()
         self.commands.append(f"restart {self.suite.character}")
+
+    def _finish_check(self) -> None:
+        if time.monotonic() - self.finish_t < FINISH_RETRY_S:
+            return
+        if self.finish_tries < FINISH_TRIES:
+            print(f"no new run {FINISH_RETRY_S:.0f} s after `restart`; sending it again")
+            self._send_finish_restart()
+        else:
+            print(f"WARNING: the game didn't restart after {FINISH_TRIES} tries; "
+                  "check it before the next eval")
+            self._announce_done()
+
+    def _announce_done(self) -> None:
+        self.state = "done"
         if len(self.out_dirs) > 1:
             dirs = " ".join(d.as_posix() for d in self.out_dirs)
             print(f"all {len(self.out_dirs)} runs: {dirs}")

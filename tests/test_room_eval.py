@@ -213,18 +213,56 @@ def test_death_moves_on_at_once_and_suite_finishes(tmp_path):
     ctl.act(raw_obs(room={"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": False}), 1)
     ctl.on_event(_ev("game_end", gameover=True))
     assert ctl.results[-1]["outcome"] == "death"
-    assert ctl.state == "done"
+    assert ctl.state == "finishing"
     assert (tmp_path / "summary.md").exists() and (tmp_path / "results.jsonl").exists()
+    ctl.on_event(_ev("game_started", seed="RAND 0001", continued=False))
+    assert ctl.state == "done"
 
 
-def test_death_on_the_last_challenge_restarts_the_game_for_the_next_eval():
+def test_death_on_the_last_challenge_restarts_the_game_for_the_next_eval(capsys):
     ctl = RoomEvalController(_suite(1), None, agent=StubAgent())
     bridge = Bridge(mode="control", controller=ctl)
     _setup(ctl)
     bridge.handle(raw_obs(room={"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": False}))
     replies, _ = bridge.handle(_ev("game_end", gameover=True))   # obs stop after this
-    assert ctl.state == "done"
     assert [r["args"] for r in replies if r["name"] == "exec"] == [{"command": "restart 0"}]
+    # A queue sends `quit` on "finished": that closed the socket before the mod read the
+    # restart (v15, logged). So it waits for the new run.
+    assert ctl.state == "finishing" and "room eval finished" not in capsys.readouterr().out
+    bridge.on_stall(3.0)                                         # death screen, then...
+    bridge.handle(_ev("game_started", seed="RAND 0001", continued=False))
+    assert ctl.state == "done" and "room eval finished" in capsys.readouterr().out
+
+
+def test_finishing_resends_the_restart_then_gives_up(capsys):
+    ctl = RoomEvalController(_suite(1), None, agent=StubAgent())
+    bridge = Bridge(mode="control", controller=ctl)
+    _setup(ctl)
+    bridge.handle(_ev("game_end", gameover=True))
+    bridge.on_stall(3.0)
+    assert not bridge.take_pending()                             # too soon to resend
+    for _ in range(2):
+        ctl.finish_t -= 10
+        bridge.on_stall(13.0)
+        assert [c["args"] for c in bridge.take_pending()] == [{"command": "restart 0"}]
+    ctl.finish_t -= 10
+    bridge.on_stall(23.0)
+    assert ctl.state == "done" and not bridge.take_pending()
+    assert "didn't restart" in capsys.readouterr().out
+
+
+def test_an_eval_started_on_the_death_screen_restarts_the_game():
+    # The previous eval left the game on the death screen: the mod connects (hello) but
+    # sends no obs, so the first challenge starts from the stall.
+    ctl = RoomEvalController(_suite(1), None, agent=StubAgent())
+    bridge = Bridge(mode="control", controller=ctl)
+    bridge.handle({"v": 6, "t": "hello"})
+    bridge.take_pending()
+    bridge.on_stall(1.0)
+    assert ctl.state == "init" and not bridge.take_pending()
+    bridge.on_stall(2.5)
+    assert ctl.state == "restarting"
+    assert [c["args"] for c in bridge.take_pending()] == [{"command": "restart 0"}]
 
 
 def test_empty_room_timeout_and_left():
@@ -343,6 +381,8 @@ def test_repeat_plays_the_suite_again_into_a_new_results_dir(tmp_path, capsys):
         ctl.on_event(_ev("game_end", gameover=True))
         if run < 3:
             assert ctl.state == "restarting" and ctl.index == 0 and ctl.results == []
+    assert ctl.state == "finishing"
+    ctl.on_event(_ev("game_started", seed="RAND 0001", continued=False))
     assert ctl.state == "done" and "3 runs" in ctl.status()
     dirs = ctl.out_dirs
     assert len(dirs) == 3 and len(set(dirs)) == 3           # unique even within one second
@@ -360,6 +400,7 @@ def test_repeat_one_is_unchanged(tmp_path):
     assert "run " not in ctl.status().split("|")[0]
     ctl.act(raw_obs(room={"idx": ROOM_DEBUG_IDX, "variant": 123, "clear": False}), 1)
     ctl.on_event(_ev("game_end", gameover=True))
+    ctl.on_event(_ev("game_started", seed="RAND 0001", continued=False))
     assert ctl.state == "done" and ctl.out_dirs == [tmp_path]
 
 

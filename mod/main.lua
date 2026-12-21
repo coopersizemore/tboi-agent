@@ -27,16 +27,20 @@ local extract = load_module("extract")
 local input = load_module("input")
 local catalog = load_module("catalog")
 
-local MOD_VERSION = "0.3.2"   -- 0.3.2: catalog dumps for the room eval; 0.3.1: input hook only in control, timing fields
+local MOD_VERSION = "0.3.3"   -- 0.3.3: reconnect on the death screen/paused; 0.3.2: catalog dumps for the room eval; 0.3.1: input hook only in control, timing fields
 local SCHEMA_VERSION = 6       -- must match bridge/schema.py
 local DECISION_INTERVAL = 2    -- game updates per decision step
 local ACT_TIMEOUT = 1.0        -- seconds to wait for an action in control mode
 local RECONNECT_EVERY = 60     -- game updates between connection attempts
+local RENDER_RECONNECT_MS = 2000  -- same, while updates are stopped (death screen, pause)
+local UPDATES_STOPPED_MS = 1000   -- no MC_POST_UPDATE for this long: the game is not running
 local SLOW_FRAME_MS = 25       -- a render frame longer than this missed vsync (16.7 ms at 60 Hz)
 
 local mode = "record"
 local step = 0
 local last_connect_try = -RECONNECT_EVERY
+local last_update_ms = nil     -- wall time of the last MC_POST_UPDATE
+local last_render_connect_ms = nil
 local timed_out = false
 local last_wait_ms = 0
 local stale_acts = 0
@@ -203,6 +207,7 @@ end
 
 function mod:OnUpdate()
   if #load_errors > 0 then return end
+  last_update_ms = bridge.now_ms()
   local frame = frame_now()
   if not bridge.connected() then
     set_override(false)
@@ -285,6 +290,10 @@ function mod:OnGameEnd(gameover)
   event("game_end", { gameover = gameover })
 end
 
+function mod:OnGameExit(should_save)
+  last_update_ms = nil   -- back to the menu: no render-time reconnects until a run updates
+end
+
 function mod:OnRender()
   local now = bridge and bridge.now_ms() or 0
   if last_render_t then
@@ -296,6 +305,16 @@ function mod:OnRender()
   -- Read commands here too: MC_POST_UPDATE doesn't run while the game is paused
   -- or on the death screen, and the eval harness restarts runs from there.
   -- Safe in control mode: acts only arrive while OnUpdate is blocked waiting.
+  -- Connect here too while updates are stopped: a bridge started while the game sits on
+  -- the death screen or a paused prompt must reach it to send the `restart` (run_rooms).
+  -- Only after a run has been seen (not from the title menu, where commands don't apply).
+  if bridge and bridge.available and not bridge.connected() and last_update_ms
+      and now - last_update_ms >= UPDATES_STOPPED_MS
+      and (last_render_connect_ms == nil or now - last_render_connect_ms >= RENDER_RECONNECT_MS
+           or now < last_render_connect_ms) then
+    last_render_connect_ms = now
+    try_connect()
+  end
   if bridge and bridge.connected() then
     drain()
     poll_hotkeys()
@@ -340,5 +359,6 @@ mod:AddCallback(ModCallbacks.MC_POST_NEW_ROOM, mod.OnNewRoom)
 mod:AddCallback(ModCallbacks.MC_POST_NEW_LEVEL, mod.OnNewLevel)
 mod:AddCallback(ModCallbacks.MC_POST_GAME_STARTED, mod.OnGameStarted)
 mod:AddCallback(ModCallbacks.MC_POST_GAME_END, mod.OnGameEnd)
+mod:AddCallback(ModCallbacks.MC_PRE_GAME_EXIT, mod.OnGameExit)
 mod:AddCallback(ModCallbacks.MC_POST_RENDER, mod.OnRender)
 mod:AddCallback(ModCallbacks.MC_PRE_MOD_UNLOAD, mod.OnUnload)

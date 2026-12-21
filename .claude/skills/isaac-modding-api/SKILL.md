@@ -28,7 +28,7 @@ If a member isn't in these sources, say so; don't guess a name. `references/veri
 
 ## Callbacks: behavior that matters
 
-- `MC_POST_UPDATE` runs 30×/s of game logic. It does **not** run while paused, in menus or on the death screen. That's why `OnRender` also drains the socket: the eval harness restarts runs from the death screen.
+- `MC_POST_UPDATE` runs 30×/s of game logic. It does **not** run while paused, in menus or on the death screen. That's why `OnRender` also drains the socket: the eval harness restarts runs from the death screen. It also connects there (mod 0.3.3) once updates have stopped for 1 s, so a bridge started while the game sits on the death screen or a paused prompt can reach it; not before the first update since load or after `MC_PRE_GAME_EXIT` (the title menu).
 - `Isaac.ExecuteCommand` must run outside the update callback: the mod queues commands and runs them in `MC_POST_RENDER`. It often returns `""` even on success, so check game state, not output text.
 - `MC_EXECUTE_CMD` doesn't fire for built-in commands, and returning non-nil from it crashes the game. Don't use it.
 - `MC_ENTITY_TAKE_DMG`: always return `nil`. Any non-nil return blocks the damage and also skips later callbacks.

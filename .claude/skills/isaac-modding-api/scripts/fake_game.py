@@ -35,24 +35,26 @@ VERSIONS = ("lua53", "lua54")
 GAME_SCRIPTS = r"C:/Program Files (x86)/Steam/steamapps/common/The Binding of Isaac Rebirth/resources/scripts"
 FAKE = r'''
 package.path = [[%s/?.lua;]] .. package.path
-local clock = 0
+CLOCK = 0          -- seconds; the harness moves it on to fake time passing
 package.preload["socket"] = function()
   local S = {}
-  function S.gettime() clock = clock + 0.0001; return clock end
+  function S.gettime() CLOCK = CLOCK + 0.0001; return CLOCK end
   function S.tcp()
     local c = {}
     function c:settimeout() end
     function c:setoption() end
-    function c:connect() return 1 end
+    function c:connect() if CONNECT_FAIL then return nil, "connection refused" end; return 1 end
     function c:close() end
     function c:send(s) return py_send(s:sub(1, -2)) end
-    function c:receive() local l = py_recv(); if l then return l end; return nil, "timeout", "" end
+    function c:receive()
+      if RECV_CLOSED then RECV_CLOSED = false; return nil, "closed", "" end
+      local l = py_recv(); if l then return l end; return nil, "timeout", "" end
     return c
   end
   return S
 end
 -- enums (subset, values from enums.lua)
-ModCallbacks = {MC_POST_UPDATE=1,MC_POST_RENDER=2,MC_ENTITY_TAKE_DMG=11,MC_INPUT_ACTION=13,MC_POST_GAME_STARTED=15,MC_POST_GAME_END=16,MC_POST_NEW_LEVEL=18,MC_POST_NEW_ROOM=19,MC_PRE_MOD_UNLOAD=73}
+ModCallbacks = {MC_POST_UPDATE=1,MC_POST_RENDER=2,MC_ENTITY_TAKE_DMG=11,MC_INPUT_ACTION=13,MC_POST_GAME_STARTED=15,MC_POST_GAME_END=16,MC_PRE_GAME_EXIT=17,MC_POST_NEW_LEVEL=18,MC_POST_NEW_ROOM=19,MC_PRE_MOD_UNLOAD=73}
 InputHook = {IS_ACTION_PRESSED=0, IS_ACTION_TRIGGERED=1, GET_ACTION_VALUE=2}
 EntityType = {ENTITY_PLAYER=1, ENTITY_TEAR=2, ENTITY_FAMILIAR=3, ENTITY_BOMB=4, ENTITY_PICKUP=5, ENTITY_LASER=7, ENTITY_PROJECTILE=9, ENTITY_EFFECT=1000, ENTITY_SLOT=6}
 ButtonAction = {ACTION_BOMB=8, ACTION_ITEM=9, ACTION_PILLCARD=10, ACTION_DROP=11}
@@ -197,6 +199,24 @@ def run_version(ver: str, tmp: str | None = None) -> list[str]:
     assert next(it for it in items if it["id"] == 7)["type"] == 3
     # F5 (frames 10-13) toggled the bridge to record mode: the hook must be gone.
     assert br.mode == "record" and reg[13] is None, "MC_INPUT_ACTION still registered in record mode"
+    # The bridge goes away while the game sits on the death screen (no POST_UPDATE runs):
+    # a new bridge must get connected from POST_RENDER alone and its `restart` must run.
+    G.RECV_CLOSED, G.CONNECT_FAIL = True, True
+    reg[2]()                                           # notices the closed socket
+    n = len(sent)
+    G.CLOCK = G.CLOCK + 1.5
+    reg[2]()                                           # updates stopped: tries, refused
+    G.CONNECT_FAIL = False
+    reg[2]()                                           # too soon to try again
+    assert len(sent) == n, f"sent while disconnected: {sent[n:]}"
+    G.CLOCK = G.CLOCK + 2.5
+    inbox.append(json.dumps({"v": S.SCHEMA_VERSION, "t": "cmd", "name": "exec",
+                             "args": {"command": "restart 0"}}))
+    reg[2]()
+    first = [m["t"] for m in sent[n:]][:1]
+    assert first == ["hello"], f"no reconnect from render: {sent[n:]}"
+    assert any(m.get("name") == "cmd_result" and m.get("command") == "restart 0"
+               for m in sent[n:]), f"restart not run on the death screen: {sent[n:]}"
     log.close()
     obs = [m for m in sent if m["t"] == "obs"]
     d = load_session(f"{tmp}/s")
