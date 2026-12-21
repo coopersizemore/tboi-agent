@@ -1,6 +1,6 @@
 # Checkpoint ledger
 
-Generated 2026-12-21 09:57 by `python -m eval.ledger`. Real-game results are the source of truth; sim numbers are each run's own training sim (not comparable across sim versions).
+Generated 2026-12-21 14:28 by `python -m eval.ledger`. Real-game results are the source of truth; sim numbers are each run's own training sim (not comparable across sim versions).
 
 ## Policies
 
@@ -22,6 +22,7 @@ Generated 2026-12-21 09:57 by `python -m eval.ledger`. Real-game results are the
 | `m3-first-v7` | bc | scratch | data/bc/m3-first-v7 | 745f01f | - | 0.707 / 0.799 |
 | `ppo-v19-200m` | ppo | ppo-v18-200m | sim n_enemies=[1, 7], max_steps=900 | 899f2de | 80.7% / 1.44 / 7.8% | - |
 | `ppo-v20-200m` | ppo | ppo-v19-200m | sim n_enemies=[1, 7], max_steps=900 | 2ef3da5 | 82.8% / 1.27 / 5.5% | - |
+| `ppo-v21-200m` | ppo | ppo-v20-200m | sim n_enemies=[1, 7], max_steps=900 | deab8b4 | 82.2% / 1.29 / 6.1% | - |
 
 ## Room suite (real game)
 
@@ -40,6 +41,7 @@ Pooled over runs; normal and boss as cleared/played.
 | `ppo-v20-200m` | 3 | 147/180 (82%) | 130/144 | 17/36 | 1.71 | 33 | 0 |
 | `ppo-v19-200m` | 3 | 145/180 (81%) | 131/144 | 14/36 | 1.72 | 32 | 2 |
 | `scripted` | 3 | 142/177 (80%) | 126/144 | 16/33 | 1.65 | 34 | 0 |
+| `ppo-v21-200m` | 3 | 142/180 (79%) | 129/144 | 13/36 | 1.71 | 37 | 0 |
 | `ppo-v17-200m` | 3 | 140/180 (78%) | 124/144 | 16/36 | 1.88 | 37 | 2 |
 | `ppo-v18-200m` | 3 | 139/180 (77%) | 128/144 | 11/36 | 1.85 | 38 | 1 |
 | `ppo-v16-200m` | 3 | 138/180 (77%) | 125/144 | 13/36 | 2.03 | 39 | 0 |
