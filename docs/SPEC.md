@@ -772,6 +772,7 @@ The v1.11 sim only had axis chargers: wander, then charge when lined up within ~
 - *Aimed dashers* (`en_aimed`; half of the non-ambushing chargers): after a 12-30 update rest, a dash at the player in any direction (20° std aim error) at 6-20 units/update for 8-40 updates or to a wall. Axis charges now reach 18 (Charger 2). Chargers are 18% of enemies (from 12%; chasers 28% → 22%).
 - *Ambushers* (`en_ambush`; 30% of non-boss chargers, all aimed): start underground (`en_under`: intangible and harmless, like a burrowed worm), walk the path field toward the player, and surface once 10-40 updates have passed and the player is within 40-110 units (or after 80 more updates anywhere). Up, they stand still for a 6-16 update windup, dash, and dive again after 30-70 updates. Armed ones don't fire underground.
 - Triage now counts dashes as modeled.
+- In the sim: on 1024 default v1.12 rooms `ppo-v20-200m` drops to 78.1% / 1.47 hits / 9.9% deaths (79.6% / 1.31 / 9.0% on v1.11); charger-only rooms (1-3, no bosses) 92.9% / 1.01 / 2.5%. `ppo-v21-200m` (200M steps from `ppo-v20-200m/best.npz`, lr 1e-4): 78.9% / 1.36 / 8.1% on default rooms, 94.0% / 0.84 / 1.6% on charger-only rooms.
 
 Open: whether fine-tuning PPO policies with BC on corrections helps at all, or corrections should only steer which sim mechanics to add; anchor and correction weights; takeover in full-floor play (it would make mid-level hits human too).
 
