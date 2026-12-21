@@ -1078,3 +1078,39 @@ def test_reset_makes_worms_and_orbiters_with_consistent_links():
     guard = np.asarray(s.en_guard)
     assert (guard[link == C.LINK_ORBIT] == C.GUARD_NEVER).all()
 
+
+# --------------------------------------------------------------------------- v1.11
+
+def test_stomp_shadow_tracks_then_lands_and_hurts_only_when_landed():
+    stomp = 1 << C.BOSS_MOVES.index(C.MOVE_STOMP)
+    cfg = dataclasses.replace(OPEN, stomp_shadow=(30.0, 30.0), stomp_land=(10.0, 10.0),
+                              stomp_lock=12.0, stomp_speed=4.5)
+    s = scene([{"col": 6.5, "row": 4, "arch": C.ARCH_CHASER, "boss": 1, "speed": 0.0,
+                "moves": stomp, "mtimer": 1.0, "telegraph": 2.0, "hp": 500.0,
+                "radius": 30.0}], player=(5, 4))
+    s, out = run(s, [(0, 0)] * 3, cfg=cfg)                 # windup, then the shadow
+    assert int(s.en_move[0]) == C.MOVE_STOMP and bool(s.en_under[0])
+    ef = {k: i for i, k in enumerate(S.ENEMY_FEATURES)}
+    row = np.asarray(out[-1][0]["enemies"])[0]
+    assert row[ef["is_intangible"]] == 1 and row[ef["attacking"]] == 1
+    assert row[ef["jumping"]] == 0 and row[ef["height"]] == 0
+    s, out = run(s, [(0, 0)] * 6, cfg=cfg)                 # it reaches the player: no hit
+    assert sum(int(o[3]["hits"]) for o in out) == 0
+    assert float(jnp.linalg.norm(s.en_pos[0] - s.pl_pos)) < 10.0
+    s, out = run(s, [(0, 0)] * 8, cfg=cfg)                 # lands on a player who stayed
+    assert not bool(s.en_under[0])
+    assert sum(int(o[3]["hits"]) for o in out) == 1
+
+
+def test_stomp_can_be_dodged_during_the_lock():
+    stomp = 1 << C.BOSS_MOVES.index(C.MOVE_STOMP)
+    cfg = dataclasses.replace(OPEN, stomp_shadow=(30.0, 30.0), stomp_land=(10.0, 10.0),
+                              stomp_lock=12.0, stomp_speed=4.5)
+    s = scene([{"col": 7, "row": 4, "arch": C.ARCH_CHASER, "boss": 1, "speed": 0.0,
+                "moves": stomp, "mtimer": 1.0, "telegraph": 2.0, "hp": 500.0,
+                "radius": 25.0}], player=(7, 4))
+    # Stand under it while it tracks, run east once it locks (9 steps in: 18 updates).
+    s, _ = run(s, [(0, 0)] * 10, cfg=cfg)
+    s, out = run(s, [(E, 0)] * 10, cfg=cfg)
+    assert sum(int(o[3]["hits"]) for o in out) == 0
+

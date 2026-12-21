@@ -747,6 +747,12 @@ No time estimates: each milestone is done when its exit criteria pass.
 - On 1024 v1.10 rooms: v18 76.1% / 1.60 hits / 11.4% deaths; v17 73.7% / 1.87 / 14.3%.
 - `ppo-v19-200m` (200M steps from `ppo-v18-200m/best.npz`, lr 1e-4, ~1.3 h): on the same 1024 v1.10 rooms 79.4% / 1.45 / 10.4% (v18 76.2% / 1.61 / 11.4%). Rooms-wide evals of v18 and v19 queued.
 
+- **Real game, rooms-wide (3 runs, r040 dropped): `ppo-v18-200m` 139/177, 1.83 hits per room** (v17 140/177, 1.86: Fisher p = 1.0, hits p = 0.90). Its sim gain didn't carry over as a whole. Per mechanic (both re-triaged with the v1.10 classifier): lasers 84 → 62 hits, homing shots 29 → 35 (not trained on yet), boss patterns 76 → 92. Half of all laser hits come from a beam that wasn't in the previous observation: only the attack telegraph warns of them.
+
+**Sim v1.11 (2026-12-21): stomps.** In the v17 and v18 sessions, **61 of 267 contact hits (23%)** came from an enemy that was intangible (collision class 0) in a STOMP/ATTACK state at floor height in the observation before. Sources: Lil Blub 18, Daddy Long Legs 17, Mom's foot 11, Mom 6, Satan's foot 5, Monstro II 2. That signature (`is_intangible` and `attacking`, not `jumping`, height 0) never occurs in the sim, where intangible enemies (airborne slams, burrowed worms) are always harmless. Measured: such a shadow phase lasts 8-14 decision steps (p90 36), staying 20-50 units from the player; then the enemy turns tangible in the same state (the landing).
+- *Move:* a sixth boss move, **stomp** (probability 0.35): after the windup the boss becomes a shadow (`en_under`: intangible, attacking, no height; raw collision class 0, NpcState ATTACK). It follows the player at up to 4.5 units/update for 16-40 updates, holds still for the last 12 (`stomp_lock`, the window to step out), then lands: tangible, still attacking, standing for 10-20 updates. Touching it then is an ordinary contact hit.
+- In the sim, `ppo-v19-200m` against one unarmed boss: stomp-only 86.0% cleared / 1.32 hits per room, slam-only 84.0% / 1.00. On 1024 default v1.11 rooms: v19 79.5% / 1.41 / 9.4%, v18 76.1% / 1.60 / 10.9%.
+
 Open: whether fine-tuning PPO policies with BC on corrections helps at all, or corrections should only steer which sim mechanics to add; anchor and correction weights; takeover in full-floor play (it would make mid-level hits human too).
 
 ### M6 — Charge weapons and active items

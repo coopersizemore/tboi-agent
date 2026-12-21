@@ -151,7 +151,9 @@ GUARD_NEVER = 3     # never hurtable (Stoney, Poky, Death's Head): doesn't count
 # summon of minions. Logged boss contact hits: 35% just after a jump, 25% in a dash.
 MOVE_BASE, MOVE_WINDUP, MOVE_SLAM, MOVE_DASH, MOVE_BURST, MOVE_SUMMON = 0, 1, 2, 3, 4, 5
 MOVE_LASER = 6                         # v1.9: a laser at the player, standing still while it lasts
-BOSS_MOVES = (MOVE_SLAM, MOVE_DASH, MOVE_BURST, MOVE_SUMMON, MOVE_LASER)  # bit i of `en_moves`
+MOVE_STOMP = 7                         # v1.11: a shadow tracks the player, then lands
+BOSS_MOVES = (MOVE_SLAM, MOVE_DASH, MOVE_BURST, MOVE_SUMMON, MOVE_LASER,
+              MOVE_STOMP)                # bit i of `en_moves`
 SLAM_RING_MIN = 6                      # shots in a landing ring at least
 
 # --- lasers (sim v1.9; docs/spikes.md "Lasers and bombs") ---
@@ -202,7 +204,8 @@ def attacking(arch, timer, telegraph, guard, open_, dash, armed, gun_t, move):
     return ((((arch == ARCH_SHOOTER) & (timer <= telegraph) & ~busy) | gun) & ~closed
             | ((guard == GUARD_NEAR) & open_)
             | (dash > 0)
-            | (move == MOVE_WINDUP) | (move == MOVE_BURST) | (move == MOVE_LASER))
+            | (move == MOVE_WINDUP) | (move == MOVE_BURST) | (move == MOVE_LASER)
+            | (move == MOVE_STOMP))
 
 
 def airborne_ghost(arch, hop_left, ghost):
@@ -280,7 +283,15 @@ class SimConfig:
     # (runs p50 ~30-40 updates), attack states 45% (p50 ~40), airborne 8.5% (p50 14,
     # p90 48 updates), dashing >6 units/update 8% (p50 8, p90 34), minions spawned in
     # 68% of fights; speed and fire rate don't change with HP, so no HP phases.
-    boss_move_probs: tuple[float, ...] = (0.5, 0.65, 0.6, 0.45, 0.35)  # BOSS_MOVES
+    boss_move_probs: tuple[float, ...] = (0.5, 0.65, 0.6, 0.45, 0.35, 0.35)  # BOSS_MOVES
+    # Stomps (v1.11). Logged (Lil Blub, Daddy Long Legs, Mom's foot, Satan's foot, Monstro
+    # II): collision class 0 in a STOMP/ATTACK state at floor height, near the player
+    # (20-50 units) for 8-14 decision steps (p90 36), then tangible in the same state.
+    # 23% of the bot's contact hits came out of that shadow phase.
+    stomp_shadow: tuple[float, float] = (16.0, 40.0)   # updates as a shadow
+    stomp_lock: float = 12.0           # last updates of the shadow: stops tracking
+    stomp_speed: float = 4.5           # world units/update while tracking the player
+    stomp_land: tuple[float, float] = (10.0, 20.0)     # updates landed, still attacking
     boss_base_time: tuple[float, float] = (20.0, 80.0)    # updates of archetype behavior
     boss_slam_air: tuple[float, float] = (14.0, 48.0)     # updates in the air
     boss_slam_aim_error: tuple[float, float] = (10.0, 60.0)

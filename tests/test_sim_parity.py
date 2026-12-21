@@ -218,7 +218,7 @@ def test_parity_boss_movesets():
     # Every enemy a boss with short base stretches: windups, slams (intangible, height),
     # dashes, bursts and summoned minions all pass through the raw message.
     cfg = C.SimConfig(n_enemies=(2, 6), boss_prob=1.0, boss_base_time=(4.0, 12.0),
-                      boss_move_probs=(0.6, 0.6, 0.6, 0.6, 0.6), hearts=(200, 200))
+                      boss_move_probs=(0.6, 0.6, 0.6, 0.6, 0.6, 0.6), hearts=(200, 200))
     infos = rollout(cfg, n_envs=16, n_steps=48, seed=41, check_every=3)
     assert sum(i.jumping for i in infos) > 10
 
@@ -229,7 +229,7 @@ def test_parity_lasers():
     cfg = C.SimConfig(n_enemies=(3, 8), arch_probs=(0.2, 0.1, 0.5, 0.1, 0.0, 0.1),
                       laser_shooter_prob=1.0, laser_armed_prob=1.0, armed_prob=0.5,
                       telegraph=(2.0, 4.0), laser_telegraph=(2.0, 4.0), shot_period=(10.0, 20.0),
-                      boss_prob=0.3, boss_move_probs=(0.2, 0.2, 0.2, 0.2, 1.0),
+                      boss_prob=0.3, boss_move_probs=(0.2, 0.2, 0.2, 0.2, 1.0, 0.0),
                       boss_base_time=(4.0, 10.0), creep_enemy_prob=0.3, hearts=(200, 200),
                       rock_density=(0.05, 0.15))
     infos = rollout(cfg, n_envs=16, n_steps=40, seed=51, check_every=2)
@@ -256,4 +256,12 @@ def test_parity_homing_curving_and_segmented():
     assert sum(i.n_segments for i in infos) > 50
     assert sum(i.n_homing for i in infos) > 20 and sum(i.n_curved for i in infos) > 20
     assert sum(i.n_under for i in infos) > 5
+
+
+def test_parity_stomps():
+    cfg = C.SimConfig(n_enemies=(1, 4), boss_prob=1.0, boss_base_time=(4.0, 10.0),
+                      boss_move_probs=(0.0, 0.0, 0.0, 0.0, 0.0, 1.0), stomp_shadow=(6.0, 14.0),
+                      stomp_land=(4.0, 8.0), hearts=(200, 200))
+    infos = rollout(cfg, n_envs=12, n_steps=40, seed=81, check_every=2)
+    assert sum(i.n_under for i in infos) > 10
 

@@ -581,12 +581,15 @@ def _enemies(s: State, key, walk, fly, cfg, field):
     slam0, dash0 = go & (mnext == C.MOVE_SLAM), go & (mnext == C.MOVE_DASH)
     burst0, summon = go & (mnext == C.MOVE_BURST), go & (mnext == C.MOVE_SUMMON)
     laser0 = go & (mnext == C.MOVE_LASER)
+    stomp0 = go & (mnext == C.MOVE_STOMP)
     move = jnp.where(slam0, C.MOVE_SLAM, jnp.where(dash0, C.MOVE_DASH, jnp.where(
-        burst0, C.MOVE_BURST, jnp.where(laser0, C.MOVE_LASER,
-                                        jnp.where(summon, C.MOVE_BASE, move)))))
+        burst0, C.MOVE_BURST, jnp.where(laser0, C.MOVE_LASER, jnp.where(
+            stomp0, C.MOVE_STOMP, jnp.where(summon, C.MOVE_BASE, move))))))
     base_t = _uniform(km[1], cfg.boss_base_time, mt.shape)
     l_time = _uniform(jax.random.fold_in(key, 17), cfg.laser_time, mt.shape)
     mt = jnp.where(summon, base_t, jnp.where(burst0, 0.0, jnp.where(laser0, l_time, mt)))
+    mt = jnp.where(stomp0, _uniform(jax.random.fold_in(key, 22), cfg.stomp_shadow, mt.shape), mt)
+    under0 = s.en_under | stomp0
     mcount = jnp.where(burst0, jax.random.randint(
         km[2], mt.shape, cfg.boss_burst_volleys[0], cfg.boss_burst_volleys[1] + 1).astype(F32),
         s.en_mcount)
@@ -640,13 +643,20 @@ def _enemies(s: State, key, walk, fly, cfg, field):
     # slam, straight at where the player was in a dash.
     slamming = busy & (move == C.MOVE_SLAM)
     b_dashing = busy & (move == C.MOVE_DASH)
+    # Stomping: a shadow (intangible, at floor height) tracks the player, holds still
+    # for the last `stomp_lock` updates, then lands where it is.
+    stomping = busy & (move == C.MOVE_STOMP)
+    shadow = stomping & under0
+    track = dirp * jnp.minimum(cfg.stomp_speed, dist)
+    s_vel = jnp.where((shadow & (mt > cfg.stomp_lock))[:, None], track, 0.0)
     b_vel = jnp.where(slamming[:, None], hop_v,
-                      jnp.where(b_dashing[:, None], cdir * s.en_charge_speed[:, None], 0.0))
+                      jnp.where(b_dashing[:, None], cdir * s.en_charge_speed[:, None],
+                                jnp.where(stomping[:, None], s_vel, 0.0)))
     vel = jnp.where(busy[:, None], b_vel, vel)
     vel = jnp.where(s.en_alive[:, None], vel, 0.0)
 
     # Slamming bosses fly over everything, like flyers.
-    solid = jnp.where((s.en_flying | slamming)[:, None, None], fly[None], walk[None])
+    solid = jnp.where((s.en_flying | slamming | shadow)[:, None, None], fly[None], walk[None])
     pos, blocked = jax.vmap(R.move_box)(s.en_pos, vel, s.en_radius, solid)
     vel = jnp.where(blocked, 0.0, vel)
 
@@ -693,14 +703,19 @@ def _enemies(s: State, key, walk, fly, cfg, field):
     shoots = armed | (s.en_arch == C.ARCH_SHOOTER)
     ring_fire = slam_landed & shoots
     lasering = busy & (move == C.MOVE_LASER) & ~laser0
-    done = (b_fire & (mcount <= 0)) | slam_landed | b_ended | (lasering & (mt <= 0))
+    land = shadow & ~stomp0 & (mt <= 0)
+    stomped = stomping & ~under0 & (mt <= 0)
+    mt = jnp.where(land, _uniform(jax.random.fold_in(key, 23), cfg.stomp_land, mt.shape), mt)
+    under = jnp.where(land, False, under0)
+    done = ((b_fire & (mcount <= 0)) | slam_landed | b_ended | (lasering & (mt <= 0))
+            | stomped)
     move = jnp.where(done, C.MOVE_BASE, move)
     mt = jnp.where(done, base_t, mt)
     vel = jnp.where((slam_landed | b_ended)[:, None], 0.0, vel)   # no slide after a landing
 
     s = s._replace(en_pos=pos, en_vel=vel, en_timer=timer, en_hop_left=new_left, en_gun_t=gun_t,
                    en_open=g_open, en_gtimer=g_timer, en_dir=cdir, en_dash=dash, en_turn=turn,
-                   en_move=move, en_mnext=mnext, en_mtimer=mt, en_mcount=mcount)
+                   en_move=move, en_mnext=mnext, en_mtimer=mt, en_mcount=mcount, en_under=under)
     # Laser and bomber enemies fire a laser / drop a troll bomb instead of their shots.
     shots = (fire & ~s.en_laser & ~s.en_bomber) | b_fire | ring_fire
     s = _spawn_projectiles(s, shots, dirp, k_proj, cfg, force_ring=ring_fire)
