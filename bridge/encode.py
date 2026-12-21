@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from bridge import pathing
 from bridge import schema as S
 
 # GridEntityType values (enums.lua). Rocks, metal blocks, key blocks, statues and
@@ -32,6 +33,7 @@ V_PLAYER = S.PLAYER_VELOCITY_PER_UPDATE / S.TILE   # player Velocity -> tiles pe
 V_ENTITY = S.ENTITY_VELOCITY_PER_UPDATE / S.TILE   # NPC/projectile Velocity -> tiles per update
 PLAYER_TILE_DX = S.PLAYER_FEATURES.index("tile_dx")
 PLAYER_TILE_DY = S.PLAYER_FEATURES.index("tile_dy")
+PLAYER_PATH = [S.PLAYER_FEATURES.index(k) for k in ("path_dx", "path_dy", "path_dist", "path_none")]
 
 
 @dataclass
@@ -149,9 +151,11 @@ class Encoder:
         _projectiles(raw.get("projectiles", []), px, py, pvx, pvy, obs, info)
         _hazards(raw.get("creep", []), raw.get("lasers", []), raw.get("bombs", []),
                  px, py, obs, info, raw.get("effects", []))
+        obs["player"][PLAYER_PATH] = (0.0, 0.0, 1.0, 1.0)     # no grid: nothing reachable
         if self.grid is not None and not info.grid_missing:
-            obs["tiles"][:] = _window(self.grid, raw.get("npcs", []), px, py,
-                                      raw.get("slots", []))
+            classes = _room_classes(self.grid, raw.get("npcs", []), raw.get("slots", []))
+            obs["tiles"][:] = _window(self.grid, classes, px, py)
+            obs["player"][PLAYER_PATH] = _path(self.grid, classes, raw.get("npcs", []), px, py)
         return obs, info
 
 
@@ -203,13 +207,19 @@ def _room(room: dict) -> np.ndarray:
     return np.array([f[k] for k in S.ROOM_FEATURES], np.float32)
 
 
-def _enemies(npcs, px, py, pvx, pvy, obs, info):
-    rows = []
+def _enemy_npcs(npcs):
+    """The NPCs that are enemies: active, not fireplaces, not on the player's side."""
     for n in npcs:
         if not n.get("active") or n.get("type") == ENTITY_FIREPLACE:
             continue
         if int(n.get("eflags", 0)) & (S.ENTITY_FLAG_CHARM | S.ENTITY_FLAG_FRIENDLY):
-            continue   # on the player's side
+            continue
+        yield n
+
+
+def _enemies(npcs, px, py, pvx, pvy, obs, info):
+    rows = []
+    for n in _enemy_npcs(npcs):
         dx, dy = (n["x"] - px) / S.TILE, (n["y"] - py) / S.TILE
         max_hp = n.get("max_hp") or 0
         state = n.get("state")
@@ -308,7 +318,8 @@ def _fill(rows, obs, name, k, info):
         obs[f"{name}_mask"][i] = True
 
 
-def _window(grid: RoomGrid, npcs, px, py, slots=()) -> np.ndarray:
+def _room_classes(grid: RoomGrid, npcs, slots=()) -> np.ndarray:
+    """The room's tile classes with solid entities added: fireplaces, machines, beggars."""
     classes = grid.classes.copy()
     for n in npcs:   # fireplaces are entities, not grid cells (SPEC §5.3)
         if n.get("type") == ENTITY_FIREPLACE and n.get("coll", 0) != 0:
@@ -320,6 +331,29 @@ def _window(grid: RoomGrid, npcs, px, py, slots=()) -> np.ndarray:
             c, r = grid.tile_of(s["x"], s["y"])
             if 0 <= r < grid.h and 0 <= c < grid.w:
                 classes[r, c, CH["rock"]] = 1
+    return classes
+
+
+# Tiles a walker can't enter (an open door leads out of the room).
+_BLOCKING = [CH[k] for k in ("wall", "rock", "shootable", "pit", "door_closed", "door_open")]
+
+
+def _path(grid: RoomGrid, classes, npcs, px, py) -> tuple[float, float, float, float]:
+    """schema v7 path_dx, path_dy, path_dist, path_none (bridge/pathing.py)."""
+    pc, pr = grid.tile_of(px, py)
+    if not (0 <= pr < grid.h and 0 <= pc < grid.w):
+        return 0.0, 0.0, 1.0, 1.0
+    passable = ~classes[..., _BLOCKING].any(-1)
+    sources = np.zeros((grid.h, grid.w), bool)
+    for n in _enemy_npcs(npcs):
+        c, r = grid.tile_of(n["x"], n["y"])
+        if 0 <= r < grid.h and 0 <= c < grid.w:
+            sources[r, c] = True
+    out = pathing.features(np, *pathing.hint(np, passable, sources, pc, pr))
+    return tuple(float(v) for v in out)
+
+
+def _window(grid: RoomGrid, classes, px, py) -> np.ndarray:
     pc, pr = grid.tile_of(px, py)
     win = np.zeros((S.WINDOW_H, S.WINDOW_W, len(S.TILE_CHANNELS)), np.float32)
     win[..., CH["wall"]] = 1      # outside the room counts as wall

@@ -320,7 +320,7 @@ def test_archived_items_leave_the_lists_and_show_in_their_own_section(tmp_path, 
     from tools import archive
     from ui.server import create_app
     old = SCHEMA_VERSION - 1
-    _policy(tmp_path / "runs" / "old" / "policy.npz", old)
+    _policy(tmp_path / "runs" / "old" / "policy.npz", old - 1)   # v-1 policies upgrade
     (tmp_path / "runs" / "old" / "config.json").write_text('{"name": "old"}')
     (tmp_path / "data" / "bc" / "ds-old").mkdir(parents=True)
     (tmp_path / "data" / "bc" / "ds-old" / "summary.json").write_text(
@@ -340,7 +340,7 @@ def test_archived_items_leave_the_lists_and_show_in_their_own_section(tmp_path, 
         ["20260101-000000"]
     arch = client.get("/api/archived").json()
     run = arch["runs"][0]
-    assert run["label"] == "old" and run["name"] == f"_archive/schema-v{old}/old"
+    assert run["label"] == "old" and run["name"] == f"_archive/schema-v{old - 1}/old"
     assert "won't load" in run["reason"] and run["archived"]
     assert arch["datasets"][0]["name"] == "ds-old" and arch["datasets"][0]["schema"] == old
     sess = arch["sessions"][0]

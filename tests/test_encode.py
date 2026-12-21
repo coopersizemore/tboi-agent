@@ -268,3 +268,33 @@ def test_enemy_and_projectile_velocities_use_their_own_units():
     assert obs["projectiles"][0, pf.index("vx")] == pytest.approx((-8 - 4) / 40)
     # Closing at 12 units/update from 160 units away: 13.3 updates to closest approach.
     assert obs["projectiles"][0, pf.index("tca")] == pytest.approx(160 / 12 / S.TCA_HORIZON)
+
+
+def _path_feats(obs):
+    return [float(obs["player"][PF[k]]) for k in ("path_dx", "path_dy", "path_dist", "path_none")]
+
+
+def test_v7_path_hint_straight_line_to_the_nearest_enemy():
+    obs, _ = enc(raw_obs(npcs=[npc(11, 4), npc(2, 4)]))     # player at (7, 4)
+    dx, dy, dist, none = _path_feats(obs)
+    assert (dx, dy, none) == (1.0, 0.0, 0.0)
+    assert dist == pytest.approx(4 / S.PATH_DIST_SCALE)
+
+
+def test_v7_path_hint_goes_around_rocks():
+    # A rock wall at col 9 from row 2 to row 7 (row 1 open): the way is up and over.
+    cells = {(9, r): (GRID_ROCK, 1, COLL_SOLID) for r in range(2, 8)}
+    obs, _ = enc(raw_obs(room={"grid": grid_1x1(cells)}, npcs=[npc(11, 4)]))
+    dx, dy, dist, none = _path_feats(obs)
+    assert none == 0.0 and dy < 0 and dx > 0
+    assert dist * S.PATH_DIST_SCALE > 4 + 1e-3
+
+
+def test_v7_path_hint_none_without_a_reachable_enemy():
+    cells = {(9, r): (GRID_ROCK, 1, COLL_SOLID) for r in range(1, 8)}
+    walled, _ = enc(raw_obs(room={"grid": grid_1x1(cells)}, npcs=[npc(11, 4)]))
+    empty, _ = enc(raw_obs(npcs=[]))
+    friendly, _ = enc(raw_obs(npcs=[npc(10, 4, eflags=S.ENTITY_FLAG_FRIENDLY)]))
+    for obs in (walled, empty):
+        assert _path_feats(obs) == [0.0, 0.0, 1.0, 1.0]
+    assert _path_feats(friendly)[3] == 1.0

@@ -145,3 +145,22 @@ def test_tear_tracker_scores_hits_misses_and_lined_up_shots():
     assert hit.on_target and hit.damaging and hit.lined_up and 2 < hit.dist < 3
     text = "\n".join(aim_markdown({"r001": shots}))
     assert "3 tears scored: **67% on target**" in text and "(33% on an enemy" in text
+
+
+def test_laser_and_explosion_hits_by_damage_flag():
+    last = {"room": {"type": 1, "shape": 1}, "player": {"x": 300, "y": 300},
+            "lasers": [{"circle": False}], "npcs": [], "projectiles": []}
+    laser = triage._hit({"source_type": 60, "source_variant": 0,
+                         "flags": triage.DAMAGE_LASER}, last, {})
+    assert (laser.status, laser.mechanic, laser.kind) == ("modeled", "laser", "hazard")
+    ring = triage._hit({"source_type": 84, "source_variant": 0, "flags": triage.DAMAGE_LASER},
+                       {**last, "lasers": [{"circle": True}]}, {})
+    assert ring.status == "partial"
+    fly = triage._hit({"source_type": 25, "source_variant": 0,
+                       "flags": triage.DAMAGE_EXPLOSION}, last, {})
+    troll = triage._hit({"source_type": 4, "source_variant": 3,
+                         "flags": triage.DAMAGE_EXPLOSION}, last, {})
+    ipecac = triage._hit({"source_type": 2, "source_variant": 0,
+                          "flags": triage.DAMAGE_EXPLOSION}, last, {})
+    assert fly.status == troll.status == "modeled"
+    assert ipecac.status == "missing"

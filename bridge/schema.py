@@ -15,7 +15,10 @@ PLAYER_VELOCITY_PER_UPDATE and everything else by ENTITY_VELOCITY_PER_UPDATE (v6
 v5 and earlier scaled everything by 2).
 """
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
+# The raw message (mod/extract.lua) is the same since v6: v7 only adds encoder-side
+# features. The bridge accepts a mod that reports any of these.
+MOD_SCHEMA_OK = (6, 7)
 
 DEFAULT_PORT = 8123
 DECISION_INTERVAL = 2  # game updates per decision step [DEFAULT]
@@ -90,7 +93,23 @@ PLAYER_FEATURES = (
     "radius",                                    # hitbox radius, tiles
     "fire_cooldown",                             # updates until the next tear / FIRE_DELAY_SCALE
     "spectral", "piercing", "homing_tears",      # tear flags that change line of fire
+    # v7: the walking path to the nearest enemy (bridge/pathing.py), so the policy can
+    # find enemies behind rocks or out of its tile window without remembering anything.
+    "path_dx", "path_dy",       # first step of the shortest path (unit vector, 8 directions)
+    "path_dist",                # its length in tiles / PATH_DIST_SCALE, clipped to 1
+    "path_none",                # 1: no enemy reachable on foot (or none left)
 )
+# Features appended per schema version, for policies trained on an earlier one:
+# agent.policy_net.load gives them zero weights, which computes exactly what the old
+# policy did, and training can carry on from there.
+PLAYER_FEATURES_ADDED = {7: ("path_dx", "path_dy", "path_dist", "path_none")}
+
+
+def policy_loadable(version: int | None) -> bool:
+    """A policy trained on `version` loads here (as is, or upgraded past appended features)."""
+    if version is None or version > SCHEMA_VERSION:
+        return False
+    return all(v in PLAYER_FEATURES_ADDED for v in range(version + 1, SCHEMA_VERSION + 1))
 
 K_ENEMIES = 16
 ENEMY_FEATURES = (
@@ -162,6 +181,8 @@ BOMB_BLAST_RADIUS = 75.0  # world units at RadiusMultiplier 1 [DEFAULT] [VERIFY 
 BOMB_AGE_SCALE = 90.0     # game updates; vanilla can't read the fuse, so the policy learns from age
 THREAT_DCA = 2.0          # tiles: projectiles passing closer than this sort first
 HEIGHT_CLIP = 4.0         # tiles: enemy height above the floor is clipped here
+PATH_DIST_SCALE = 20.0    # tiles
+PATH_ITERS = 64           # relaxation passes: longer paths read as unreachable
 
 # --- v5 raw-field interpretation (values from the game's enums.lua) ---
 NPC_STATE_JUMP = 6

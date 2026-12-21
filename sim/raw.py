@@ -79,7 +79,8 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
             "x": gx + float(s.en_pos[e, 0]), "y": gy + float(s.en_pos[e, 1]),
             "vx": float(s.en_vel[e, 0]) * orr, "vy": float(s.en_vel[e, 1]) * orr,
             "size": float(s.en_radius[e]),
-            "type": C.ARCH_ENTITY_TYPE[arch], "var": 0, "sub": 0,
+            "type": C.ENTITY_BOOMFLY if s.en_explode[e] else C.ARCH_ENTITY_TYPE[arch],
+            "var": 0, "sub": 0,
             "hp": float(s.en_hp[e]), "max_hp": float(s.en_max_hp[e]),
             "active": True, "vuln": bool(vuln[e]), "boss": bool(s.en_boss[e]),
             "flying": bool(s.en_flying[e]),
@@ -115,6 +116,24 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
         "var": C.CREEP_VARIANT[int(s.cr_kind[c])],
     } for c in np.flatnonzero(s.cr_alive)]
 
+    lasers = []
+    for z in np.flatnonzero(s.lz_alive):
+        x, y = gx + float(s.lz_pos[z, 0]), gy + float(s.lz_pos[z, 1])
+        a = np.deg2rad(float(s.lz_ang[z]))
+        n = float(s.lz_len[z])
+        half = float(s.lz_half[z])
+        lasers.append({
+            "x": x, "y": y, "size": half, "angle": float(s.lz_ang[z]),
+            "timeout": int(s.lz_life[z]), "circle": False, "radius": 0.0,
+            "var": C.LASER_VAR_THICK if half == C.LASER_HALF_THICK else C.LASER_VAR_THIN,
+            "ex": x + np.cos(a) * n, "ey": y + np.sin(a) * n,
+        })
+    bombs = [{
+        "x": gx + float(s.bm_pos[b, 0]), "y": gy + float(s.bm_pos[b, 1]), "vx": 0.0, "vy": 0.0,
+        "size": 15.0, "var": C.BOMB_VARIANT_TROLL, "spawner": C.ENTITY_LITTLE_HORN,
+        "age": int(round(float(s.bm_age[b]))), "radius_mult": 1.0,
+    } for b in np.flatnonzero(s.bm_alive)]
+
     frame = int(s.frame)
     return {
         "v": SCHEMA_VERSION, "t": "obs", "frame": frame0 + frame, "step": int(s.steps),
@@ -134,7 +153,7 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
             "spectral": False, "piercing": False, "homing": False,
         },
         "npcs": npcs, "projectiles": projectiles, "tears": tears,
-        "lasers": [], "creep": creep, "pickups": [], "bombs": [], "effects": [], "slots": [],
+        "lasers": lasers, "creep": creep, "pickups": [], "bombs": bombs, "effects": [], "slots": [],
         "truncated": {},
         "room": {
             "shape": int(s.room_shape), "type": 1, "w": w, "h": h, "tl_x": gx - 20, "tl_y": gy - 20,

@@ -55,6 +55,8 @@ def _player(s: State) -> jax.Array:
         f[f"prev_shoot_{m}"] = (s.prev_shoot == i).astype(F32)
     f["radius"] = s.pl_radius / S.TILE
     f["fire_cooldown"] = jnp.minimum(jnp.maximum(s.pl_fire_cd, 0.0) / S.FIRE_DELAY_SCALE, 1.0)
+    for i, k in enumerate(("path_dx", "path_dy", "path_dist", "path_none")):
+        f[k] = s.pl_path[i]                    # env.path_hint, same code as encode.py `_path`
     return jnp.stack([jnp.asarray(f[k], F32) for k in S.PLAYER_FEATURES])
 
 
@@ -89,6 +91,7 @@ def _enemies(s: State):
         "is_intangible": ghost.astype(F32),
         "jumping": ghost.astype(F32),
         "height": jnp.minimum(height / S.TILE, S.HEIGHT_CLIP),
+        "explodes_on_death": s.en_explode.astype(F32),
     }
     rows = jnp.stack([cols.get(k, zero) for k in S.ENEMY_FEATURES], -1)
     return _sorted(rows, (d * d).sum(-1), s.en_alive, S.K_ENEMIES)
@@ -120,13 +123,35 @@ def _projectiles(s: State):
 
 
 def _hazards(s: State):
-    """Creep rows (the sim's only hazard), nearest edge first, like encode.py `_hazards`."""
+    """Creep, bomb and laser rows (in encode.py `_hazards`'s order), nearest edge first."""
+    def table(cols, n):
+        zero = jnp.zeros((n,), F32)
+        return jnp.stack([jnp.broadcast_to(jnp.asarray(cols.get(k, zero), F32), (n,))
+                          for k in S.HAZARD_FEATURES], -1)
+
     d = (s.cr_pos - s.pl_pos) / S.TILE
     r = s.cr_radius / S.TILE
-    zero = jnp.zeros_like(r)
-    cols = {"is_creep": jnp.ones_like(r), "dx": d[:, 0], "dy": d[:, 1], "radius": r}
-    rows = jnp.stack([cols.get(k, zero) for k in S.HAZARD_FEATURES], -1)
-    return _sorted(rows, jnp.linalg.norm(d, axis=-1) - r, s.cr_alive, S.H_HAZARDS)
+    creep = table({"is_creep": 1.0, "dx": d[:, 0], "dy": d[:, 1], "radius": r}, r.shape[0])
+    creep_key = jnp.linalg.norm(d, axis=-1) - r
+
+    db = (s.bm_pos - s.pl_pos) / S.TILE
+    rb = jnp.full(s.bm_age.shape, S.BOMB_BLAST_RADIUS / S.TILE, F32)
+    bombs = table({"is_bomb": 1.0, "dx": db[:, 0], "dy": db[:, 1], "radius": rb,
+                   "age": jnp.minimum(s.bm_age / S.BOMB_AGE_SCALE, 1.0)}, rb.shape[0])
+    bomb_key = jnp.linalg.norm(db, axis=-1) - rb
+
+    dl = (s.lz_pos - s.pl_pos) / S.TILE
+    rad = jnp.deg2rad(s.lz_ang)
+    cos, sin = jnp.cos(rad), jnp.sin(rad)
+    length, half = s.lz_len / S.TILE, s.lz_half / S.TILE
+    t = jnp.clip(-(dl[:, 0] * cos + dl[:, 1] * sin), 0.0, length)
+    lasers = table({"is_laser": 1.0, "dx": dl[:, 0], "dy": dl[:, 1], "cos": cos, "sin": sin,
+                    "length": length, "radius": half}, half.shape[0])
+    laser_key = jnp.hypot(dl[:, 0] + cos * t, dl[:, 1] + sin * t) - half
+
+    return _sorted(jnp.concatenate([creep, bombs, lasers]),
+                   jnp.concatenate([creep_key, bomb_key, laser_key]),
+                   jnp.concatenate([s.cr_alive, s.bm_alive, s.lz_alive]), S.H_HAZARDS)
 
 
 def _window(s: State) -> jax.Array:

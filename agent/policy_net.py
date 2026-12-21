@@ -292,14 +292,40 @@ def save(path: Path | str, params: dict, stats: dict, arch: Arch, meta: dict | N
 
 
 def load(path: Path | str) -> tuple[dict, dict, Arch, dict]:
-    """-> (params, stats, arch, descriptor). Refuses another schema version."""
+    """-> (params, stats, arch, descriptor). A policy from an older schema whose only
+    changes since are appended player features (`schema.PLAYER_FEATURES_ADDED`) is
+    upgraded: zero weights and identity stats for the new inputs, so it computes exactly
+    what it did. Any other schema difference is refused."""
     with np.load(path) as z:
         desc = json.loads(str(z["descriptor"]))
         params = {k[2:]: z[k] for k in z.files if k.startswith("p/")}
         stats = {k[2:]: z[k] for k in z.files if k.startswith("s/")}
     if desc.get("format") != FORMAT:
         raise ValueError(f"{path}: not a {FORMAT} file")
-    if desc.get("schema_version") != S.SCHEMA_VERSION:
-        raise ValueError(f"{path} was trained on schema v{desc.get('schema_version')}, "
-                         f"code is v{S.SCHEMA_VERSION}: retrain")
+    v = desc.get("schema_version")
+    if v != S.SCHEMA_VERSION:
+        if not S.policy_loadable(v):
+            raise ValueError(f"{path} was trained on schema v{v}, "
+                             f"code is v{S.SCHEMA_VERSION}: retrain")
+        steps = range(int(v) + 1, S.SCHEMA_VERSION + 1)
+        params, stats = upgrade(params, stats, [f for s in steps
+                                                for f in S.PLAYER_FEATURES_ADDED[s]])
+        desc = {**desc, "upgraded_from": v, "schema_version": S.SCHEMA_VERSION}
     return params, stats, Arch.from_dict(desc["arch"]), desc
+
+
+def upgrade(params: dict, stats: dict, added: list[str]) -> tuple[dict, dict]:
+    """Make room for player features appended at the end of PLAYER_FEATURES: zero rows in
+    the first dense layer (player features come first in its input), mean 0 / std 1."""
+    n_new = len(S.PLAYER_FEATURES)
+    n_old = n_new - len(added)
+    if tuple(S.PLAYER_FEATURES[n_old:]) != tuple(added) or stats["player/mean"].shape[0] != n_old:
+        raise ValueError("policy doesn't match the features it would be upgraded past")
+    w = params["vec/w"]
+    params = {**params, "vec/w": np.concatenate(
+        [w[:n_old], np.zeros((len(added), w.shape[1]), w.dtype), w[n_old:]], 0)}
+    n = len(added)
+    stats = {**stats,
+             "player/mean": np.concatenate([stats["player/mean"], np.zeros(n, np.float32)]),
+             "player/std": np.concatenate([stats["player/std"], np.ones(n, np.float32)])}
+    return params, stats

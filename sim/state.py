@@ -35,6 +35,8 @@ class State(NamedTuple):
     pl_active_max: Array  # () int32
     prev_move: Array      # () int32, the last action (encoded as `prev_*`)
     prev_shoot: Array     # () int32
+    pl_path: Array        # (4,) schema v7 path_dx, path_dy, path_dist, path_none
+    pl_pdist: Array       # () float32 walking path to the nearest enemy, tiles (pathing.FAR: none)
 
     # Enemies [E_MAX].
     en_alive: Array       # bool
@@ -85,6 +87,11 @@ class State(NamedTuple):
     en_mtimer: Array      # float32 updates left: base stretch, windup, gap to the next volley
     en_mcount: Array      # float32 burst volleys left
     en_summons: Array     # int32 minions the boss may still summon
+    en_laser: Array       # bool: its volleys are a laser (v1.9)
+    en_lcard: Array       # bool: its lasers go along the axis nearest the player
+    en_lhalf: Array       # float32 its lasers' half-width, world units
+    en_bomber: Array      # bool: its volleys are a troll bomb dropped near the player
+    en_explode: Array     # bool: explodes when it dies (Boom Fly)
 
     # Enemy projectiles [P_MAX].
     pr_alive: Array
@@ -103,6 +110,22 @@ class State(NamedTuple):
     te_vel: Array         # (T, 2)
     te_life: Array        # float32 updates left
     te_damage: Array
+
+    # Enemy lasers [LZ_MAX]: from `lz_pos` along `lz_ang` for `lz_len`, anchored where fired.
+    lz_alive: Array
+    lz_pos: Array         # (L, 2) start
+    lz_ang: Array         # degrees, screen axes (0 = right, 90 = down)
+    lz_len: Array         # world units
+    lz_half: Array        # half-width, world units
+    lz_life: Array        # float32 updates left
+    lz_dmg: Array         # int32 half-hearts
+
+    # Troll bombs [BM_MAX].
+    bm_alive: Array
+    bm_pos: Array         # (B, 2)
+    bm_age: Array         # float32 updates since dropped (whole numbers)
+    bm_fuse: Array        # float32 goes off at this age
+    bm_dmg: Array         # int32 half-hearts
 
     # Creep [C_MAX]: circles on the floor.
     cr_alive: Array

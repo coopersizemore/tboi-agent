@@ -176,3 +176,36 @@ def test_value_head_is_optional_and_shares_the_trunk(tmp_path):
     net.save(tmp_path / "ppo.npz", withv, st, arch)
     again, *_ = net.load(tmp_path / "ppo.npz")
     assert "head/value/w" in again
+
+
+def test_older_schema_policy_is_upgraded_and_computes_the_same(tmp_path, monkeypatch):
+    """A v6 policy loads on v7: zero weights for the appended path features, so its
+    actions don't depend on them."""
+    p, st, arch = _random_params(3)
+    path = tmp_path / "old.npz"
+    added = S.PLAYER_FEATURES_ADDED[S.SCHEMA_VERSION]
+    n_old = len(S.PLAYER_FEATURES) - len(added)
+    old_p = {**p, "vec/w": np.delete(p["vec/w"], np.s_[n_old:len(S.PLAYER_FEATURES)], 0)}
+    old_st = {**st, "player/mean": st["player/mean"][:n_old],
+              "player/std": st["player/std"][:n_old]}
+    monkeypatch.setattr(S, "SCHEMA_VERSION", S.SCHEMA_VERSION - 1)
+    net.save(path, old_p, old_st, arch)
+    monkeypatch.undo()
+    p2, st2, arch2, desc = net.load(path)
+    assert desc["upgraded_from"] == S.SCHEMA_VERSION - 1
+    assert p2["vec/w"].shape == p["vec/w"].shape
+    one = batch_of_one(_obs())
+    base = net.forward(p2, st2, one, arch2)[0]
+    moved = dict(one)
+    moved["player"] = one["player"].copy()
+    moved["player"][:, n_old:] = (0.7, -0.7, 0.3, 0.0)
+    np.testing.assert_allclose(net.forward(p2, st2, moved, arch2)[0], base, atol=1e-6)
+
+
+def test_unloadable_schema_is_refused(tmp_path, monkeypatch):
+    p, st, arch = _random_params()
+    monkeypatch.setattr(S, "SCHEMA_VERSION", 5)
+    net.save(tmp_path / "v5.npz", p, st, arch)
+    monkeypatch.undo()
+    with pytest.raises(ValueError, match="retrain"):
+        net.load(tmp_path / "v5.npz")

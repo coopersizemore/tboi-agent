@@ -7,8 +7,8 @@
 Every hit the bot took (tier `low`; takeover and F5 hits are the human's) is put in
 one bucket, checked in this order:
 
-- **sim-missing**: the mechanic behind it isn't in the sim at all (lasers,
-  explosions, curved/homing shots, segmented enemies). The fix is a sim feature:
+- **sim-missing**: the mechanic behind it isn't in the sim at all (circular or
+  special lasers, curved/homing shots, segmented enemies, shockwaves). The fix is a sim feature:
   sim/ and a new PPO run.
 - **sim-partial**: the sim has a rough version (bosses are bigger, usually armed
   archetypes with generic moves since v1.7, not each boss's own attacks; arcing shots
@@ -16,7 +16,10 @@ one bucket, checked in this order:
 
 Modeled since: guarded enemies and axis chargers v1.3, big and L rooms v1.4, creep
 (damaging, slowing, slippery) v1.5, shooters that move (armed movers) v1.6, boss
-movesets (windup, slam, dash, burst, summon) v1.7.
+movesets (windup, slam, dash, burst, summon) v1.7, straight lasers (enemies and a boss
+laser move), troll bombs and exploding flies v1.9. Laser and explosion hits are told
+apart by the damage event's DamageFlag, since their source is usually the enemy
+that fired or dropped them.
 - **demo-coverage**: the sim has it, but the human demos and corrections have few
   steps with this enemy type in the room (< LOW_DEMO_STEPS). Matters for BC and BC
   fine-tuning: collect takeover corrections in rooms with it.
@@ -63,6 +66,10 @@ MOVING_SPEED = 0.5              # world units/update at the 75th percentile: it 
 DASH_RATIO, DASH_MIN = 2.5, 4.0  # p95 speed this many times p50 and above DASH_MIN: charges
 JUMP_OFF_Y = -8.0               # PositionOffset.Y below this: in the air
 DAMAGE_EXPLOSION = 1 << 2       # enums.lua DamageFlag
+DAMAGE_LASER = 1 << 3
+# Explosions the sim has (v1.9): troll and super troll bombs, and Boom Flies dying.
+BOMB_TROLL_VARIANTS = (3, 4)
+T_BOOMFLY = 25
 T_BOMB, T_LASER, T_PROJECTILE, T_FIREPLACE, T_EFFECT = 4, 7, 9, 33, 1000
 BUCKETS = ("sim-missing", "sim-partial", "demo-coverage", "policy")
 COVER_CACHE = ".triage_cover.json"
@@ -178,6 +185,8 @@ class Hit:
             spawner = profiles.get(self.source)
             self.enemy = spawner is not None
             self.status, self.mechanic = projectile_coverage(self.shot or {}, spawner)
+        elif self.mechanic in ("laser", "explosion"):
+            self.enemy = self.source in profiles     # the enemy that fired or dropped it
 
 
 @dataclass
@@ -365,9 +374,13 @@ def _hit(ev: dict, last: dict, profiles: dict[str, Profile]) -> Hit | None:
     if flags & DAMAGE_ACID:
         h.status, h.mechanic = "modeled", "creep"      # sim v1.5 (damaging creep)
     elif flags & DAMAGE_EXPLOSION or st == T_BOMB:
-        h.status, h.mechanic = "missing", "explosion"
-    elif st == T_LASER:
-        h.status, h.mechanic = "missing", "laser"
+        sim_has = st == T_BOOMFLY or (st == T_BOMB and sv in BOMB_TROLL_VARIANTS)
+        h.status, h.mechanic = (("modeled", "explosion") if sim_has
+                                else ("missing", "explosion (other)"))
+    elif flags & DAMAGE_LASER or st == T_LASER:
+        circle = any(z.get("circle") for z in last.get("lasers", []))
+        h.status, h.mechanic = (("partial", "laser (circular)") if circle
+                                else ("modeled", "laser"))
     elif st == T_EFFECT:
         h.status, h.mechanic = "missing", "hazard effect (shockwave, ...)"
     elif st in (None, 0):

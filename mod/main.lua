@@ -28,7 +28,7 @@ local input = load_module("input")
 local catalog = load_module("catalog")
 
 local MOD_VERSION = "0.3.3"   -- 0.3.3: reconnect on the death screen/paused; 0.3.2: catalog dumps for the room eval; 0.3.1: input hook only in control, timing fields
-local SCHEMA_VERSION = 6       -- must match bridge/schema.py
+local SCHEMA_VERSION = 7       -- bridge/schema.py (the bridge also takes MOD_SCHEMA_OK)
 local DECISION_INTERVAL = 2    -- game updates per decision step
 local ACT_TIMEOUT = 1.0        -- seconds to wait for an action in control mode
 local RECONNECT_EVERY = 60     -- game updates between connection attempts

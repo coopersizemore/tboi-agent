@@ -37,16 +37,38 @@ def assert_parity(state, obs, where=""):
     enc, info = Encoder().encode(raw, (int(state.prev_move), int(state.prev_shoot)))
     assert not info.grid_missing
     info.jumping = int(enc["enemies"][:, S.ENEMY_FEATURES.index("jumping")].sum())
+    info.n_lasers, info.n_bombs = len(raw["lasers"]), len(raw["bombs"])
+    info.n_exploders = sum(n["type"] in S.EXPLODING_ENEMIES for n in raw["npcs"])
     for name in S.OBS_SPEC:
         a, b = np.asarray(obs[name]), enc[name]
         if a.dtype == bool or b.dtype == bool or name == "active_item":
             assert np.array_equal(a, b), f"{where} {name}"
         elif name in ("projectiles", "hazards"):
-            np.testing.assert_allclose(_untie(a, name), _untie(b, name), atol=ATOL,
-                                       err_msg=f"{where} {name}")
+            a, b = _untie(a, name), _untie(b, name)
+            if info.overflow.get(name):
+                # Symmetric shots can tie across the cut-off; float32 and float64 keep
+                # different ones. Compare the rows before the last tie group only.
+                ka, kb = _keys(a, name), _keys(b, name)
+                keep = (np.abs(ka - ka[-1]) >= 1e-3) & (np.abs(kb - kb[-1]) >= 1e-3)
+                a, b = a[keep], b[keep]
+            np.testing.assert_allclose(a, b, atol=ATOL, err_msg=f"{where} {name}")
         else:
             np.testing.assert_allclose(a, b, atol=ATOL, err_msg=f"{where} {name}")
     return info
+
+
+def _keys(rows: np.ndarray, name: str) -> np.ndarray:
+    """The encoder's sort key, recomputed from the rows."""
+    if name == "hazards":           # nearest edge first (a laser's: its segment)
+        hf = S.HAZARD_FEATURES
+        dx, dy = rows[:, hf.index("dx")], rows[:, hf.index("dy")]
+        cos, sin = rows[:, hf.index("cos")], rows[:, hf.index("sin")]
+        t = np.clip(-(dx * cos + dy * sin), 0.0, rows[:, hf.index("length")])
+        return np.hypot(dx + cos * t, dy + sin * t) - rows[:, hf.index("radius")]
+    pf = S.PROJECTILE_FEATURES
+    t = rows[:, pf.index("tca")] * S.TCA_HORIZON
+    dist = np.hypot(rows[:, pf.index("dx")], rows[:, pf.index("dy")])
+    return np.where(rows[:, pf.index("dca")] < S.THREAT_DCA, t, S.TCA_HORIZON + 1 + dist)
 
 
 def _untie(rows: np.ndarray, name: str = "projectiles") -> np.ndarray:
@@ -57,15 +79,7 @@ def _untie(rows: np.ndarray, name: str = "projectiles") -> np.ndarray:
     The order inside a tie is arbitrary (entity sets are pooled), the order between
     keys is still checked.
     """
-    if name == "hazards":           # creep blobs: nearest edge first
-        hf = S.HAZARD_FEATURES
-        key = (np.hypot(rows[:, hf.index("dx")], rows[:, hf.index("dy")])
-               - rows[:, hf.index("radius")])
-    else:
-        pf = S.PROJECTILE_FEATURES
-        t = rows[:, pf.index("tca")] * S.TCA_HORIZON
-        dist = np.hypot(rows[:, pf.index("dx")], rows[:, pf.index("dy")])
-        key = np.where(rows[:, pf.index("dca")] < S.THREAT_DCA, t, S.TCA_HORIZON + 1 + dist)
+    key = _keys(rows, name)
     out, i = rows.copy(), 0
     while i < len(rows):
         j = i + 1
@@ -152,7 +166,10 @@ def test_parity_tile_window_at_room_edges(tile):
                                                     shape_probs=(1.0,) + (0.0,) * 7))
     tiles = s.tiles.at[tile[1], tile[0]].set(C.FLOOR)
     s = s._replace(tiles=tiles, pl_pos=jnp.array(tile, jnp.float32) * C.TILE + 7.0)
+    from sim.env import path_hint
     from sim.obs import observe
+    path, pdist = path_hint(s)
+    s = s._replace(pl_path=path, pl_pdist=pdist)
     assert_parity(jax.tree.map(np.asarray, s), observe(s))
 
 
@@ -196,6 +213,30 @@ def test_parity_boss_movesets():
     # Every enemy a boss with short base stretches: windups, slams (intangible, height),
     # dashes, bursts and summoned minions all pass through the raw message.
     cfg = C.SimConfig(n_enemies=(2, 6), boss_prob=1.0, boss_base_time=(4.0, 12.0),
-                      boss_move_probs=(0.6, 0.6, 0.6, 0.6), hearts=(200, 200))
+                      boss_move_probs=(0.6, 0.6, 0.6, 0.6, 0.6), hearts=(200, 200))
     infos = rollout(cfg, n_envs=16, n_steps=48, seed=41, check_every=3)
     assert sum(i.jumping for i in infos) > 10
+
+
+def test_parity_lasers():
+    # Laser shooters and armed lasers (thick, thin, on axes and aimed), and bosses with
+    # the laser move: more beams than slots at times, sorted among creep.
+    cfg = C.SimConfig(n_enemies=(3, 8), arch_probs=(0.2, 0.1, 0.5, 0.1, 0.0, 0.1),
+                      laser_shooter_prob=1.0, laser_armed_prob=1.0, armed_prob=0.5,
+                      telegraph=(2.0, 4.0), laser_telegraph=(2.0, 4.0), shot_period=(10.0, 20.0),
+                      boss_prob=0.3, boss_move_probs=(0.2, 0.2, 0.2, 0.2, 1.0),
+                      boss_base_time=(4.0, 10.0), creep_enemy_prob=0.3, hearts=(200, 200),
+                      rock_density=(0.05, 0.15))
+    infos = rollout(cfg, n_envs=16, n_steps=40, seed=51, check_every=2)
+    assert sum(i.n_lasers for i in infos) > 20
+
+
+def test_parity_bombs_and_exploders():
+    cfg = C.SimConfig(n_enemies=(3, 8), arch_probs=(0.2, 0.3, 0.4, 0.1, 0.0, 0.0),
+                      bomber_prob=1.0, laser_shooter_prob=0.0, laser_armed_prob=0.0,
+                      armed_prob=0.5, telegraph=(2.0, 4.0), shot_period=(10.0, 20.0),
+                      explode_prob=1.0, hearts=(200, 200))
+    infos = rollout(cfg, n_envs=16, n_steps=40, seed=61, check_every=2)
+    assert sum(i.n_bombs for i in infos) > 20
+    assert sum(i.n_exploders for i in infos) > 0
+

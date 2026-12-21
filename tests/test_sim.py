@@ -13,13 +13,14 @@ import jax.numpy as jnp  # noqa: E402
 from agent import physics  # noqa: E402
 from bridge import schema as S  # noqa: E402
 from sim import config as C  # noqa: E402
-from sim.env import reset, step  # noqa: E402
+from sim.env import path_hint, reset, step  # noqa: E402
 
 OPEN = C.SimConfig(rock_density=(0.0, 0.0), pit_density=(0.0, 0.0), door_prob=0.0,
                    poop_density=(0.0, 0.0), fire_density=(0.0, 0.0), spike_density=(0.0, 0.0),
                    n_enemies=(1, 1), shape_probs=(1.0,) + (0.0,) * 7, shape_narrow_prob=0.0,
                    creep_enemy_prob=0.0, puddle_prob=0.0, armed_prob=0.0,
-                   boss_armed_prob=0.0)
+                   boss_armed_prob=0.0, laser_shooter_prob=0.0, bomber_prob=0.0,
+                   explode_prob=0.0, reward_progress=0.0, reward_aimless=0.0)
 E = S.MOVE.index("E")
 W = S.MOVE.index("W")
 
@@ -89,10 +90,15 @@ def scene(enemies=(), player=(7, 4), tiles=None, **player_over):
         en_move=jnp.zeros(C.E_MAX, jnp.int32), en_mnext=jnp.zeros(C.E_MAX, jnp.int32),
         en_mtimer=col("mtimer", 1000.0), en_mcount=jnp.zeros(C.E_MAX),
         en_summons=col("summons", 0.0).astype(jnp.int32),
+        en_laser=col("laser", 0.0) > 0, en_lcard=col("lcard", 1.0) > 0,
+        en_lhalf=col("lhalf", C.LASER_HALF_THICK), en_bomber=col("bomber", 0.0) > 0,
+        en_explode=col("explode", 0.0) > 0,
         pl_soul=jnp.int32(0), pl_radius=jnp.float32(C.PLAYER_RADIUS),
         room_hp=jnp.float32(hp[:n].sum()) if n else jnp.float32(1.0),
     )
-    return s._replace(**player_over)
+    s = s._replace(**player_over)
+    path, pdist = path_hint(s)
+    return s._replace(pl_path=path, pl_pdist=pdist)
 
 
 def run(s, actions, key=0, cfg=OPEN):
@@ -122,7 +128,8 @@ def test_reset_and_step_are_jittable_and_vmappable():
         assert obs[name].shape == (8, *shape), name
         assert obs[name].dtype == np.dtype(dtype), name
     assert r.shape == d.shape == (8,)
-    assert set(info) == {"hits", "dealt", "cleared", "dead", "timeout", "blocked"}
+    assert set(info) == {"hits", "dealt", "cleared", "dead", "timeout", "blocked",
+                         "aimless", "progress"}
 
 
 def test_reset_is_deterministic_and_varies_with_key():
@@ -843,3 +850,137 @@ def test_reset_gives_every_boss_a_move_and_bursts_only_to_armed_ones():
     cfg0 = C.SimConfig(boss_prob=0.0)
     s0, _ = reset(jax.random.PRNGKey(1), cfg0)
     assert (np.asarray(s0.en_moves) == 0).all()
+
+
+# --------------------------------------------------------------------------- v1.9
+
+def test_laser_enemy_fires_a_laser_to_the_wall_that_hits_the_player():
+    # A laser shooter two rows above the player's row, firing on axes: the beam runs
+    # along the axis nearest the player (down here) to the bottom wall.
+    s = scene([{"col": 7, "row": 1, "arch": C.ARCH_SHOOTER, "timer": 1.0, "laser": 1}],
+              player=(7, 5))
+    s, out = run(s, [(0, 0)] * 2)
+    assert bool(np.asarray(s.lz_alive).any())
+    i = int(np.argmax(np.asarray(s.lz_alive)))
+    assert float(s.lz_ang[i]) == pytest.approx(90.0)
+    # From row 1 to the bottom wall (row 8) plus the overshoot, within a ray step.
+    end = float(s.lz_pos[i, 1]) + float(s.lz_len[i])
+    assert 7 * C.TILE - C.TILE / 2 <= end <= 8 * C.TILE + C.LASER_OVERSHOOT
+    assert sum(int(o[3]["hits"]) for o in out) >= 1
+    assert int(s.pl_hearts) < 6
+    assert not bool(np.asarray(s.pr_alive).any())     # a laser instead of shots
+
+
+def test_laser_passes_over_rocks_and_misses_a_player_off_the_beam():
+    t = open_tiles()
+    t[3, 7] = C.ROCK
+    s = scene([{"col": 7, "row": 1, "arch": C.ARCH_SHOOTER, "timer": 1.0, "laser": 1,
+                "lhalf": C.LASER_HALF_THIN}], player=(9, 5), tiles=t)
+    s = s._replace(pl_pos=at(7, 5) + jnp.array([30.0, 0.0]))     # off the thin beam
+    s, out = run(s, [(0, 0)] * 2)
+    i = int(np.argmax(np.asarray(s.lz_alive)))
+    assert float(s.lz_len[i]) > 5 * C.TILE                          # not stopped by the rock
+    assert sum(int(o[3]["hits"]) for o in out) == 0
+
+
+def test_laser_expires():
+    s = scene([{"col": 7, "row": 1, "arch": C.ARCH_SHOOTER, "timer": 1.0, "laser": 1}],
+              player=(2, 6))
+    s, _ = run(s, [(0, 0)] * 30, cfg=dataclasses.replace(OPEN, laser_time=(10.0, 10.0)))
+    assert not bool(np.asarray(s.lz_alive).any())
+
+
+def test_boss_laser_move_fires_and_hits_for_a_full_heart():
+    s = scene([{"col": 7, "row": 1, "arch": C.ARCH_CHASER, "boss": 1, "speed": 0.0,
+                "moves": 1 << C.BOSS_MOVES.index(C.MOVE_LASER), "mtimer": 1.0,
+                "telegraph": 2.0, "hp": 500.0}], player=(7, 5))
+    s, out = run(s, [(0, 0)] * 4)
+    assert bool(np.asarray(s.lz_alive).any())
+    assert int(np.asarray(s.lz_dmg)[np.argmax(np.asarray(s.lz_alive))]) == 2
+    assert int(s.pl_hearts) == 4
+
+
+def test_troll_bomb_explodes_after_its_fuse_near_the_player():
+    cfg = dataclasses.replace(OPEN, bomb_drop_dist=(30.0, 30.0), bomb_fuse=(10.0, 10.0),
+                        bomb_long_fuse_prob=0.0, bomb_big_prob=0.0)
+    s = scene([{"col": 2, "row": 1, "arch": C.ARCH_SHOOTER, "timer": 1.0, "bomber": 1}],
+              player=(7, 4))
+    s, out = run(s, [(0, 0)] * 2, cfg=cfg)
+    assert bool(np.asarray(s.bm_alive).any())
+    assert sum(int(o[3]["hits"]) for o in out) == 0                # the fuse is burning
+    s, out = run(s, [(0, 0)] * 6, cfg=cfg)
+    assert sum(int(o[3]["hits"]) for o in out) == 1
+    assert int(s.pl_hearts) == 5
+
+
+def test_running_from_a_troll_bomb_avoids_it():
+    cfg = dataclasses.replace(OPEN, bomb_drop_dist=(30.0, 30.0), bomb_fuse=(30.0, 30.0),
+                        bomb_long_fuse_prob=0.0)
+    s = scene([{"col": 2, "row": 1, "arch": C.ARCH_SHOOTER, "timer": 1.0, "bomber": 1}],
+              player=(7, 4))
+    s, _ = run(s, [(0, 0)] * 1, cfg=cfg)
+    pos = np.asarray(s.bm_pos)[np.argmax(np.asarray(s.bm_alive))]
+    away = W if pos[0] > float(s.pl_pos[0]) else E
+    s, out = run(s, [(away, 0)] * 20, cfg=cfg)
+    assert sum(int(o[3]["hits"]) for o in out) == 0
+
+
+def test_exploding_fly_killed_next_to_the_player_hurts():
+    # Killed by a tear at 5 tiles: harmless. Killed within the blast radius: a hit.
+    far = scene([{"col": 12, "row": 4, "arch": C.ARCH_FLY, "speed": 0.0, "hp": 1.0,
+                  "explode": 1}], player=(7, 4))
+    far, out = run(far, [(0, S.SHOOT.index("E"))] * 16)
+    assert not bool(np.asarray(far.en_alive)[0])
+    assert sum(int(o[3]["hits"]) for o in out) == 0
+    near = scene([{"col": 8.6, "row": 4, "arch": C.ARCH_FLY, "speed": 0.0, "hp": 1.0,
+                   "radius": 4.0, "explode": 1}], player=(7, 4))
+    near, out = run(near, [(0, S.SHOOT.index("E"))] * 6)
+    assert not bool(np.asarray(near.en_alive)[0])
+    assert sum(int(o[3]["hits"]) for o in out) == 1
+
+
+def test_path_hint_points_around_a_rock_wall():
+    # A rock wall between the player and the enemy with a gap at the top: the first
+    # step heads for the gap (north-east), and the path is longer than the straight line.
+    t = open_tiles()
+    t[2:8, 9] = C.ROCK
+    s = scene([{"col": 12, "row": 6, "arch": C.ARCH_SHOOTER}], player=(7, 6), tiles=t)
+    s, out = run(s, [(0, 0)])
+    dx, dy, dist, none = np.asarray(out[-1][0]["player"])[
+        [S.PLAYER_FEATURES.index(k) for k in ("path_dx", "path_dy", "path_dist", "path_none")]]
+    assert none == 0.0 and dy < 0 and dx >= 0
+    assert dist * S.PATH_DIST_SCALE > 5.5
+
+
+def test_path_hint_none_when_the_enemy_is_walled_off():
+    t = open_tiles()
+    t[1:-1, 9] = C.ROCK
+    s = scene([{"col": 12, "row": 4, "arch": C.ARCH_SHOOTER}], player=(7, 4), tiles=t)
+    s, out = run(s, [(0, 0)])
+    p = np.asarray(out[-1][0]["player"])
+    assert p[S.PLAYER_FEATURES.index("path_none")] == 1.0
+    assert p[S.PLAYER_FEATURES.index("path_dist")] == 1.0
+
+
+def test_progress_reward_for_walking_toward_a_far_enemy():
+    cfg = dataclasses.replace(OPEN, reward_progress=0.01)
+    s = scene([{"col": 13, "row": 4, "arch": C.ARCH_SHOOTER}], player=(2, 4))
+    _, toward = run(s, [(E, 0)] * 20, cfg=cfg)
+    _, away = run(s, [(W, 0)] * 20, cfg=cfg)
+    assert sum(float(o[3]["progress"]) for o in toward) >= 2.0
+    assert sum(float(o[3]["progress"]) for o in away) <= 0.0
+    # Close in (within progress_near tiles) there is nothing more to gain.
+    near = scene([{"col": 6, "row": 4, "arch": C.ARCH_SHOOTER}], player=(4, 4))
+    _, out = run(near, [(E, 0)] * 4, cfg=cfg)
+    assert sum(float(o[3]["progress"]) for o in out) == 0.0
+
+
+def test_aimless_counts_shots_with_no_enemy_in_the_lane():
+    cfg = dataclasses.replace(OPEN, reward_aimless=-0.005)
+    s = scene([{"col": 12, "row": 4, "arch": C.ARCH_SHOOTER}], player=(7, 4))
+    _, at_it = run(s, [(0, S.SHOOT.index("E"))] * 4, cfg=cfg)
+    _, away = run(s, [(0, S.SHOOT.index("W"))] * 4, cfg=cfg)
+    assert sum(float(o[3]["aimless"]) for o in at_it) == 0.0
+    assert sum(float(o[3]["aimless"]) for o in away) >= 1.0
+    assert sum(o[1] for o in away) < sum(o[1] for o in at_it)
+

@@ -150,8 +150,32 @@ GUARD_NEVER = 3     # never hurtable (Stoney, Poky, Death's Head): doesn't count
 # on landing), dash straight at the player, a burst of volleys standing still, or a
 # summon of minions. Logged boss contact hits: 35% just after a jump, 25% in a dash.
 MOVE_BASE, MOVE_WINDUP, MOVE_SLAM, MOVE_DASH, MOVE_BURST, MOVE_SUMMON = 0, 1, 2, 3, 4, 5
-BOSS_MOVES = (MOVE_SLAM, MOVE_DASH, MOVE_BURST, MOVE_SUMMON)   # bit i of `en_moves`
+MOVE_LASER = 6                         # v1.9: a laser at the player, standing still while it lasts
+BOSS_MOVES = (MOVE_SLAM, MOVE_DASH, MOVE_BURST, MOVE_SUMMON, MOVE_LASER)  # bit i of `en_moves`
 SLAM_RING_MIN = 6                      # shots in a landing ring at least
+
+# --- lasers (sim v1.9; docs/spikes.md "Lasers and bombs") ---
+# Logged enemy lasers (711): 85% thick brimstone (LaserVariant 1, Size 16), 15% thin
+# (variant 2, Size 5); 70% exactly on an axis, the rest aimed at the player (median 18
+# degrees off it when fired); they run to the wall, over rocks and pits, ending ~18 units
+# into the wall tile; 25-40 updates long. The enemy shows an attack state for 10-30
+# updates first. 20% of all logged bot hits were lasers (half a heart or a full one).
+LZ_MAX = 4
+LASER_HALF_THICK, LASER_HALF_THIN = 16.0, 5.0
+LASER_VAR_THICK, LASER_VAR_THIN = 1, 2  # raw `var` (LaserVariant THICK_RED, THIN_RED)
+LASER_RAY_STEP, LASER_RAY_N = 8.0, 180  # wall search along the beam: up to 1440 units
+LASER_OVERSHOOT = 16.0                  # past the first sample inside a wall
+
+# --- bombs ---
+# Logged troll bombs (Little Horn's, 404; Bumbino throws butt bombs): dropped near the
+# player (median 2.5 tiles), lying still, going off ~30 updates later (some ~60).
+# Explosions hurt within the blast radius (schema.BOMB_BLAST_RADIUS), half a heart or a
+# full one. Boom Flies (25) explode when they die.
+BM_MAX = 4
+BOMB_RADIUS = S.BOMB_BLAST_RADIUS
+BOMB_VARIANT_TROLL = 3                  # raw `var` (replays only)
+ENTITY_LITTLE_HORN = 404                # raw bomb `spawner` (replays only)
+ENTITY_BOOMFLY = 25                     # raw type of exploding flies (schema.EXPLODING_ENEMIES)
 
 
 # These work on NumPy and JAX arrays alike, so `obs.py` and `raw.py` share the rules.
@@ -172,7 +196,7 @@ def attacking(arch, timer, telegraph, guard, open_, dash, armed, gun_t, move):
     return ((((arch == ARCH_SHOOTER) & (timer <= telegraph) & ~busy) | gun) & ~closed
             | ((guard == GUARD_NEAR) & open_)
             | (dash > 0)
-            | (move == MOVE_WINDUP) | (move == MOVE_BURST))
+            | (move == MOVE_WINDUP) | (move == MOVE_BURST) | (move == MOVE_LASER))
 
 
 def airborne_ghost(arch, hop_left, ghost):
@@ -250,7 +274,7 @@ class SimConfig:
     # (runs p50 ~30-40 updates), attack states 45% (p50 ~40), airborne 8.5% (p50 14,
     # p90 48 updates), dashing >6 units/update 8% (p50 8, p90 34), minions spawned in
     # 68% of fights; speed and fire rate don't change with HP, so no HP phases.
-    boss_move_probs: tuple[float, float, float, float] = (0.5, 0.65, 0.6, 0.45)  # BOSS_MOVES
+    boss_move_probs: tuple[float, ...] = (0.5, 0.65, 0.6, 0.45, 0.35)  # BOSS_MOVES
     boss_base_time: tuple[float, float] = (20.0, 80.0)    # updates of archetype behavior
     boss_slam_air: tuple[float, float] = (14.0, 48.0)     # updates in the air
     boss_slam_aim_error: tuple[float, float] = (10.0, 60.0)
@@ -324,6 +348,25 @@ class SimConfig:
     corridor_keep: tuple[float, float] = (0.6, 1.0)   # share of maze walls left standing
     corridor_host_prob: float = 0.5
 
+    # Lasers (v1.9). Shooters and armed movers (not bosses: they have the laser move) may
+    # fire a laser instead of shots, on the same timer, with a longer telegraph.
+    laser_shooter_prob: float = 0.2
+    laser_armed_prob: float = 0.12
+    laser_time: tuple[float, float] = (20.0, 40.0)       # updates a laser lasts
+    laser_telegraph: tuple[float, float] = (10.0, 30.0)  # attack state before it fires
+    laser_cardinal_prob: float = 0.7   # per enemy: along the axis nearest the player
+    laser_thick_prob: float = 0.85     # thick (half-width 16), else thin (5)
+    laser_damage_boss: int = 2         # half-hearts (other lasers: 1)
+    # Bombs (v1.9). Shooters and armed enemies (bosses too) whose volleys are a troll bomb
+    # dropped near the player instead; flies that explode when they die.
+    bomber_prob: float = 0.08
+    bomb_drop_dist: tuple[float, float] = (20.0, 140.0)  # from the player, world units
+    bomb_fuse: tuple[float, float] = (28.0, 34.0)        # updates
+    bomb_long_fuse_prob: float = 0.2
+    bomb_long_fuse: tuple[float, float] = (55.0, 65.0)
+    bomb_big_prob: float = 0.3         # a full heart, else half
+    explode_prob: float = 0.25         # of non-boss flies (Boom Fly)
+
     # Creep. Logged: on screen in 4.3% of steps, median 10 blobs (trails); by blob count
     # 64% damaging, 20% slowing, 16% slippery; blob size (radius) red ~9, others 16-40;
     # p90 life ~90-110 updates.
@@ -347,3 +390,14 @@ class SimConfig:
     # a nudge to hold fire or switch targets. A landed tear earns ~0.05-0.1 (its share of
     # the room's HP); a miss costs nothing; ~60 wasted tears (10 s of firing) cost 0.6 hits.
     reward_blocked: float = -0.01
+    # Progress (v1.9): per tile the walking path to the nearest enemy (the `path_*` input)
+    # gets shorter, counted only beyond `progress_near` tiles and up to `progress_far`
+    # (a potential, so no gain from pacing), and not on steps an enemy appears or dies.
+    reward_progress: float = 0.01
+    progress_near: float = 3.0
+    progress_far: float = 23.0
+    # Per tear fired with no enemy anywhere near its lane (within the tear's range plus
+    # two tiles, the enemy's radius + the tear's + `aim_lane_slack` to the side): random
+    # firing when stuck. Shots that miss a real target cost nothing.
+    reward_aimless: float = -0.005
+    aim_lane_slack: float = 20.0

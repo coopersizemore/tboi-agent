@@ -18,6 +18,7 @@ from functools import partial
 import jax
 import jax.numpy as jnp
 
+from bridge import pathing
 from bridge import schema as S
 from sim import config as C
 from sim import room as R
@@ -176,10 +177,11 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
     # Boss movesets: each boss knows some of slam / dash / burst / summon (bursts need a
     # gun), at least one; slams are intangible in the air, like a ghost hopper's hops.
     km = jax.random.split(jax.random.fold_in(key, 12), 10)
-    know = jax.random.uniform(km[0], (E, 4)) < jnp.array(cfg.boss_move_probs, F32)
+    NM = len(C.BOSS_MOVES)
+    know = jax.random.uniform(km[0], (E, NM)) < jnp.array(cfg.boss_move_probs, F32)
     know = know.at[:, 2].set(know[:, 2] & (armed | (arch == C.ARCH_SHOOTER)))
     know = know.at[:, 0].set(know[:, 0] | ~know.any(1))
-    moves = jnp.where(boss, (know * (1 << jnp.arange(4))).sum(1), 0).astype(jnp.int32)
+    moves = jnp.where(boss, (know * (1 << jnp.arange(NM))).sum(1), 0).astype(jnp.int32)
     slams = boss & ((moves & 1) > 0)
     base_t = _uniform(km[1], cfg.boss_base_time, (E,))
     mtimer = jax.random.uniform(km[2], (E,), F32) * base_t
@@ -211,6 +213,26 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
     cr_radius = _uniform(kc[8], cfg.puddle_radius, (CM,))
     cr_kind = jax.random.categorical(kc[9], kind_logits, shape=(CM,))
 
+    # Lasers and bombs (v1.9). Laser enemies (and bosses with the laser move) telegraph
+    # longer; their first shot is re-timed to that telegraph.
+    kz = jax.random.split(jax.random.fold_in(key, 14), 12)
+    shooter_a = arch == C.ARCH_SHOOTER
+    laser = ~boss & jnp.where(shooter_a, jax.random.uniform(kz[0], (E,)) < cfg.laser_shooter_prob,
+                              armed & (jax.random.uniform(kz[1], (E,)) < cfg.laser_armed_prob))
+    boss_laser = boss & ((moves & (1 << C.BOSS_MOVES.index(C.MOVE_LASER))) > 0)
+    l_tel = _uniform(kz[2], cfg.laser_telegraph, (E,))
+    telegraph = jnp.where(laser | boss_laser, l_tel, telegraph)
+    timer = jnp.where(laser & shooter_a, telegraph + 5.0 + u * period, timer)
+    gun_t = jnp.where(laser & armed, telegraph + 5.0
+                      + jax.random.uniform(kz[3], (E,), F32) * gun_period, gun_t)
+    lcard = jax.random.uniform(kz[4], (E,)) < cfg.laser_cardinal_prob
+    lhalf = jnp.where(jax.random.uniform(kz[5], (E,)) < cfg.laser_thick_prob,
+                      C.LASER_HALF_THICK, C.LASER_HALF_THIN).astype(F32)
+    bomber = ((armed | shooter_a) & ~laser
+              & (jax.random.uniform(kz[6], (E,)) < cfg.bomber_prob))
+    explode = flying & ~boss & (jax.random.uniform(kz[7], (E,)) < cfg.explode_prob)
+    LM, BM = C.LZ_MAX, C.BM_MAX
+
     hearts = jax.random.randint(ks[13], (), cfg.hearts[0], cfg.hearts[1] + 1)
     max_hearts = jnp.maximum(hearts + 2 * jax.random.randint(ks[14], (), 0, 3), 2)
     max_hearts = max_hearts + (max_hearts % 2)
@@ -231,6 +253,7 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         pl_active_charge=active_charge.astype(jnp.int32),
         pl_active_max=active_max.astype(jnp.int32),
         prev_move=jnp.int32(0), prev_shoot=jnp.int32(0),
+        pl_path=jnp.zeros(4, F32), pl_pdist=pathing.FAR,
         en_alive=alive, en_arch=arch.astype(jnp.int32), en_pos=en_pos, en_vel=z2(E),
         en_radius=radius,
         en_hp=hp, en_max_hp=hp, en_speed=speed, en_flying=flying,
@@ -255,6 +278,12 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         en_creep_size=en_creep_size,
         en_moves=moves, en_move=jnp.zeros(E, jnp.int32), en_mnext=jnp.zeros(E, jnp.int32),
         en_mtimer=mtimer, en_mcount=jnp.zeros(E, F32), en_summons=summons.astype(jnp.int32),
+        en_laser=laser, en_lcard=lcard, en_lhalf=lhalf, en_bomber=bomber, en_explode=explode,
+        lz_alive=jnp.zeros(LM, bool), lz_pos=z2(LM), lz_ang=jnp.zeros(LM, F32),
+        lz_len=jnp.zeros(LM, F32), lz_half=jnp.zeros(LM, F32), lz_life=jnp.zeros(LM, F32),
+        lz_dmg=jnp.zeros(LM, jnp.int32),
+        bm_alive=jnp.zeros(BM, bool), bm_pos=z2(BM), bm_age=jnp.zeros(BM, F32),
+        bm_fuse=jnp.zeros(BM, F32), bm_dmg=jnp.zeros(BM, jnp.int32),
         cr_alive=cr_alive, cr_pos=jnp.where(cr_alive[:, None], cr_pos, 0.0),
         cr_radius=jnp.where(cr_alive, cr_radius, 0.0),
         cr_life=jnp.where(cr_alive, C.PUDDLE_LIFE, 0.0).astype(F32),
@@ -270,7 +299,22 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         room_hp=jnp.sum(jnp.where(counts, hp, 0.0)),
         room_shape=shape.astype(jnp.int32),
     )
+    path, pdist = path_hint(state)
+    state = state._replace(pl_path=path, pl_pdist=pdist)
     return state, observe(state)
+
+
+def path_hint(s: State):
+    """(schema v7 path features (4,), path length in tiles) for the player (bridge/pathing.py)."""
+    walk, _, _ = R.solid_masks(s.tiles)
+    h, w = s.tiles.shape
+    c, r = R.tile_of(s.en_pos)
+    src = jnp.zeros((h, w), jnp.int32).at[jnp.clip(r, 0, h - 1), jnp.clip(c, 0, w - 1)].max(
+        s.en_alive.astype(jnp.int32)) > 0
+    pc, pr = R.tile_of(s.pl_pos)
+    dx, dy, dist, ok = pathing.hint(jnp, ~walk, src, jnp.clip(pc, 0, w - 1),
+                                    jnp.clip(pr, 0, h - 1), loop=jax.lax.fori_loop)
+    return jnp.stack(pathing.features(jnp, dx, dy, dist, ok)).astype(F32), dist
 
 
 # --------------------------------------------------------------------------- one game update
@@ -295,9 +339,16 @@ def _player_move(s: State, move, walk):
     return s._replace(pl_pos=pos, pl_vel=jnp.where(blocked, 0.0, vel))
 
 
-def _player_fire(s: State, shoot):
+def _player_fire(s: State, shoot, cfg):
     fire = (shoot > 0) & (s.pl_fire_cd <= 0)
     d = _SHOOT_UNIT[shoot]
+    # Aimless: no enemy near the tear's lane (ahead within range + 2 tiles, close to the side).
+    rel = s.en_pos - s.pl_pos
+    along = rel @ d
+    side = jnp.abs(rel[:, 0] * d[1] - rel[:, 1] * d[0])
+    lane = (s.en_alive & (along > -s.en_radius) & (along < s.pl_range + 2 * C.TILE)
+            & (side < s.en_radius + C.TEAR_RADIUS + cfg.aim_lane_slack))
+    aimless = fire & ~lane.any()
     p_raw = s.pl_vel * C.PLAYER_RAW_PER_WORLD
     par = jnp.dot(p_raw, d)
     perp = p_raw - par * d
@@ -313,7 +364,7 @@ def _player_fire(s: State, shoot):
         te_life=jnp.where(put, life, s.te_life),
         te_damage=jnp.where(put, s.pl_damage, s.te_damage),
         pl_fire_cd=jnp.where(fire, s.pl_fire_delay, s.pl_fire_cd - 1.0),
-    )
+    ), aimless
 
 
 def _tears(s: State, shot_solid):
@@ -391,7 +442,7 @@ def _enemies(s: State, key, walk, fly, cfg, field):
     move = s.en_move
     pick = (boss & (move == C.MOVE_BASE) & (mt <= 0) & (s.en_hop_left <= 0)
             & (s.en_dash <= 0))
-    bits = ((s.en_moves[:, None] >> jnp.arange(4)) & 1) > 0
+    bits = ((s.en_moves[:, None] >> jnp.arange(len(C.BOSS_MOVES))) & 1) > 0
     choice = jnp.array(C.BOSS_MOVES)[jax.random.categorical(km[0], jnp.where(bits, 0.0, -1e9))]
     move = jnp.where(pick, C.MOVE_WINDUP, move)
     mnext = jnp.where(pick, choice, s.en_mnext)
@@ -399,10 +450,13 @@ def _enemies(s: State, key, walk, fly, cfg, field):
     go = boss & (move == C.MOVE_WINDUP) & (mt <= 0)
     slam0, dash0 = go & (mnext == C.MOVE_SLAM), go & (mnext == C.MOVE_DASH)
     burst0, summon = go & (mnext == C.MOVE_BURST), go & (mnext == C.MOVE_SUMMON)
+    laser0 = go & (mnext == C.MOVE_LASER)
     move = jnp.where(slam0, C.MOVE_SLAM, jnp.where(dash0, C.MOVE_DASH, jnp.where(
-        burst0, C.MOVE_BURST, jnp.where(summon, C.MOVE_BASE, move))))
+        burst0, C.MOVE_BURST, jnp.where(laser0, C.MOVE_LASER,
+                                        jnp.where(summon, C.MOVE_BASE, move)))))
     base_t = _uniform(km[1], cfg.boss_base_time, mt.shape)
-    mt = jnp.where(summon, base_t, jnp.where(burst0, 0.0, mt))
+    l_time = _uniform(jax.random.fold_in(key, 17), cfg.laser_time, mt.shape)
+    mt = jnp.where(summon, base_t, jnp.where(burst0, 0.0, jnp.where(laser0, l_time, mt)))
     mcount = jnp.where(burst0, jax.random.randint(
         km[2], mt.shape, cfg.boss_burst_volleys[0], cfg.boss_burst_volleys[1] + 1).astype(F32),
         s.en_mcount)
@@ -508,7 +562,8 @@ def _enemies(s: State, key, walk, fly, cfg, field):
     mt = jnp.where(b_fire, _uniform(km[4], cfg.boss_burst_gap, mt.shape), mt)
     shoots = armed | (s.en_arch == C.ARCH_SHOOTER)
     ring_fire = slam_landed & shoots
-    done = (b_fire & (mcount <= 0)) | slam_landed | b_ended
+    lasering = busy & (move == C.MOVE_LASER) & ~laser0
+    done = (b_fire & (mcount <= 0)) | slam_landed | b_ended | (lasering & (mt <= 0))
     move = jnp.where(done, C.MOVE_BASE, move)
     mt = jnp.where(done, base_t, mt)
     vel = jnp.where((slam_landed | b_ended)[:, None], 0.0, vel)   # no slide after a landing
@@ -516,9 +571,72 @@ def _enemies(s: State, key, walk, fly, cfg, field):
     s = s._replace(en_pos=pos, en_vel=vel, en_timer=timer, en_hop_left=new_left, en_gun_t=gun_t,
                    en_open=g_open, en_gtimer=g_timer, en_dir=cdir, en_dash=dash, en_turn=turn,
                    en_move=move, en_mnext=mnext, en_mtimer=mt, en_mcount=mcount)
-    s = _spawn_projectiles(s, fire | b_fire | ring_fire, dirp, k_proj, cfg,
-                           force_ring=ring_fire)
+    # Laser and bomber enemies fire a laser / drop a troll bomb instead of their shots.
+    shots = (fire & ~s.en_laser & ~s.en_bomber) | b_fire | ring_fire
+    s = _spawn_projectiles(s, shots, dirp, k_proj, cfg, force_ring=ring_fire)
+    s = _spawn_laser(s, (fire & s.en_laser) | laser0, jax.random.fold_in(key, 18), cfg, fly)
+    s = _spawn_bomb(s, fire & s.en_bomber, jax.random.fold_in(key, 19), cfg, walk)
     return _summon(s, summon, km[5], cfg)
+
+
+def _spawn_laser(s: State, fire, key, cfg, fly) -> State:
+    """The first firing enemy's laser into a free slot (one per update): from the enemy
+    toward the player (along the nearest axis if it fires on axes), to the wall."""
+    L = C.LZ_MAX
+    who = jnp.argmax(fire)
+    free = ~s.lz_alive
+    put = (jnp.arange(L) == jnp.argmax(free)) & fire.any() & free.any()
+    start = s.en_pos[who]
+    to = s.pl_pos - start
+    horiz = jnp.abs(to[0]) >= jnp.abs(to[1])
+    axis = jnp.where(horiz, jnp.where(to[0] >= 0, 0.0, 180.0), jnp.where(to[1] >= 0, 90.0, -90.0))
+    ang = jnp.where(s.en_lcard[who], axis, jnp.degrees(jnp.arctan2(to[1], to[0]))).astype(F32)
+    rad = jnp.deg2rad(ang)
+    d = jnp.stack([jnp.cos(rad), jnp.sin(rad)])
+    t = jnp.arange(C.LASER_RAY_N, dtype=F32) * C.LASER_RAY_STEP
+    c, r = R.tile_of(start[None, :] + t[:, None] * d[None, :])
+    stop = R.solid_at(fly, c, r)                  # walls and doors; over rocks and pits
+    first = jnp.where(stop.any(), jnp.argmax(stop), C.LASER_RAY_N - 1)
+    length = t[first] + C.LASER_OVERSHOOT
+    life = _uniform(key, cfg.laser_time)
+    dmg = jnp.where(s.en_boss[who], cfg.laser_damage_boss, 1).astype(jnp.int32)
+    return s._replace(
+        lz_alive=s.lz_alive | put,
+        lz_pos=jnp.where(put[:, None], start, s.lz_pos),
+        lz_ang=jnp.where(put, ang, s.lz_ang), lz_len=jnp.where(put, length, s.lz_len),
+        lz_half=jnp.where(put, s.en_lhalf[who], s.lz_half),
+        lz_life=jnp.where(put, life, s.lz_life), lz_dmg=jnp.where(put, dmg, s.lz_dmg))
+
+
+def _spawn_bomb(s: State, fire, key, cfg, walk) -> State:
+    """The first bomber's troll bomb into a free slot (one per update), dropped at a random
+    spot near the player (on the bomber if that spot is solid)."""
+    B = C.BM_MAX
+    k = jax.random.split(key, 6)
+    who = jnp.argmax(fire)
+    free = ~s.bm_alive
+    put = (jnp.arange(B) == jnp.argmax(free)) & fire.any() & free.any()
+    a = jax.random.uniform(k[0], (), F32, 0.0, 2 * jnp.pi)
+    pos = s.pl_pos + _uniform(k[1], cfg.bomb_drop_dist) * jnp.stack([jnp.cos(a), jnp.sin(a)])
+    c, r = R.tile_of(pos)
+    pos = jnp.where(R.solid_at(walk, c, r), s.en_pos[who], pos)
+    fuse = jnp.where(jax.random.uniform(k[2], ()) < cfg.bomb_long_fuse_prob,
+                     _uniform(k[3], cfg.bomb_long_fuse), _uniform(k[4], cfg.bomb_fuse))
+    dmg = jnp.where(jax.random.uniform(k[5], ()) < cfg.bomb_big_prob, 2, 1).astype(jnp.int32)
+    return s._replace(
+        bm_alive=s.bm_alive | put, bm_pos=jnp.where(put[:, None], pos, s.bm_pos),
+        bm_age=jnp.where(put, 0.0, s.bm_age), bm_fuse=jnp.where(put, fuse, s.bm_fuse),
+        bm_dmg=jnp.where(put, dmg, s.bm_dmg))
+
+
+def _bombs(s: State):
+    """Age the bombs; the ones whose fuse ran out explode. -> (state, hit, half-hearts)."""
+    age = jnp.where(s.bm_alive, s.bm_age + 1.0, s.bm_age)
+    explode = s.bm_alive & (age >= s.bm_fuse)
+    near = jnp.linalg.norm(s.bm_pos - s.pl_pos, axis=-1) < C.BOMB_RADIUS
+    boom = explode & near
+    return (s._replace(bm_age=age, bm_alive=s.bm_alive & ~explode), boom.any(),
+            jnp.max(jnp.where(boom, s.bm_dmg, 0)))
 
 
 def _summon(s: State, summon, key, cfg) -> State:
@@ -557,6 +675,8 @@ def _summon(s: State, summon, key, cfg) -> State:
         en_guard=w(i32(C.GUARD_NONE), s.en_guard), en_open=w(b(False), s.en_open),
         en_dash=w(f(0.0), s.en_dash), en_creep=w(i32(-1), s.en_creep),
         en_moves=w(i32(0), s.en_moves), en_move=w(i32(C.MOVE_BASE), s.en_move),
+        en_laser=w(b(False), s.en_laser), en_bomber=w(b(False), s.en_bomber),
+        en_explode=w(b(False), s.en_explode),
         en_summons=w(i32(0), s.en_summons - spent.astype(jnp.int32)),
     )
 
@@ -616,7 +736,7 @@ def _projectiles(s: State, shot_solid):
     return s._replace(pr_pos=pos, pr_life=life, pr_alive=alive)
 
 
-def _player_damage(s: State):
+def _player_damage(s: State, boom, boom_dmg):
     d_e = jnp.linalg.norm(s.en_pos - s.pl_pos, axis=-1)
     contact = s.en_alive & _tangible(s) & (d_e < s.en_radius + s.pl_radius)
     d_p = jnp.linalg.norm(s.pr_pos - s.pl_pos, axis=-1)
@@ -631,10 +751,22 @@ def _player_damage(s: State):
     inner = C.TILE / 2 + s.pl_radius / 2
     spikes = ((s.tiles == C.SPIKES) & (ax < inner) & (ay < inner)).any()
     acid = (_on_creep(s) & (s.cr_kind == C.CREEP_DAMAGE)).any()
-    hit = (contact.any() | proj.any() | fire | spikes | acid) & (s.pl_iframes <= 0)
+    # Lasers: the player's hitbox touches the beam (a segment `lz_half` wide).
+    rel = s.pl_pos[None, :] - s.lz_pos
+    rad = jnp.deg2rad(s.lz_ang)
+    ld = jnp.stack([jnp.cos(rad), jnp.sin(rad)], -1)
+    along = jnp.clip((rel * ld).sum(-1), 0.0, s.lz_len)
+    beam = s.lz_alive & (jnp.linalg.norm(rel - ld * along[:, None], axis=-1)
+                         < s.lz_half + s.pl_radius)
+    hit = ((contact.any() | proj.any() | fire | spikes | acid | beam.any() | boom)
+           & (s.pl_iframes <= 0))
     # Projectiles that touch the player are absorbed even during invincibility [VERIFY].
     s = s._replace(pr_alive=s.pr_alive & ~proj)
-    amount = jnp.where(spikes, C.SPIKE_DAMAGE, jnp.where(fire, C.FIRE_DAMAGE, 1))
+    amount = jnp.maximum(jnp.where(spikes, C.SPIKE_DAMAGE, jnp.where(fire, C.FIRE_DAMAGE, 1)),
+                         jnp.maximum(jnp.max(jnp.where(beam, s.lz_dmg, 0)),
+                                     jnp.where(boom, boom_dmg, 0)))
+    s = s._replace(lz_life=s.lz_life - 1.0)
+    s = s._replace(lz_alive=s.lz_alive & (s.lz_life > 0))
     return _take_hit(s, hit, amount), hit
 
 
@@ -676,13 +808,18 @@ def _creep(s: State, key, cfg) -> State:
 def _update(s: State, move, shoot, key, cfg, field):
     walk, fly, shot = R.solid_masks(s.tiles)
     s = _player_move(s, move, walk)
-    s = _player_fire(s, shoot)
+    s, aimless = _player_fire(s, shoot, cfg)
+    alive0 = s.en_alive
     s, dealt, blocked = _tears(s, shot)
+    # Exploding enemies killed by this update's tears go off where they died.
+    died = alive0 & ~s.en_alive & s.en_explode
+    boom_e = (died & (jnp.linalg.norm(s.en_pos - s.pl_pos, axis=-1) < C.BOMB_RADIUS)).any()
     s = _enemies(s, key, walk, fly, cfg, field)
     s = _creep(s, jax.random.fold_in(key, 11), cfg)
     s = _projectiles(s, shot)
-    s, hit = _player_damage(s)
-    return s._replace(frame=s.frame + 1), dealt, hit, blocked
+    s, boom_b, boom_dmg = _bombs(s)
+    s, hit = _player_damage(s, boom_e | boom_b, jnp.maximum(boom_dmg, boom_e.astype(jnp.int32)))
+    return s._replace(frame=s.frame + 1), dealt, hit, blocked, aimless
 
 
 # --------------------------------------------------------------------------- step
@@ -690,19 +827,28 @@ def _update(s: State, move, shoot, key, cfg, field):
 @partial(jax.jit, static_argnames="cfg")
 def step(state: State, action: jax.Array, key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG):
     move, shoot = action[0], action[1]
-    s, dealt, hits, blocked = state, F32(0.0), jnp.int32(0), F32(0.0)
+    s, dealt, hits, blocked, aimless = state, F32(0.0), jnp.int32(0), F32(0.0), F32(0.0)
     # Walking distance to the player's tile, once per decision (the player moves under
     # a tile in that time); chasers follow it.
     pc, pr = R.tile_of(state.pl_pos)
     field = R.walk_field(~R.solid_masks(state.tiles)[0], pc, pr)
     for k in jax.random.split(key, S.DECISION_INTERVAL):
-        s, d, h, b = _update(s, move, shoot, k, cfg, field)
+        s, d, h, b, a = _update(s, move, shoot, k, cfg, field)
         dealt, hits, blocked = dealt + d, hits + h.astype(jnp.int32), blocked + b
+        aimless = aimless + a.astype(F32)
     s = s._replace(prev_move=move.astype(jnp.int32), prev_shoot=shoot.astype(jnp.int32),
                    steps=s.steps + 1)
 
     cleared = ~(s.en_alive & (s.en_guard != C.GUARD_NEVER)).any()
     s = s._replace(en_alive=s.en_alive & ~cleared)     # the unkillable ones die with the room
+    path, pdist = path_hint(s)
+    s = s._replace(pl_path=path, pl_pdist=pdist)
+    # Progress along the walking path to the nearest enemy, as a potential (see SimConfig).
+    span = cfg.progress_far - cfg.progress_near
+    phi = lambda d: -jnp.clip(d - cfg.progress_near, 0.0, span)  # noqa: E731
+    steady = ((state.en_alive == s.en_alive).all() & (state.pl_pdist < pathing.FAR)
+              & (pdist < pathing.FAR))
+    progress = jnp.where(steady, phi(pdist) - phi(state.pl_pdist), 0.0)
     dead = s.pl_hearts + s.pl_soul <= 0
     timeout = s.steps >= cfg.max_steps
     reward = (cfg.reward_hit * hits
@@ -710,8 +856,10 @@ def step(state: State, action: jax.Array, key: jax.Array, cfg: C.SimConfig = DEF
               + cfg.reward_clear * cleared
               + cfg.reward_death * dead
               + cfg.reward_blocked * blocked
+              + cfg.reward_progress * progress
+              + cfg.reward_aimless * aimless
               + cfg.reward_time)
     done = cleared | dead | timeout
     info = {"hits": hits, "dealt": dealt, "cleared": cleared, "dead": dead, "timeout": timeout,
-            "blocked": blocked}
+            "blocked": blocked, "aimless": aimless, "progress": progress}
     return s, observe(s), reward.astype(F32), done, info

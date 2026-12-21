@@ -9,9 +9,10 @@ in `<archive>/MANIFEST.jsonl` (when, from, to, why, commit), so it can be undone
 by moving the folder back. Tools skip `_archive` folders.
 
 What moves (SCHEMA_VERSION = the code's, `bridge/schema.py`):
-- runs/<run>/ whose policy.npz was trained on another schema: `agent.policy_net`
-  refuses to load it -> runs/_archive/schema-v<N>/ (with runs/<run>.log). Runs
-  without a policy.npz yet (still training, or failed) stay.
+- runs/<run>/ whose policy.npz was trained on another schema that `agent.policy_net`
+  refuses to load -> runs/_archive/schema-v<N>/ (with runs/<run>.log). Policies only
+  short of appended player features are upgraded on load, so they stay. Runs without
+  a policy.npz yet (still training, or failed) stay.
 - data/bc/<name>/ built on another schema -> data/bc/_archive/schema-v<N>/.
 - data/<kind>/<ts>-v<N>/, a re-encoded session copy (`tools.reencode`) on another
   schema, when the original <ts>/ is still there -> data/<kind>/_archive/. The
@@ -73,7 +74,8 @@ def plan(root: Path = ROOT, schema: int = S.SCHEMA_VERSION) -> list[Move]:
     runs = root / "runs"
     for d in _live_dirs(runs):
         v = policy_schema(d / "policy.npz") if (d / "policy.npz").exists() else None
-        if v is not None and v != schema:
+        if v is not None and v != schema and not (schema == S.SCHEMA_VERSION
+                                                  and S.policy_loadable(v)):
             log = runs / f"{d.name}.log"
             moves.append(Move(d, runs / ARCHIVE / f"schema-v{v}" / d.name,
                               f"policy on schema v{v} (code v{schema}): won't load, retrain",

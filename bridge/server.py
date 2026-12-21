@@ -332,7 +332,7 @@ class Bridge:
         if t == "hello":
             self.hello = msg
             notes.append("hello: " + ", ".join(f"{k}={v}" for k, v in msg.items() if k != "t"))
-            if msg.get("v") != S.SCHEMA_VERSION:
+            if msg.get("v") not in S.MOD_SCHEMA_OK:
                 raise ProtocolError(f"schema mismatch: mod v={msg.get('v')}, "
                                     f"bridge v={S.SCHEMA_VERSION}. Update mod/main.lua or "
                                     "bridge/schema.py so they match.")

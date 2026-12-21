@@ -48,6 +48,7 @@ def _player_perm_and_sign(axis: int) -> tuple[np.ndarray, np.ndarray]:
     sign = np.ones(len(f), np.float32)
     sign[f.index(("vx", "vy")[axis])] = -1
     sign[f.index(("tile_dx", "tile_dy")[axis])] = -1
+    sign[f.index(("path_dx", "path_dy")[axis])] = -1
     for names, perm in ((S.MOVE, MOVE_PERM[axis]), (S.SHOOT, SHOOT_PERM[axis])):
         prefix = "prev_move_" if names is S.MOVE else "prev_shoot_"
         for i, j in enumerate(perm):

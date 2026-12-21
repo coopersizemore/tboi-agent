@@ -235,3 +235,17 @@ Real-game observations vs. what the sim produced while the same policy played (3
 - **Every real step has inputs the sim never produces**, so the weights reading them were never trained: `has_active` = 1 on 100% of steps (the suite gives items) and `active_charge` on 87%; soul hearts on 11%; projectile `fall_speed` ≠ 0 on 99.7% and a different `height` on 96% (the sim's are constant); `fall_accel` 25%, `curved` 14%; enemy `is_boss` / `is_champion` ~10% of enemy rows; room shapes other than 1×1 on 10% of steps; poop (`shootable`) in the window on 10% and spikes on 6%.
 - **Density:** real rooms average 3.4 enemies and 1.32 projectiles per step; the sim's 2.2 and 0.23. Real projectiles are mostly far misses (dca p50 5.0 tiles vs. the sim's 2.2).
 - **Aiming degrades in the game:** an enemy is in the line of fire on 32% of shots in the game against 54% in the sim, though a lined-up enemy exists about as often (55% vs. 64% of steps).
+
+## Lasers and bombs (2026-12-20)
+
+Source: every room-eval and floor-eval session's damage events and the obs before them (bot hits, tier `low`), 2,521 hits. `DamageFlag.DAMAGE_LASER` = 1<<3, `DAMAGE_EXPLOSION` = 1<<2 (enums.lua).
+
+- **Lasers: 496 hits (20%).** Sources: Vis Versa (836) 107, Eyes (60) 64 + 38, Death's Head (212.3) 56, Monstro II (43) 52, The Fallen (81) 51, Satan (84) 29, Pin (62.2) 26, 285 23, The Lamb (273) 22, Reap Creep (900) 16. Damage: 2 (a full heart) ×280, 1 ×216.
+- Shape: variant 1 (thick, `Size` 16) 85%, variant 2 (thin, `Size` 5) 15%; none circular among the hits. 70% of the beams are exactly on an axis; the others are aimed at the player (median 18° off).
+- Length: they run to the room's wall and over rocks (about 3,971 ended at the wall, 5 at a rock), ending about 18 units past the wall's edge.
+- Lifetime about 25-40 updates. Attack-state lead before a laser (updates): Eye 10, Death's Head 22, Monstro II 20, Vis Versa 30, Satan 20, Brimstone Head 28, The Fallen ~118. Non-boss gap between lasers 24-90 updates.
+- **Explosions: 177 hits (7%).** Boom Fly (25.0) 52; the player's own tears (2.0) 45, all Ipecac in room `d.656`; butt bombs (4.9) 24; Kamikaze Leech (55.1) 12; troll bombs (4.3) 6; super troll bombs (4.4) 2. Damage 1 ×130, 2 ×53.
+- **Troll bombs:** dropped by Little Horn (404); Bumbino is 916. Fuse about 30 updates (some about 60), mostly stationary; first seen a median ~100 units (2.5 tiles) from the player.
+- Event frames and obs frames use different counters, so "how long before the hit was the bomb or beam visible" can't be read from them directly.
+- What sim v1.9 takes from this: SPEC §16 M5 "Sim v1.9".
+
