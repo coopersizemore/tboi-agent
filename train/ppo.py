@@ -2,7 +2,7 @@
 
     python -m train.ppo --name ppo-first                      # config: train/configs/ppo.toml
     python -m train.ppo --name ppo-small --set ppo.total_steps=5000000 --set sim.n_enemies=[1,2]
-    python -m train.ppo --name ppo-bcinit --set ppo.init="runs/m3-first-v6/policy.npz"
+    python -m train.ppo --name ppo-bcinit --set ppo.init="runs/m3-first-v7/policy.npz"
     -> runs/<name>/{policy.npz, best.npz, config.json, metrics.jsonl, summary.md}
 
 PureJaxRL-style: `n_envs` sim rooms step in parallel on the GPU (vmap, auto-reset),

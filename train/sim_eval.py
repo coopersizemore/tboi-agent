@@ -1,6 +1,6 @@
 """Evaluate exported policies in the sim (the sim half of the M4 sim/real ranking check).
 
-    python -m train.sim_eval runs/m3-first-v6 runs/ppo-first          # WSL2/Linux (JAX)
+    python -m train.sim_eval runs/m3-first-v7 runs/ppo-first          # WSL2/Linux (JAX)
     python -m train.sim_eval runs/ppo-first/best.npz --rooms 2048 --set sim.n_enemies=[1,2]
 
 Each policy plays the first episode of the same `--rooms` fixed sim rooms, greedily,
