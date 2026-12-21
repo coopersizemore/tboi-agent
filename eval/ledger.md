@@ -1,6 +1,6 @@
 # Checkpoint ledger
 
-Generated 2026-12-20 01:22 by `python -m eval.ledger`. Real-game results are the source of truth; sim numbers are each run's own training sim (not comparable across sim versions).
+Generated 2026-12-20 22:31 by `python -m eval.ledger`. Real-game results are the source of truth; sim numbers are each run's own training sim (not comparable across sim versions).
 
 ## Policies
 
@@ -14,6 +14,10 @@ Generated 2026-12-20 01:22 by `python -m eval.ledger`. Real-game results are the
 | `ppo-v12-400m` | ppo | ppo-v12-100m | sim n_enemies=[1, 7], max_steps=600 | - | 91.0% / 0.47 / 0.6% | - |
 | `ppo-v12-500m-boot` | ppo | ppo-v12-400m | sim n_enemies=[1, 7], max_steps=600 | 19df402* | 93.0% / 0.40 / 1.2% | - |
 | `ppo-v13-200m` | ppo | ppo-v12-500m-boot | sim n_enemies=[1, 7], max_steps=600 | b39771c | 89.6% / 0.55 / 1.2% | - |
+| `ppo-v14-200m` | ppo | ppo-v13-200m | sim n_enemies=[1, 7], max_steps=900 | 34591b5 | 90.4% / 0.37 / 0.2% | - |
+| `ppo-v15-200m` | ppo | ppo-v14-200m | sim n_enemies=[1, 7], max_steps=900 | 05b4ae4 | 89.3% / 0.42 / 0.4% | - |
+| `ppo-v16-200m` | ppo | ppo-v15-200m | sim n_enemies=[1, 7], max_steps=900 | 6051cd1 | 88.9% / 0.59 / 0.0% | - |
+| `ppo-v17-200m` | ppo | ppo-v16-200m | sim n_enemies=[1, 7], max_steps=900 | da34703* | 90.0% / 0.52 / 0.6% | - |
 
 ## Room suite (real game)
 
@@ -24,6 +28,17 @@ Pooled over runs; normal and boss as cleared/played.
 | policy | runs | cleared | normal | boss | hits/room | deaths | timeouts |
 |---|---|---|---|---|---|---|---|
 | `scripted` | 1 | 8/12 (67%) | 8/10 | 0/2 | 2.33 | 4 | 0 |
+
+### Challenges rooms-wide: r001-r060 (60)
+
+| policy | runs | cleared | normal | boss | hits/room | deaths | timeouts |
+|---|---|---|---|---|---|---|---|
+| `scripted` | 3 | 142/177 (80%) | 126/144 | 16/33 | 1.65 | 34 | 0 |
+| `ppo-v17-200m` | 3 | 140/180 (78%) | 124/144 | 16/36 | 1.88 | 37 | 2 |
+| `ppo-v16-200m` | 3 | 138/180 (77%) | 125/144 | 13/36 | 2.03 | 39 | 0 |
+| `ppo-v15-200m` | 3 | 137/180 (76%) | 123/144 | 14/36 | 1.98 | 40 | 1 |
+| `ppo-v14-200m` | 3 | 134/180 (74%) | 124/144 | 10/36 | 2.06 | 43 | 0 |
+| `ppo-v13-200m` | 2 | 87/118 (74%) | 81/96 | 6/22 | 2.26 | 29 | 0 |
 
 ### Challenges rooms: r001-r010 (10)
 
@@ -40,13 +55,13 @@ Pooled over runs; normal and boss as cleared/played.
 | `m3-cw5-prevoff` | 1 | 1/10 (10%) | 1/8 | 0/2 | 6.60 | 9 | 0 |
 | `m3-cw5-prevon` | 1 | 0/10 (0%) | 0/8 | 0/2 | 2.10 | 3 | 0 |
 
-Sim (`20261220-003544.json`) vs real over 4 policies, Kendall's tau (+1 = same order): hits per room +1.00, clear rate +0.67.
-
 ### Challenges rooms: r001-r050 (50)
 
 | policy | runs | cleared | normal | boss | hits/room | deaths | timeouts |
 |---|---|---|---|---|---|---|---|
 | `scripted` | 3 | 140/147 (95%) | 114/117 | 26/30 | 0.92 | 4 | 3 |
+| `ppo-v15-200m` | 3 | 137/147 (93%) | 113/117 | 24/30 | 1.18 | 8 | 2 |
+| `ppo-v14-200m` | 3 | 136/147 (93%) | 112/117 | 24/30 | 1.28 | 10 | 1 |
 | `ppo-v13-200m` | 3 | 133/147 (90%) | 110/117 | 23/30 | 1.33 | 11 | 3 |
 | `ppo-v12-400m` | 3 | 124/147 (84%) | 106/117 | 18/30 | 1.47 | 18 | 5 |
 | `m3-first-prev-false` | 3 | 70/147 (48%) | 70/117 | 0/30 | 4.91 | 74 | 2 |
@@ -70,4 +85,4 @@ Sim (`20261220-003544.json`) vs real over 4 policies, Kendall's tau (+1 = same o
 | `scripted` | 2 | 2 | 0/4 | 0.63 |
 | `scripted` | 10 | 6 | 20/60 | 0.39 |
 
-Left out (assisted or human): 20261218-122924-human, 20261218-233920-human, 20261219-002048-human
+Left out (assisted or human): 20261218-122924-human, 20261218-233920-human, 20261219-002048-human, 20261220-022543-ppo-v13-200m
