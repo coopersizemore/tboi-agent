@@ -298,3 +298,15 @@ def test_v7_path_hint_none_without_a_reachable_enemy():
     for obs in (walled, empty):
         assert _path_feats(obs) == [0.0, 0.0, 1.0, 1.0]
     assert _path_feats(friendly)[3] == 1.0
+
+
+def test_v7_fast_numpy_field_matches_the_shared_one():
+    from bridge import pathing
+    rng = np.random.default_rng(0)
+    for _ in range(200):
+        h, w = rng.integers(3, 17), rng.integers(3, 29)
+        passable = rng.random((h, w)) > rng.uniform(0, 0.5)
+        sources = rng.random((h, w)) < 0.03
+        a = pathing.field_np(passable, sources)
+        b = pathing.field(np, passable, sources)
+        assert a.dtype == b.dtype and np.array_equal(a, b)

@@ -66,13 +66,44 @@ def field(xp, passable, sources, iters: int = S.PATH_ITERS, loop=None):
     return d
 
 
+def field_np(passable, sources, iters: int = S.PATH_ITERS):
+    """`field` for NumPy, about 5x faster: neighbours are slices of one padded buffer
+    instead of a fresh pad per shift. The same float32 sums and minimums, so the same
+    bits (tests/test_encode.py checks it against `field`)."""
+    h, w = passable.shape
+    pp = np.zeros((h + 2, w + 2), bool)
+    pp[1:-1, 1:-1] = passable
+    sl = [(slice(1 + dr, 1 + dr + h), slice(1 + dc, 1 + dc + w)) for dr, dc in N8]
+    ok = [pp[1 + dr:1 + dr + h, 1:-1] & pp[1:-1, 1 + dc:1 + dc + w] if dr and dc else None
+          for dr, dc in N8]
+    cost = [DIAG if dr and dc else np.float32(1.0) for dr, dc in N8]
+    blocked = ~passable & ~sources
+    dp = np.full((h + 2, w + 2), FAR, np.float32)
+    d = dp[1:-1, 1:-1]
+    d[sources] = ZERO
+    for _ in range(iters):
+        best = d.copy()
+        for (rs, cs), k, c in zip(sl, ok, cost, strict=True):
+            n = dp[rs, cs] + c
+            if k is not None:
+                n[~k] = FAR
+            np.minimum(best, n, out=best)
+        best[blocked] = FAR
+        best[sources] = ZERO
+        if np.array_equal(best, d):
+            break
+        d[...] = best
+    return d.copy()
+
+
 def hint(xp, passable, sources, col, row, loop=None):
     """-> (dx, dy, dist_tiles, reachable): the first step from tile (col, row) toward the
     nearest source and the path length (FAR when unreachable). (col, row) must be inside."""
     h, w = passable.shape
     here_mask = (xp.arange(h)[:, None] == row) & (xp.arange(w)[None, :] == col)
     passable = passable | here_mask
-    d = field(xp, passable, sources, loop=loop)
+    d = (field_np(passable, sources) if xp is np and loop is None
+         else field(xp, passable, sources, loop=loop))
     dp = xp.pad(d, 1, constant_values=FAR)
     pp = xp.pad(passable, 1, constant_values=False)
     r, c = row + 1, col + 1
