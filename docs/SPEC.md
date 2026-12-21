@@ -745,6 +745,7 @@ No time estimates: each milestone is done when its exit criteria pass.
 - Triage: homing and curved shots count as modeled; segmented enemies as partial (each boss's own parts aren't modeled).
 - Sim tests: running all of `test_sim.py` in one process can still abort in an XLA compile (WSL's memory-map limit). Run it in two halves (`-k`).
 - On 1024 v1.10 rooms: v18 76.1% / 1.60 hits / 11.4% deaths; v17 73.7% / 1.87 / 14.3%.
+- `ppo-v19-200m` (200M steps from `ppo-v18-200m/best.npz`, lr 1e-4, ~1.3 h): on the same 1024 v1.10 rooms 79.4% / 1.45 / 10.4% (v18 76.2% / 1.61 / 11.4%). Rooms-wide evals of v18 and v19 queued.
 
 Open: whether fine-tuning PPO policies with BC on corrections helps at all, or corrections should only steer which sim mechanics to add; anchor and correction weights; takeover in full-floor play (it would make mid-level hits human too).
 
