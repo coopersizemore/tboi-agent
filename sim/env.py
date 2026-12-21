@@ -293,6 +293,8 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         en_burrow=jnp.zeros(E, bool), en_under=ambush,
         en_btimer=jnp.where(ambush, _uniform(ka[5], cfg.ambush_hidden, (E,)), 0.0),
         en_aimed=aimed, en_ambush=ambush,
+        en_proc=(shooter_a | armed) & jax.random.bernoulli(
+            jax.random.fold_in(key, 27), jnp.where(boss, cfg.proc_boss_prob, cfg.proc_prob)),
         lz_alive=jnp.zeros(LM, bool), lz_pos=z2(LM), lz_ang=jnp.zeros(LM, F32),
         lz_len=jnp.zeros(LM, F32), lz_half=jnp.zeros(LM, F32), lz_life=jnp.zeros(LM, F32),
         lz_dmg=jnp.zeros(LM, jnp.int32),
@@ -396,6 +398,7 @@ def _link_up(s: State, key, cfg) -> State:
         en_gap=w(gap, s.en_gap), en_orbit=w(orbit, s.en_orbit), en_ospeed=w(ospeed, s.en_ospeed),
         en_burrow=s.en_burrow | burrow,
         en_aimed=w(jnp.zeros(E, bool), s.en_aimed), en_ambush=w(jnp.zeros(E, bool), s.en_ambush),
+        en_proc=w(jnp.zeros(E, bool), s.en_proc),
         en_btimer=jnp.where(burrow, _uniform(jax.random.fold_in(key, 1), cfg.burrow_up, (E,)),
                             s.en_btimer),
     )
@@ -864,6 +867,7 @@ def _summon(s: State, summon, key, cfg) -> State:
         en_parent=w(i32(-1), s.en_parent), en_link=w(i32(C.LINK_NONE), s.en_link),
         en_burrow=w(b(False), s.en_burrow), en_under=w(b(False), s.en_under),
         en_aimed=w(b(False), s.en_aimed), en_ambush=w(b(False), s.en_ambush),
+        en_proc=w(b(False), s.en_proc),
         en_summons=w(i32(0), s.en_summons - spent.astype(jnp.int32)),
     )
 
@@ -883,11 +887,36 @@ def _spawn_projectiles(s: State, fire, aim, key, cfg, force_ring=None):
     n = n_shots.astype(F32)[:, None]
     spread_off = (k_i - (n - 1) / 2) * s.en_spread[:, None]
     ring_off = 2 * jnp.pi * k_i / n
-    theta = jnp.arctan2(aim[:, 1], aim[:, 0])[:, None] + jnp.where(
-        (s.en_ring | force)[:, None], ring_off, spread_off)
-    speed = s.en_proj_speed[:, None]
+    a0 = jnp.arctan2(aim[:, 1], aim[:, 0])[:, None]
+    theta = a0 + jnp.where((s.en_ring | force)[:, None], ring_off, spread_off)
+    speed = jnp.broadcast_to(s.en_proj_speed[:, None], (E, K))
+    pos = jnp.broadcast_to(s.en_pos[:, None, :], (E, K, 2))
+
+    # v1.13 procedural volleys: a fresh shape, count, arc, rotation and per-shot speeds.
+    kp = jax.random.split(jax.random.fold_in(key, 11), 9)
+    proc = s.en_proc & ~force
+    shape = jax.random.categorical(kp[0], jnp.log(jnp.array(cfg.proc_shape_probs, F32)),
+                                   shape=(E,))[:, None]
+    pn = jax.random.randint(kp[1], (E,), cfg.proc_shots[0], cfg.proc_shots[1] + 1)
+    pnf = pn.astype(F32)[:, None]
+    arc = _uniform(kp[2], cfg.proc_arc, (E,))[:, None]
+    off = a0 + cfg.proc_aim_off * jax.random.normal(kp[3], (E, 1), F32)
+    frac = k_i / jnp.maximum(pnf - 1, 1.0)                      # 0..1 across the volley
+    fan = off + (frac - 0.5) * arc
+    ring = off + 2 * jnp.pi * k_i / pnf
+    spray = off + (jax.random.uniform(kp[4], (E, K), F32) - 0.5) * arc
+    p_theta = jnp.select([shape == 0, shape == 1, shape == 2], [fan, ring, spray], off)
+    var = jax.random.uniform(kp[5], (E, K), F32, 1 - cfg.proc_speed_var, 1 + cfg.proc_speed_var)
+    slow = _uniform(kp[6], cfg.proc_stream_slow, (E,))[:, None]
+    stream = 1.0 - (1.0 - slow) * frac                          # fastest first
+    p_speed = s.en_proj_speed[:, None] * jnp.where(shape == 3, stream, var)
+    jit = jax.random.uniform(kp[7], (E, K, 2), F32, -1.0, 1.0)
+    p_pos = s.en_pos[:, None, :] + jit * (cfg.proc_origin * s.en_radius)[:, None, None]
+    theta = jnp.where(proc[:, None], p_theta, theta)
+    speed = jnp.where(proc[:, None], p_speed, speed)
+    pos = jnp.where(proc[:, None, None], p_pos, pos).reshape(E * K, 2)
+    n = jnp.where(proc[:, None], pnf, n)
     vel = jnp.stack([jnp.cos(theta) * speed, jnp.sin(theta) * speed], -1).reshape(E * K, 2)
-    pos = jnp.repeat(s.en_pos, K, axis=0)
     fire = (fire[:, None] & (k_i < n)).reshape(E * K)
 
     N = E * K

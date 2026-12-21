@@ -23,7 +23,8 @@ OPEN = C.SimConfig(rock_density=(0.0, 0.0), pit_density=(0.0, 0.0), door_prob=0.
                    explode_prob=0.0, reward_progress=0.0, reward_aimless=0.0,
                    worm_prob=0.0, orbit_prob=0.0, proj_curved_prob=0.0, boss_curved_prob=0.0,
                    proj_homing_prob=0.0, boss_homing_prob=0.0,
-                   dasher_prob=0.0, ambush_prob=0.0)
+                   dasher_prob=0.0, ambush_prob=0.0,
+                   proc_boss_prob=0.0, proc_prob=0.0)
 E = S.MOVE.index("E")
 W = S.MOVE.index("W")
 
@@ -102,6 +103,7 @@ def scene(enemies=(), player=(7, 4), tiles=None, **player_over):
         en_burrow=col("burrow", 0.0) > 0, en_under=col("under", 0.0) > 0,
         en_btimer=col("btimer", 1000.0),
         en_aimed=col("aimed", 0.0) > 0, en_ambush=col("ambush", 0.0) > 0,
+        en_proc=col("proc", 0.0) > 0,
         pl_soul=jnp.int32(0), pl_radius=jnp.float32(C.PLAYER_RADIUS),
         room_hp=jnp.float32(hp[:n].sum()) if n else jnp.float32(1.0),
     )
@@ -1180,3 +1182,47 @@ def test_default_rooms_have_aimed_dashers_and_ambushers():
     assert amb.sum() > 5 and (aimed & ~amb).sum() > 5 and (charger & ~aimed).sum() > 5
     assert (np.asarray(s.en_under)[amb]).all() and not np.asarray(s.en_boss)[amb].any()
     assert (aimed <= charger).all()
+
+
+# --------------------------------------------------------------------------- v1.13
+
+def test_procedural_volleys_vary_shape_count_and_speed():
+    from sim.env import _spawn_projectiles
+    s = scene([{"col": 3 + (i % 8), "row": 1 + 2 * (i // 8), "arch": C.ARCH_SHOOTER,
+                "proc": 1, "proj_speed": 8.0, "radius": 20.0} for i in range(8)],
+              player=(7, 7))
+    s = s._replace(pr_alive=jnp.zeros(C.P_MAX, bool))
+    aim = s.pl_pos[None, :] - s.en_pos
+    fire = jnp.arange(C.E_MAX) < 1
+    counts, spans, speed_sd = [], [], []
+    for k in range(40):
+        out = _spawn_projectiles(s, fire, aim, jax.random.PRNGKey(k), OPEN)
+        alive = np.asarray(out.pr_alive)
+        v = np.asarray(out.pr_vel)[alive]
+        counts.append(alive.sum())
+        ang = np.sort(np.arctan2(v[:, 1], v[:, 0]))
+        gaps = np.diff(np.concatenate([ang, ang[:1] + 2 * np.pi]))
+        spans.append(2 * np.pi - gaps.max())                  # arc the volley covers
+        speed_sd.append(np.linalg.norm(v, axis=1).std())
+        start = np.asarray(out.pr_pos)[alive]
+        assert (np.abs(start - np.asarray(s.en_pos[0])) <= 20.0 * 0.6 + 1e-3).all()
+    counts = np.array(counts)
+    assert counts.min() >= 3 and counts.max() <= 12 and len(set(counts.tolist())) >= 5
+    assert min(spans) < 0.2 and max(spans) > 5.0               # a stream ... a ring
+    assert max(speed_sd) > 1.0 and min(speed_sd) < max(speed_sd) / 2
+    # Without the flag the volley is the fixed pattern: one aimed shot at its speed.
+    out = _spawn_projectiles(s._replace(en_proc=jnp.zeros(C.E_MAX, bool)), fire, aim,
+                             jax.random.PRNGKey(0), OPEN)
+    v = np.asarray(out.pr_vel)[np.asarray(out.pr_alive)]
+    assert len(v) == 1 and np.linalg.norm(v[0]) == pytest.approx(8.0, rel=1e-4)
+
+
+def test_default_rooms_have_procedural_shooters_mostly_bosses():
+    keys = jax.random.split(jax.random.PRNGKey(4), 128)
+    s, _ = jax.vmap(lambda k: reset(k, C.SimConfig()))(keys)
+    alive = np.asarray(s.en_alive)
+    proc = np.asarray(s.en_proc) & alive
+    shoots = (np.asarray(s.en_armed) | (np.asarray(s.en_arch) == C.ARCH_SHOOTER)) & alive
+    boss = np.asarray(s.en_boss) & alive
+    assert (proc <= shoots).all()
+    assert proc[boss & shoots].mean() > 0.5 and proc[~boss & shoots].mean() < 0.3

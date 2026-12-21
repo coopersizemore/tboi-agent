@@ -314,6 +314,19 @@ class SimConfig:
     # Homing and curving shots (v1.10). Logged: homing shots (SMART flags; The Lamb, Isaac)
     # turn toward the player, p90 ~7 deg/update; curving ones (CURVE_*) turn at a steady
     # 0.7-3 deg/update, orbiting ones (ORBIT_*) 6-20. Mostly bosses'.
+    # Procedural volleys (v1.13). Logged boss shots come in sprays, spirals, waves and
+    # mixed speeds, not just the three fixed patterns; an `en_proc` enemy draws every
+    # volley afresh instead (bosses mostly: 28-37% of boss-room hits were boss shots).
+    proc_boss_prob: float = 0.7
+    proc_prob: float = 0.15            # of shooters and armed non-bosses
+    proc_shape_probs: tuple[float, float, float, float] = (0.3, 0.2, 0.3, 0.2)  # fan, ring,
+                                       # spray, stream
+    proc_shots: tuple[int, int] = (3, 12)
+    proc_arc: tuple[float, float] = (0.4, 2.6)          # radians a fan or spray covers
+    proc_aim_off: float = 0.35         # radians, std of the whole volley's rotation off the aim
+    proc_speed_var: float = 0.35       # each shot's speed x U(1 - v, 1 + v)
+    proc_stream_slow: tuple[float, float] = (0.4, 0.8)  # a stream's slowest shot, x speed
+    proc_origin: float = 0.6           # shots start within this x the radius of the center
     proj_curved_prob: float = 0.04
     boss_curved_prob: float = 0.2
     curve_turn: tuple[float, float] = (0.5, 3.0)        # degrees per update, either way

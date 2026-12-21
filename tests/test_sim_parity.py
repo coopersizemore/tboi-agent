@@ -44,6 +44,7 @@ def assert_parity(state, obs, where=""):
                        for n in raw["npcs"])
     info.n_homing = sum(bool(p["flags"] & S.PROJ_HOMING) for p in raw["projectiles"])
     info.n_curved = sum(bool(p["flags"] & S.PROJ_CURVED) for p in raw["projectiles"])
+    info.n_proj = len(raw["projectiles"])
     for name in S.OBS_SPEC:
         a, b = np.asarray(obs[name]), enc[name]
         if a.dtype == bool or b.dtype == bool or name == "active_item":
@@ -273,3 +274,10 @@ def test_parity_dashers_and_ambushers():
                       hearts=(200, 200))
     infos = rollout(cfg, n_envs=12, n_steps=40, seed=83, check_every=2)
     assert sum(i.n_under for i in infos) > 10
+
+
+def test_parity_procedural_volleys():
+    cfg = C.SimConfig(n_enemies=(1, 3), boss_prob=1.0, boss_armed_prob=1.0, proc_boss_prob=1.0,
+                      boss_base_time=(4.0, 10.0), hearts=(200, 200))
+    infos = rollout(cfg, n_envs=12, n_steps=40, seed=85, check_every=2)
+    assert sum(i.n_proj for i in infos) > 50

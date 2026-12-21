@@ -104,6 +104,7 @@ class State(NamedTuple):
     en_aimed: Array       # bool: a charger whose dashes aim at the player, any direction (v1.12)
     en_ambush: Array      # bool: an aimed charger that hides underground between dashes,
                           #   surfacing within `en_gap` of the player (v1.12)
+    en_proc: Array        # bool: each volley is drawn fresh (shape, count, arc, speeds) (v1.13)
 
     # Enemy projectiles [P_MAX].
     pr_alive: Array
