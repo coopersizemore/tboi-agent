@@ -730,7 +730,8 @@ No time estimates: each milestone is done when its exit criteria pass.
 - *Progress reward:* `reward_progress` = 0.01 × the change in Φ = −clip(D − 3, 0, 20), where D is the walking path length to the nearest enemy in tiles. It is potential-based, so it doesn't change the optimal policy. It pays for closing distance only between 3 and 23 tiles, and it is 0 when an enemy dies or spawns, or no enemy is reachable.
 - *Aimless-shot cost:* `reward_aimless` = −0.005 per tear fired with no enemy in its lane: ahead within range + 2 tiles, and within the enemy's radius + tear radius + 20 units of the line. It is aimed at the twirling-and-firing behavior. Misses at an enemy in the lane still cost nothing.
 - Triage: laser hits (`DamageFlag` 8) count as modeled, except circular lasers (partial). Explosion hits count as modeled when they come from a Boom Fly or a troll or super troll bomb; others (Ipecac, butt bombs, Kamikaze Leech) count as missing.
-- Training `ppo-v18-200m` from `ppo-v17-200m/best.npz` (upgraded to v7 on load; lr 1e-4, 200M steps) on v1.9, corridors included.
+- `ppo-v17-200m` on 1024 v1.9 rooms: 76.9% cleared / 1.49 hits / 11.1% deaths / 3.9 wasted tears; with lasers, bombs and exploders off 82.8% / 0.62 / 2.6% (v1.8: 83.3% / 0.61). The new mechanics add about 0.9 hits per room for a policy that has never seen them.
+- Training `ppo-v18-200m` from `ppo-v17-200m/best.npz` (upgraded to v7 on load; lr 1e-4, 200M steps) on v1.9, corridors included: about 22k steps/s, 2.5 h (v17's run: about 1 h; the path relaxation costs most of the difference). Its rooms-wide eval (3 runs) is queued after training.
 
 Open: whether fine-tuning PPO policies with BC on corrections helps at all, or corrections should only steer which sim mechanics to add; anchor and correction weights; takeover in full-floor play (it would make mid-level hits human too).
 

@@ -1,0 +1,20 @@
+{
+  "rooms": 1024,
+  "seed": 2026,
+  "overrides": [],
+  "git": {
+    "commit": "bf91679",
+    "dirty": false
+  },
+  "policies": [
+    {
+      "path": "runs/ppo-v17-200m/best.npz",
+      "name": "ppo-v17-200m",
+      "blocked_per_room": 3.8818359375,
+      "clear_rate": 0.7685546875,
+      "death_rate": 0.111328125,
+      "hits_per_room": 1.4892578125,
+      "steps_per_room": 298.1767578125
+    }
+  ]
+}
