@@ -131,7 +131,7 @@ def coverage(prof: Profile | None) -> tuple[str, str]:
     if st["shoots"] and st["moves"] and not st["dashes"]:
         return "modeled", "shooter that moves"     # sim v1.6 armed movers
     if st["dashes"]:
-        return "partial", "dash (sim chargers only dash along an axis to a wall)"
+        return "modeled", "dash (sim v1.12: axis charges, aimed dashes, ambushes)"
     if st["invulnerable"]:
         # sim v1.3 guards: timed, opens when the player is near (Host), never (Death's Head)
         return "modeled", "guarded enemy"

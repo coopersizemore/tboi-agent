@@ -22,7 +22,8 @@ OPEN = C.SimConfig(rock_density=(0.0, 0.0), pit_density=(0.0, 0.0), door_prob=0.
                    boss_armed_prob=0.0, laser_shooter_prob=0.0, bomber_prob=0.0,
                    explode_prob=0.0, reward_progress=0.0, reward_aimless=0.0,
                    worm_prob=0.0, orbit_prob=0.0, proj_curved_prob=0.0, boss_curved_prob=0.0,
-                   proj_homing_prob=0.0, boss_homing_prob=0.0)
+                   proj_homing_prob=0.0, boss_homing_prob=0.0,
+                   dasher_prob=0.0, ambush_prob=0.0)
 E = S.MOVE.index("E")
 W = S.MOVE.index("W")
 
@@ -100,6 +101,7 @@ def scene(enemies=(), player=(7, 4), tiles=None, **player_over):
         en_orbit=col("orbit", 0.0), en_ospeed=col("ospeed", 0.0),
         en_burrow=col("burrow", 0.0) > 0, en_under=col("under", 0.0) > 0,
         en_btimer=col("btimer", 1000.0),
+        en_aimed=col("aimed", 0.0) > 0, en_ambush=col("ambush", 0.0) > 0,
         pl_soul=jnp.int32(0), pl_radius=jnp.float32(C.PLAYER_RADIUS),
         room_hp=jnp.float32(hp[:n].sum()) if n else jnp.float32(1.0),
     )
@@ -1114,3 +1116,67 @@ def test_stomp_can_be_dodged_during_the_lock():
     s, out = run(s, [(E, 0)] * 10, cfg=cfg)
     assert sum(int(o[3]["hits"]) for o in out) == 0
 
+
+
+# --------------------------------------------------------------------------- v1.12
+
+def test_aimed_dasher_dashes_at_the_player_off_axis_and_stops():
+    cfg = dataclasses.replace(OPEN, dash_time=(10.0, 10.0), dash_aim_error=0.0)
+    # Player two tiles right and two down: no axis line-up, an axis charger wouldn't go.
+    s = scene([{"col": 3, "row": 2, "arch": C.ARCH_CHARGER, "speed": 0.0, "timer": 0.0,
+                "aimed": 1, "charge_speed": 10.0, "align": 5.0, "period": 200.0}],
+              player=(5, 4))
+    s, _ = run(s, [(0, 0)], cfg=cfg)
+    v = np.asarray(s.en_vel[0])
+    assert np.linalg.norm(v) == pytest.approx(10.0, rel=1e-3)
+    assert v[0] > 6 and v[1] > 6                          # diagonal, toward the player
+    s, _ = run(s, [(0, 0)] * 6, cfg=cfg)                  # 10 updates, then it rests
+    assert float(s.en_dash[0]) == 0.0
+    assert float(jnp.linalg.norm(s.en_vel[0])) < 1.0
+    s0 = scene([{"col": 3, "row": 2, "arch": C.ARCH_CHARGER, "speed": 0.0, "timer": 0.0,
+                 "charge_speed": 10.0, "align": 5.0}], player=(5, 4))
+    s0, _ = run(s0, [(0, 0)], cfg=cfg)
+    assert float(s0.en_dash[0]) == 0.0                    # the axis charger waits
+
+
+def test_ambusher_hides_approaches_surfaces_near_and_dashes():
+    cfg = dataclasses.replace(OPEN, ambush_windup=(4.0, 4.0), ambush_up=(60.0, 60.0),
+                              dash_time=(30.0, 30.0), dash_aim_error=0.0)
+    s = scene([{"col": 1, "row": 4, "arch": C.ARCH_CHARGER, "speed": 3.0, "aimed": 1,
+                "ambush": 1, "under": 1, "btimer": 0.0, "gap": 60.0, "timer": 0.0,
+                "charge_speed": 8.0, "period": 200.0}], player=(6, 4))
+    ef = {k: i for i, k in enumerate(S.ENEMY_FEATURES)}
+    s, out = run(s, [(0, 0)] * 5, cfg=cfg)
+    assert bool(s.en_under[0]) and float(s.en_pos[0, 0]) > 1 * C.TILE + 20  # moving, hidden
+    assert np.asarray(out[-1][0]["enemies"])[0][ef["is_intangible"]] == 1
+    assert sum(int(o[3]["hits"]) for o in out) == 0
+    for _ in range(30):
+        s, _ = run(s, [(0, 0)], cfg=cfg)
+        if not bool(s.en_under[0]):
+            break
+    assert not bool(s.en_under[0])
+    d = float(jnp.linalg.norm(s.en_pos[0] - s.pl_pos))
+    assert 40.0 < d <= 62.0                                # surfaced near the player
+    s, out = run(s, [(0, 0)] * 6, cfg=cfg)                 # windup, then a dash into it
+    assert sum(int(o[3]["hits"]) for o in out) >= 1
+
+
+def test_ambusher_dives_again_after_its_time_up():
+    cfg = dataclasses.replace(OPEN, ambush_hidden=(20.0, 20.0), ambush_emerge=(50.0, 50.0))
+    s = scene([{"col": 2, "row": 4, "arch": C.ARCH_CHARGER, "speed": 2.0, "aimed": 1,
+                "ambush": 1, "btimer": 6.0, "timer": 500.0}], player=(12, 4))
+    s, _ = run(s, [(0, 0)] * 4, cfg=cfg)
+    assert bool(s.en_under[0])
+    assert float(s.en_gap[0]) == pytest.approx(50.0)
+
+
+def test_default_rooms_have_aimed_dashers_and_ambushers():
+    keys = jax.random.split(jax.random.PRNGKey(3), 64)
+    s, _ = jax.vmap(lambda k: reset(k, C.SimConfig()))(keys)
+    alive = np.asarray(s.en_alive)
+    amb = np.asarray(s.en_ambush) & alive
+    aimed = np.asarray(s.en_aimed) & alive
+    charger = (np.asarray(s.en_arch) == C.ARCH_CHARGER) & alive
+    assert amb.sum() > 5 and (aimed & ~amb).sum() > 5 and (charger & ~aimed).sum() > 5
+    assert (np.asarray(s.en_under)[amb]).all() and not np.asarray(s.en_boss)[amb].any()
+    assert (aimed <= charger).all()

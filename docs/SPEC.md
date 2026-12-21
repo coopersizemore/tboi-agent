@@ -755,6 +755,24 @@ No time estimates: each milestone is done when its exit criteria pass.
 - In the sim, `ppo-v19-200m` against one unarmed boss: stomp-only 86.0% cleared / 1.32 hits per room, slam-only 84.0% / 1.00. On 1024 default v1.11 rooms: v19 79.5% / 1.41 / 9.4%, v18 76.1% / 1.60 / 10.9%.
 - `ppo-v20-200m` (200M steps from `ppo-v19-200m/best.npz`, lr 1e-4): stomp-only boss 85.7% / 0.42 hits / 0.6% deaths (v19 1.32), slam-only 83.0% / 0.91; 1024 default v1.11 rooms 79.6% / 1.31 / 9.0% (v19 79.5% / 1.41 / 9.4%). **Real game, rooms-wide (3 runs, r040 dropped): `ppo-v20-200m` 147/177, normal rooms 130/144, bosses 17/33, 1.68 hits per room**: the most clears and boss wins of any fighter (v19 145 / 14 / 1.70; v17 140 / 16 / 1.86; scripted 142 / 16 / 1.65). vs v17: Fisher p = 0.42, hits p = 0.41; vs scripted 0.58 / 0.89; vs v19 0.89 / 0.96. Stomp-shadow contact hits 25 → 15 and boss-pattern hits 98 → 72 (vs v19); lasers 51 → 60. The biggest remaining buckets: boss patterns 72 (Gurdy's and Greed's shots, Bumbino, The Fallen), lasers 60, dashes 49 (Mole, Needle, Oob, Charger 2: they dash off-axis or burst out of the ground), explosions from the player's own Ipecac tears 24. Run 1 lost 3.7 h (05:06-08:47) with the game sending nothing and no power events logged; it carried on by itself.
 
+**Sim v1.12 (2026-12-21): aimed dashes and ambushes** (no schema change). Dashes were 49 of v20's hits; summed over the v17-v20 triages the dash bucket is Needle 29, Mole 21, Oob 19, Charger (variant 2) 18, Drip 10, Pooter 8, small leech 8, Big Spider 8, Attack Fly 7, Squirt 6, Spider 6. Measured over four eval sessions (1 obs = 2 updates; speeds in units per update):
+
+| Enemy | Speed p50 / p90 / p99 | Burst obs p50 / p90 | Pause p50 | Aim off p50 | On an axis | Hidden |
+|---|---|---|---|---|---|---|
+| Needle | 1.4 / 8.0 / 8.0 | 13 / 26 | 7 | 5° | 0.25 | 56% (phases p50 5 obs; surfaces p50 100, p10 49 units from the player) |
+| Mole | 0.1 / 4.8 / 11.9 | 2 / 5 | 11 | 116° | - | 51% (phases p50 11 obs; surfaces p50 72, p10 40 units) |
+| Charger/2 | 2.7 / 13.8 / 17.9 | 10 / 27 | 8 | 29° | 0.95 | - |
+| Oob | 3.7 / 25 / 25 | 18 / 25 | 12 | 22° | 0.59 | - |
+| Leech/1 | p90 11.5 | 9 / 19 | 11 | 29° | 0.58 | - |
+| Big Spider | p90 8.7 | 5 / 7 | 8 | 16° | - | - |
+| Spider | p90 8.6 | 4 / 8 | 7 | 27° | - | 12% |
+| Drip | p90 7.9, p99 15 | 3 / 9 | 7 | 65° | - | - |
+
+The v1.11 sim only had axis chargers: wander, then charge when lined up within ~30 units of an axis, to a wall, at 5-14.
+- *Aimed dashers* (`en_aimed`; half of the non-ambushing chargers): after a 12-30 update rest, a dash at the player in any direction (20° std aim error) at 6-20 units/update for 8-40 updates or to a wall. Axis charges now reach 18 (Charger 2). Chargers are 18% of enemies (from 12%; chasers 28% → 22%).
+- *Ambushers* (`en_ambush`; 30% of non-boss chargers, all aimed): start underground (`en_under`: intangible and harmless, like a burrowed worm), walk the path field toward the player, and surface once 10-40 updates have passed and the player is within 40-110 units (or after 80 more updates anywhere). Up, they stand still for a 6-16 update windup, dash, and dive again after 30-70 updates. Armed ones don't fire underground.
+- Triage now counts dashes as modeled.
+
 Open: whether fine-tuning PPO policies with BC on corrections helps at all, or corrections should only steer which sim mechanics to add; anchor and correction weights; takeover in full-floor play (it would make mid-level hits human too).
 
 ### M6 — Charge weapons and active items

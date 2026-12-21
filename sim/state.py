@@ -101,6 +101,9 @@ class State(NamedTuple):
     en_burrow: Array      # bool: a worm head that dives underground now and then
     en_under: Array       # bool: underground now (intangible, invulnerable)
     en_btimer: Array      # float32 updates to the next dive or surfacing
+    en_aimed: Array       # bool: a charger whose dashes aim at the player, any direction (v1.12)
+    en_ambush: Array      # bool: an aimed charger that hides underground between dashes,
+                          #   surfacing within `en_gap` of the player (v1.12)
 
     # Enemy projectiles [P_MAX].
     pr_alive: Array

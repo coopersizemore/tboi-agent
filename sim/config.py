@@ -249,7 +249,7 @@ class SimConfig:
     # Real room-suite fights average 3.4 enemies and 1.3 projectiles on screen per step
     # (docs/spikes.md "first PPO policy in the game"); v1 had 2.2 and 0.2.
     n_enemies: tuple[int, int] = (1, 7)
-    arch_probs: tuple[float, ...] = (0.28, 0.16, 0.22, 0.14, 0.12, 0.08)  # ARCH_NAMES order
+    arch_probs: tuple[float, ...] = (0.22, 0.16, 0.22, 0.14, 0.18, 0.08)  # ARCH_NAMES order
     rock_density: tuple[float, float] = (0.0, 0.12)
     pit_density: tuple[float, float] = (0.0, 0.05)
     door_prob: float = 0.6
@@ -356,11 +356,27 @@ class SimConfig:
     # Chargers (logged Chargers: wander ~2.5, charge 6.2 when lined up within ~16 units on
     # an axis, until a wall; Famine charges at 18): wander on the axes, then charge.
     charger_speed: tuple[float, float] = (1.5, 3.0)   # wandering, world units per update
-    charge_speed: tuple[float, float] = (5.0, 14.0)
+    charge_speed: tuple[float, float] = (5.0, 18.0)   # logged charger/2 p90 14, p99 18
     charge_align: tuple[float, float] = (12.0, 30.0)  # how lined up the player must be
     charge_range: tuple[float, float] = (150.0, 400.0)
     charge_rest: tuple[float, float] = (15.0, 45.0)   # updates after a charge before the next
     wander_turn: tuple[float, float] = (30.0, 90.0)   # updates between wander turns
+    # Dashers and ambushers (v1.12; SPEC M5 "Sim v1.12"). Logged burst movers (Oob,
+    # leeches, spiders, Big Spider, Drip, Squirt) pause 7-12 obs, then dash 4-20 obs at
+    # 8-25 units/update, aimed at the player in any direction (median 16-29 degrees
+    # off). Ambushers (Needle, Mole) hide underground ~half the time (phases 5-11 obs),
+    # surface 40-100 units from the player, then attack (a Needle charges straight at 8).
+    dasher_prob: float = 0.5           # of non-ambushing chargers: aimed dashes
+    dash_speed: tuple[float, float] = (6.0, 20.0)
+    dash_time: tuple[float, float] = (8.0, 40.0)      # updates per aimed dash (or a wall)
+    dash_aim_error: float = 20.0       # degrees, std of the dash direction around the player
+    dash_rest: tuple[float, float] = (12.0, 30.0)     # updates between aimed dashes
+    ambush_prob: float = 0.3           # of non-boss chargers
+    ambush_hidden: tuple[float, float] = (10.0, 40.0) # updates underground at least
+    ambush_wait: float = 80.0          # updates more underground before surfacing anyway
+    ambush_emerge: tuple[float, float] = (40.0, 110.0)  # surfaces within this of the player
+    ambush_windup: tuple[float, float] = (6.0, 16.0)  # updates still after surfacing
+    ambush_up: tuple[float, float] = (30.0, 70.0)     # updates above ground per surfacing
     wanderer_speed: tuple[float, float] = (0.8, 2.2)  # wanderers (Hive-like), world units/update
     # Guards (GUARD_* order). Near guards go to shooters only (Host stands still);
     # a NEAR roll on anything else becomes TIMED. One enemy per room is always killable.

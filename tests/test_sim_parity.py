@@ -265,3 +265,11 @@ def test_parity_stomps():
     infos = rollout(cfg, n_envs=12, n_steps=40, seed=81, check_every=2)
     assert sum(i.n_under for i in infos) > 10
 
+
+
+def test_parity_dashers_and_ambushers():
+    cfg = C.SimConfig(n_enemies=(2, 5), arch_probs=(0.0, 0.0, 0.0, 0.0, 1.0, 0.0),
+                      ambush_prob=0.5, dasher_prob=0.8, ambush_hidden=(4.0, 10.0),
+                      hearts=(200, 200))
+    infos = rollout(cfg, n_envs=12, n_steps=40, seed=83, check_every=2)
+    assert sum(i.n_under for i in infos) > 10
