@@ -278,7 +278,7 @@ Notes:
 The action is held for `DECISION_INTERVAL` updates. The policy outputs independent categorical distributions per head (factored); the joint log-prob is the sum.
 
 ### 7.3 Extension: active items (M6)
-Active item ID and charge are already in the observation, so enabling `use_active` means unmasking a head, not changing the schema. Start with a small allowlist of room-clearing or defensive actives, and let the high level decide which items the low level may fire.
+Active item ID and charge are already in the observation, so enabling `use_active` means unmasking a head, not changing the schema. Start with a small allowlist of room-clearing or defensive actives, and let the high level decide which items the low level may fire. Most actives are fired by the high level instead (§10.1.4).
 
 ---
 
@@ -340,6 +340,51 @@ The scripted v0: explore all reachable normal rooms, then treasure room, then bo
 
 The LLM version is deferred: model choice, local serving and prompting vs. fine-tuning are open (§18). The level summary comes from the level/room-descriptor API [VERIFY].
 
+The code's interface (`agent/strategy/base.py`) has only `reset`, `goal` and `report`. `pickup_decision` and the rest above are not implemented yet; §10.1 step 3 adds `pickup_decision`.
+
+### 10.1 Item awareness and build strategy (design, 2026-12-21; not started)
+
+Goal: the bot knows which items it holds, uses them well, and avoids items that would weaken its build. A sim model for each of the ~730 collectibles doesn't scale. Item knowledge is instead split by timescale, and each tier gets the kind it can use:
+
+| Tier | Question | What it needs to know | Source |
+|---|---|---|---|
+| High | Which items to take, reroll, buy or trade for | What items do, how they combine, and what each is worth to **this** bot | Item database (§10.1.2) + per-bot item value table (§10.1.3), then an LLM (M7) |
+| High / mid | When to fire the active item | Timing judgment (save it for the boss, use it when cornered) | Rules, then the LLM (§10.1.4) |
+| Low | How to fight with the current build | The build's **observable effects**, not item names | Friendly-entity observation + sim mechanic families (§10.1.5) |
+
+#### 10.1.1 Run state
+- The mod reports the held collectibles (id and count), trinkets and pocket item whenever they change, not every step, and every session logs them. Change detection is cheap: `player:GetCollectibleCount()` is already in the raw player message (`n_items`); on a change, enumerate ids up to `CollectibleType.NUM_COLLECTIBLES - 1` (the loop `mod/catalog.lua` uses). [VERIFY] `player:GetCollectibleNum(id)` for counts (`HasCollectible` is verified). Items that don't change the count (rerolled by D4, removed by a devil deal swap) need a periodic full check [VERIFY how often this happens].
+- Item IDs stay out of the low-level observation (§10.1.5).
+
+#### 10.1.2 Item database (`data/items/items.json`)
+The bot builds it; nobody writes it by hand.
+- **Metadata:** `eval.catalog` already harvests id, type, quality, hidden, name key and the quest tag through `Isaac.GetItemConfig():GetCollectible(id)` (verified). Extend it with `Tags` and max charges for actives. [VERIFY] whether item pools are readable through the API, or need `itempools.xml` from extracted resources. `Name` is a `#..._NAME` localization key, so the display name and description need a lookup table [VERIFY source].
+- **Measured effects** (`tools/item_profile.py`): give each item in a fixed test room (`giveitem c<id>`) on a fresh run and record what changes: the five stats, tear flags, weapon type, familiars spawned (variant, orbit radius and speed), tears per shot and their spread, active charge. Each item gets a mechanic-family vector (§10.1.5), or "unmapped". This covers every item with no per-item code, and can rerun after a game update.
+- **Text:** a short description per item and known bad combinations, for the LLM's prompt (source open, §18). It is a prior. Measurements override it.
+
+#### 10.1.3 Per-bot item value table (`eval/item_values.json`)
+What an item is worth depends on whether this bot can use it more than on its general strength: Brimstone is top-tier for a human and useless to a fighter that never releases the fire button. So value is measured, not assumed.
+- **From existing runs:** every eval run and session logs the held item set (§10.1.1). Regress per-room outcomes (hits, clear time, death) on the items held, controlling for floor and boss rooms. Pairs that occur together often enough get an interaction term; these are the "this ruins the build" signals. The room suites' random 2×depth items already give a spread of item sets.
+- **Targeted:** forced-item room challenges (the same rooms with and without `giveitem`). Prioritize items by how often they appear in treasure and boss pools, and by quality.
+- Values belong to a fighter checkpoint. A new policy starts from its predecessor's table and is re-measured on the most common items.
+- The hand-written blocklist (§8) becomes the special case: items whose measured value is catastrophic. It stays as written until the table exists.
+
+#### 10.1.4 High-level decisions
+- **`pickup_decision(item, build)`**, and likewise rerolls, deals, shop purchases and active-item swaps: the LLM's prior (database text and the current build) combined with the measured value from the table. Scripted version before M7: take an item if its measured value is above a threshold, or if it is unmeasured and not blocklisted. Each decision logs its reason, for eval.
+- **Active items:** when to fire one is decided by the high level or the room controller; executing it is one button press. Only actives that need aiming or timing inside a fight go through the learned `use_active` head (§7.3 allowlist, extended by measured value).
+
+#### 10.1.5 Low level: adapt to effects, not names
+- **Observation:** a padded set of friendly entities (familiars and orbitals: relative position, velocity, radius, a blocks-shots flag, mask). It is a new array, so it bumps the schema and policies retrain. Add a build summary as appended player features (tears per shot, spread, homing strength, tears that wrap around the room, orbital count and radius); appended features let old policies load (§7.1). Extraction drops familiars today (`mod/extract.lua`).
+- **Sim:** a few parametric mechanic families, randomized per episode (§11.6), instead of per-item models: shot pattern (count, spread), homing strength, piercing and spectral tears, tears that wrap around the room, orbiting familiars that block shots or deal contact damage, a damage aura around the player, charge and release (M6). The profiler (§10.1.2) maps real items onto these parameters. Unmapped items that change how firing works fall back to the blocklist and scripted path (§8).
+- The policy won't learn the best play for a unique item. It learns general rules (let blockers absorb shots, aim less precisely with homing). Takeover corrections (§12.4) cover the important items the families get wrong.
+
+#### 10.1.6 Order
+1. Run-state logging (§10.1.1) and the extended metadata harvest.
+2. The profiler, producing the database.
+3. The value table from existing and new eval runs; `pickup_decision` added to `Strategy`, the scripted strategy using the table.
+4. LLM pickups, deals and active timing (M7).
+5. Friendly entities in the observation and mechanic families in the sim (with M6's charge weapons).
+
 ---
 
 ## 11. Simulator (`sim/`) — JAX, generic dodging and fighting
@@ -374,7 +419,7 @@ Teach the low-level policy **generic** skills: dodging projectiles and contact e
 - Damage: player hit → lose half a heart (or one heart, randomized), invincibility frames. Enemy hit → HP minus tear damage.
 
 ### 11.6 Domain randomization (per episode)
-Projectile speed and size, enemy speeds, fire rates, emitter parameters, enemy counts and compositions, obstacle layouts, player stats (all five), weapon type (normal or charge), invincibility duration, and hit radius. Ranges start wide and are narrowed or validated with calibration data.
+Projectile speed and size, enemy speeds, fire rates, emitter parameters, enemy counts and compositions, obstacle layouts, player stats (all five), weapon type (normal or charge), invincibility duration, and hit radius. Planned: item mechanic families (§10.1.5). Ranges start wide and are narrowed or validated with calibration data.
 
 ### 11.7 Calibration and validation (`train/calibrate.py`)
 - Fit player acceleration, friction and max speed, plus tear speed and lifetime as functions of stats, from logged real-game trajectories (`data/demos/`).
@@ -789,14 +834,18 @@ The v1.11 sim only had axis chargers: wander, then charge when lined up within ~
   v22 takes ~6% fewer hits on default rooms and ~4% fewer on boss rooms; clear rates don't move. That gain is small, like v21's on v1.12.
 - **v22 in the real game** (rooms-wide, 3 runs, r040 dropped; `eval/baselines/rooms-wide-ppo-v22/`): 147/177 cleared (normal 130/144, bosses 17/33), 1.56 hits per room. v20: 147 (130 / 17), 1.68; v21: 142 (129 / 13), 1.68. Fisher p = 1.00 vs v20, hits permutation p = 0.59. Fewer hits in boss rooms (105 vs v20's 112) and in normal rooms (172 vs 186). Boss-room hits by cause, v20 → v22: boss projectiles 31 → 43 (Gurdy 11, Hush 9), boss contact 32 → 35, lasers 25 → 14, minion contact 12 → 6. **The procedural volleys did not reduce boss-projectile hits in the game**, though they did in the sim. Adopted as the best fighter: v20's clears and boss wins with the fewest hits so far.
 - **Decision (2026-12-21): the fine-tuning cycle is plateauing.** Across sim v1.11 → v1.13, clears were 147 → 142 → 147 and bosses 17 → 13 → 17. Hits per room crept down (v19 1.72, v20 1.68, v21 1.68, v22 1.56), with no single step a clear difference. The mechanic aimed at the largest boss cause didn't move it. Each sim version has bought ~5% fewer sim hits that mostly don't carry over. Every policy since v13 is a 200M-step fine-tune of the previous one at lr 1e-4, rooted in v12, which was trained on sim v1.2. Next: `ppo-s13-500m`, PPO from scratch on v1.13 (500M steps, default lr 3e-4, same architecture). It tests whether that lineage limits what the current sim can teach. If it matches or beats v22 in the game, retrain from scratch after each sim change; if it falls short, the sim, not the lineage, is the ceiling.
+- **`ppo-s13-500m` in the sim** (from scratch, 500M steps on v1.13, lr 3e-4; `eval/sim_evals/20261221-214735.json`, `-214937.json`, 1024 rooms): default rooms 62.6% / 2.20 hits per room / 16.1% deaths (v22 77.7% / 1.46 / 9.1%); one armed boss 55.1% / 3.00 / 27.1% (v22 68.4% / 2.15 / 17.2%). Its training eval rose from 11% clears at 13M steps to 51% at 200M and 61% at 500M, still climbing ~1 point per 25M. v22's lineage has ~2.3B steps over sim versions v1.2 → v1.13, and the fine-tuning chain isn't what limits it: 500M steps from scratch is far behind. The ceiling is the sim (what it teaches about the real game), not the lineage.
+- **Dodge shield prototype** (`agent/shield.py`, not wired into the agent): before each action, a lookahead over the observed projectiles (straight lines) and lasers vetoes a move after which no follow-up move escapes a predicted hit, and substitutes a safe one. On v20/v22's logged real-game rooms-wide sessions (offline, 617 hits): it would have flagged 55% of projectile hits in time with a safe move available, 11% of laser hits, while overriding the policy on 0.2% of ordinary steps. Closed loop in the sim it is neutral: v22 on 256 one-armed-boss rooms 2.15 hits per room / 18.4% deaths without, 2.14 / 16.4% with (nearest-direction substitute), 2.19 / 18.4% (substitute = the policy's favourite safe move); default rooms 1.41 / 10.2% vs 1.38 / 9.0%. Variants that also predict enemies' bodies linearly, or that call a move unsafe if holding it for the whole horizon collides, add hits (1.61-1.89). The sim's raw `tl_x`/`tl_y` sit 40 units outside the game's (only `g0` agrees); the shield uses `g0`.
 
 Open: whether fine-tuning PPO policies with BC on corrections helps at all, or corrections should only steer which sim mechanics to add; anchor and correction weights; takeover in full-floor play (it would make mid-level hits human too).
 
 ### M6 — Charge weapons and active items
 - Charge weapons in the sim and in real-game eval scenarios; unmask `use_active` with an allowlist.
+- Item mechanic families in the sim and friendly entities in the observation (§10.1.5).
 
 ### M7 — High-level LLM
 - Replace the scripted strategy behind the `Strategy` interface.
+- Prerequisites: item run state, database and per-bot value table (§10.1 steps 1–3). They can start before M6; step 3 already improves the scripted strategy's pickups.
 
 ---
 
@@ -821,3 +870,4 @@ Open: whether fine-tuning PPO policies with BC on corrections helps at all, or c
 - How often progress requires bombs (decides `NEEDS_BOMB` priority).
 - High-level LLM: which model, local serving vs. API, prompting vs. fine-tuning, and the hand-off contract details.
 - Whether to distinguish heart types in the reward.
+- Items (§10.1): the source of item descriptions and known bad combinations (wiki dump or hand-curated); how many runs the value table needs before it can be trusted, given 30 fps real-game eval; whether the value table should also feed the LLM directly or only through the scripted threshold.
