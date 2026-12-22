@@ -851,7 +851,17 @@ The v1.11 sim only had axis chargers: wander, then charge when lined up within ~
 - **End to end: v22 on full runs** (`eval/suites/deep.toml`: the 10 basement seeds, Isaac, play until stage 10, death or stuck; `eval/results/20261221-234526-ppo-v22-200m`, session `data/eval/20261221-234526`). 0/10 reached stage 10: 8 deaths, 2 stuck. Furthest stage 3 (5 runs), 4 (2), 5 (1), 6 (1). 0.22 hits per room over 27-102 rooms per run, and 134 hits in total. Hits by cause: contact 67, projectiles 35, lasers 12, hazards 10, explosions 10. By room: normal 95, boss 38. By stage: 23, 22, 41, 25, 22. Stage 3 (Caves/Catacombs) costs the most.
   - **Deaths are attrition, not one bad room.** 6 of 8 ended in a normal room with 1-3 hits in that room. Health at each floor start shows the slide: max health rarely grows past 3 hearts, and runs often enter stage 3 with 0.5-2 hearts (AGCL 77HQ started stage 3 on half a heart).
   - **Both stuck runs** were stage 3 rooms whose last enemy was a wall-clinging creep (Wall Creep 240, Blind Creep 242) on the top wall. The bot never killed it in 4 minutes. The sim has no wall-clingers.
-  - What this says for the next step: per-room hit rate is low, so end-to-end success needs fewer hits on stages 3+ and better health economy (heart pickups, max-health items, shops), not only dodging. `eval/suites/endless.toml` is the same suite with no stop stage.
+  - What this says for the next step: per-room hit rate is low, so end-to-end success needs fewer hits on stages 3+ and better health economy (heart pickups, max-health items, shops), not only dodging. `eval/suites/endless.toml` plays fresh random seeds with no stop stage (`random_seeds`, mod 0.3.5).
+  - **Random seeds** (endless, from 2026-12-22 01:42): runs end earlier than on the basement seeds. Of the first 64, 12 died on stage 1, 15 on 2, 20 on 3, 5 on 4, 2 on 5, 2 on 6; 8 were stuck. 4 of those 8 sat idle in a cleared stage-1 boss room under Curse of the Labyrinth (an XL floor: only the second boss room gets a trapdoor). That was a strategy bug, fixed in `0a8b258` after the eval had started.
+- **`ppo-v24-1200m`: v22, trained 6x longer** (from v22's `best.npz`, 1.2B steps, lr 1e-4, sim v1.13 and v22's config unchanged; 8 hours). Unlike v20-v23, its training eval kept rising slowly: 78.7% clears in the first 300M steps, 81.9% by 1B; best 84.6% at update 7325 (960M). Sim evals, 1024 rooms (`eval/sim_evals/20261222-092021.json`, `-092315.json`):
+
+  | policy | default rooms: clear / hits per room / deaths | one armed boss: clear / hits / deaths |
+  |---|---|---|
+  | v22 `best.npz` | 77.7% / 1.46 / 9.1% | 68.4% / 2.15 / 17.3% |
+  | v24 final | 80.3% / 1.22 / 8.9% | 71.7% / 1.82 / 14.3% |
+  | v24 `best.npz` | 81.0% / 1.27 / 8.1% | 72.4% / 1.92 / 14.6% |
+
+  The largest sim step since v13: about 16% fewer hits on both room sets, +3-4 points of clears, faster rooms (295 vs 317 steps). Fine-tunes had been stopped at 200M because their curves looked flat early; this one says the gains were still there, just slow. Real-game check pending.
 
 Open: whether fine-tuning PPO policies with BC on corrections helps at all, or corrections should only steer which sim mechanics to add; anchor and correction weights; takeover in full-floor play (it would make mid-level hits human too).
 
