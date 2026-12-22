@@ -27,7 +27,7 @@ local extract = load_module("extract")
 local input = load_module("input")
 local catalog = load_module("catalog")
 
-local MOD_VERSION = "0.3.5"   -- 0.3.5: `agent_seed <n>` starts a run on seed n (random seeds for evals); 0.3.4: drop Camo Undies' camouflage when the agent shoots; 0.3.3: reconnect on the death screen/paused; 0.3.2: catalog dumps for the room eval; 0.3.1: input hook only in control, timing fields
+local MOD_VERSION = "0.3.6"   -- 0.3.6: takeover keys go straight to the game; 0.3.5: `agent_seed <n>` starts a run on seed n (random seeds for evals); 0.3.4: drop Camo Undies' camouflage when the agent shoots; 0.3.3: reconnect on the death screen/paused; 0.3.2: catalog dumps for the room eval; 0.3.1: input hook only in control, timing fields
 local SCHEMA_VERSION = 7       -- bridge/schema.py (the bridge also takes MOD_SCHEMA_OK)
 local DECISION_INTERVAL = 2    -- game updates per decision step
 local ACT_TIMEOUT = 1.0        -- seconds to wait for an action in control mode
@@ -186,6 +186,8 @@ local function wait_for_action(frame)
       if msg.t == "act" then
         if msg.frame == frame then
           input.set_action(msg.move or 0, msg.shoot or 0)
+          input.armed = msg.takeover_armed == true
+          input.owned = msg.takeover == true
           last_wait_ms = bridge.now_ms() - t0
           timed_out = false
           return
@@ -230,7 +232,7 @@ function mod:OnUpdate()
   obs.timeout = timed_out
   obs.wait_ms = last_wait_ms
   obs.stale_acts = stale_acts
-  obs.human = input.human_bits(player)
+  obs.human = input.take_human(player)
   obs.build_ms = bridge.now_ms() - t0   -- extraction cost (JSON encoding not included)
   obs.send_ms = last_send_ms           -- previous obs: JSON encode + socket send
   obs.render_max_ms = render_max_ms
@@ -316,6 +318,7 @@ function mod:OnRender()
     if dt > SLOW_FRAME_MS then slow_frames = slow_frames + 1 end
   end
   last_render_t = now
+  if input and input.armed then input.poll(Isaac.GetPlayer(0)) end
   -- Read commands here too: MC_POST_UPDATE doesn't run while the game is paused
   -- or on the death screen, and the eval harness restarts runs from there.
   -- Safe in control mode: acts only arrive while OnUpdate is blocked waiting.

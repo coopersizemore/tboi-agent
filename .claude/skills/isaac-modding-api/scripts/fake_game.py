@@ -150,7 +150,8 @@ Isaac = {GetPlayer=function() return PLAYER end, GetFrameCount=function() return
     if id == 150 then return nil end   -- an unused id
     return {MaxCharges=6, Type=(id %% 7 == 0) and 3 or 1, Hidden=false, Quality=2, Name="#ITEM_" .. tostring(id),
             HasTags=function(_, t) return id == 3 end} end} end}
-Input = {IsActionPressed=function(a, i) return a == 2 end, IsButtonPressed=function(k, i) return k == 294 and FRAME >= 10 and FRAME < 14 end}
+HUMAN_UP = true
+Input = {IsActionPressed=function(a, i) return a == 2 and HUMAN_UP end, IsButtonPressed=function(k, i) return k == 294 and FRAME >= 10 and FRAME < 14 end}
 Keyboard = {KEY_F5=294, KEY_F6=295, KEY_F7=296, KEY_F8=297}
 dofile("mod/main.lua")
 ''' % GAME_SCRIPTS
@@ -229,6 +230,7 @@ def run_version(ver: str, tmp: str | None = None) -> list[str]:
     reg[2]()
     res = [m for m in sent if m.get("name") == "cmd_result" and "agent_seed" in m.get("command", "")]
     assert res and res[-1]["output"] == "ran seed S3000000000", f"agent_seed: {res}"
+    _check_takeover(G, reg, br, inbox, sent)
     log.close()
     obs = [m for m in sent if m["t"] == "obs"]
     d = load_session(f"{tmp}/s")
@@ -241,6 +243,35 @@ def run_version(ver: str, tmp: str | None = None) -> list[str]:
     return [f"{ver}: OK  obs {len(obs)}  events {[m.get('name') for m in sent if m['t'] == 'event']}",
             f"  lists { {k: len(v) for k, v in obs[-1].items() if isinstance(v, list)} }",
             f"  status text: {G.LAST_TEXT}"]
+
+
+def _check_takeover(G, reg, br, inbox, sent) -> None:
+    """Takeover (mod 0.3.6): a key press reaches the game at once, not through the bridge."""
+    UP, LEFT, PRESSED = 2, 0, 1                        # ButtonAction, InputHook.IS_ACTION_PRESSED
+    ask = lambda a: reg[13](G.PLAYER, PRESSED, a)      # noqa: E731
+    G.HUMAN_UP = False
+    br.set_takeover(True)
+    br.mode = "control"
+    inbox.append(json.dumps({"v": S.SCHEMA_VERSION, "t": "cmd", "name": "mode",
+                             "args": {"mode": "control"}}))
+    reg[2]()
+    G.FRAME = 100
+    reg[1]()
+    assert ask(UP) is not None and ask(LEFT) is not None, "the agent doesn't hold the keys"
+    G.HUMAN_UP = True                                  # pressed between observations
+    reg[2]()
+    assert ask(UP) is None and ask(LEFT) is None, "a key press waits for the bridge"
+    assert ask(9) is False, "takeover let another action through"
+    G.HUMAN_UP = False                                 # a tap, over before the next one
+    reg[2]()
+    G.FRAME = 102
+    reg[1]()
+    assert [m for m in sent if m["t"] == "obs"][-1]["human"] == 1 << UP, "tap not reported"
+    assert ask(UP) is None, "control not held after the keys were released"
+    for f in range(104, 124, 2):                       # longer than the hold
+        G.FRAME = f
+        reg[1]()
+    assert ask(UP) is not None, "the agent never got control back"
 
 
 def main() -> int:

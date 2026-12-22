@@ -21,10 +21,18 @@ local BLOCKED_IN_CONTROL = {
 
 local pressed, newly = {}, {}
 M.override = false     -- set by main.lua: true while the agent is in control
+-- Takeover (0.3.6): `armed` = a key press overrides the agent, `owned` = the bridge says
+-- the human has control now. While either a key is down or `owned`, movement and shooting
+-- queries get no answer, so the game reads the keyboard itself: replaying the keys
+-- through the bridge cost up to 3 updates (0.1 s) and lost quick taps.
+M.armed, M.owned = false, false
+local held, tapped = 0, 0     -- human keys down now / seen since the last observation
 local reading_human = false   -- true inside human_bits: let the real input through
 
 function M.clear()
   for a = 0, 7 do pressed[a] = false; newly[a] = false end
+  M.armed, M.owned = false, false
+  held, tapped = 0, 0
 end
 M.clear()
 
@@ -47,6 +55,27 @@ function M.human_bits(player)
   end
   reading_human = false
   return bits
+end
+
+-- Read the human's keys between observations (every render while takeover is armed).
+function M.poll(player)
+  if not (M.override and M.armed and player) then return end
+  held = M.human_bits(player)
+  tapped = tapped | held
+end
+
+-- The `human` field of an observation: the keys down now, plus, in a takeover, taps since
+-- the last observation (the game has already acted on those).
+function M.take_human(player)
+  local bits = M.human_bits(player)
+  held = bits
+  if M.override and M.armed then bits = bits | tapped end
+  tapped = 0
+  return bits
+end
+
+function M.human_live()
+  return M.armed and (M.owned or held ~= 0)
 end
 
 function M.shooting()
@@ -84,7 +113,7 @@ function M.on_input_action(entity, hook, action)
     if hook == InputHook.GET_ACTION_VALUE then return 0.0 end
     return false
   end
-  if action > 7 then return nil end
+  if action > 7 or M.human_live() then return nil end
   if hook == InputHook.GET_ACTION_VALUE then
     return pressed[action] and 1.0 or 0.0
   elseif hook == InputHook.IS_ACTION_PRESSED then

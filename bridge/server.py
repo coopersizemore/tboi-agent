@@ -12,7 +12,8 @@ any movement or shoot key you press overrides it. You keep control for
 TAKEOVER_HOLD steps (~0.5 s) after you release every key, so a short pause to
 stand still is still yours. Those steps are logged as corrections
 (`takeover: true` on the act and the step) and train.dataset keeps them as
-labels. No mod change: the mod reports the human's keys in control mode too.
+labels. With mod >= 0.3.6 your keys reach the game directly while you have control;
+older mods replay them from the acts, up to 0.1 s late.
 
 Type into this terminal while it runs:
     mode [record|control]   (no argument toggles)
@@ -440,8 +441,10 @@ class Bridge:
             time.sleep(self.delay_ms / 1000)   # simulate a slow policy
         act = {"v": S.SCHEMA_VERSION, "t": "act", "frame": frame,
                "move": move, "shoot": shoot, "use_active": 0}
+        if self.takeover:
+            act["takeover_armed"] = True   # the mod lets a key press through at once
         if taking:
-            act["takeover"] = True   # ignored by the mod; marks a correction in raw.jsonl.gz
+            act["takeover"] = True   # the human has control; marks a correction in raw.jsonl.gz
         dbg = self.controller.debug()
         if dbg:
             act["dbg"] = dbg      # ignored by the mod; kept in raw.jsonl.gz

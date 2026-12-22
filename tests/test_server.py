@@ -200,6 +200,7 @@ def test_takeover_off_human_keys_do_nothing_in_control():
     b = Bridge(mode="control", controller=ctl)
     replies, _ = b.handle(_ctl_obs(human=0b0000_0100))     # UP held
     assert replies[-1]["move"] == S.MOVE.index("E") and "takeover" not in replies[-1]
+    assert "takeover_armed" not in replies[-1]
     assert ctl.acts == 1 and ctl.observed == 0
 
 
@@ -212,6 +213,7 @@ def test_takeover_keys_override_then_hold_then_agent_resumes(tmp_path):
     assert replies[-1]["move"] == S.MOVE.index("E") and "takeover" not in replies[-1]
     replies, _ = b.handle(_ctl_obs(0b0100_0100, frame=2))           # UP + SHOOTUP
     act = replies[-1]
+    assert act["takeover_armed"] is True
     assert (act["move"], act["shoot"]) == (S.MOVE.index("N"), S.SHOOT.index("N"))
     assert act["takeover"] is True and b.human_owns
     for i in range(TAKEOVER_HOLD):                                  # keys released: still yours
