@@ -249,3 +249,18 @@ Source: every room-eval and floor-eval session's damage events and the obs befor
 - Event frames and obs frames use different counters, so "how long before the hit was the bomb or beam visible" can't be read from them directly.
 - What sim v1.9 takes from this: SPEC §16 M5 "Sim v1.9".
 
+## Sim v1.14: exploders, aligned beams, wall creeps, pit lakes (2026-12-22)
+
+Checks the claims of the research report in `reports/` against logged sessions (7 floor and room evals).
+
+- **What explodes when it dies** (deaths with an explosion effect on the spot): Boom Fly 25.0 107/109, 25.2 34/34; Leeches 55.1 55/55, 55.2 15/15; Mulliboom 16.2 40/40; **Ticking Spider 250.0 56/56**, which costs the most explosion hits of any exploding enemy (29). Not exploders: 25.1 2/38, 25.3 1/6, Black Bony 227.1 2/21 (the report lists it), Mulligans 16.0 and 16.1 17-18%. Boom Fly variants 4-6 weren't seen. `EXPLODING_ENEMIES` was type 25 only, every variant.
+- **Beams that wait for the player to line up:** Vis 39.0 starts its charge a median 11 units off the player's row or column (p90 21), charges 28 updates standing still, and fires along the axis it had at the start in 95%. Vis variant 1 has 2 beams, variant 3 has 4; Vis Versa 836 charges 30, Death's Head 212.3 22, Rage Creep 241 16. **Not aligned:** Eye 60 (median offset 26, p90 112, charge 10) and Red Ghost 285 (every ~116 updates), so timed beams stay in the sim.
+- **Wall creeps:** center 25 units from the wall tile's center (5 inside the floor's edge), `flying`. Wall Creep 240 follows the player along the wall at 2.5-5 units/update and fires one shot straight inward (charge 10, rest 20-56). Blind Creep 242 crawls at 1.2 and fires 3 shots, 16 degrees apart, on a timer. Rage Creep 241 fires a beam inward.
+- **Why the bot stalls on them:** in every stuck room the creep sits across a wide band of pits, so `path_none` = 1. The policy has learned that enemies it can't walk to aren't worth shooting. Lined-up logged steps with the inputs changed, share that shoot at the creep:
+
+  | Policy | As logged | Pits shown as floor | Path shown | Both |
+  |---|---|---|---|---|
+  | v22 | 3% | 9% | 40% | 72% |
+  | v24 | 33% | 53% | 47% | 79% |
+
+  The sim only had single scattered pits, and v24 playing in it saw `path_none` with enemies alive on 1.7% of steps. With v1.14: 11.0%.

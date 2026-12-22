@@ -51,13 +51,14 @@ def _pick_tiles(key, valid: jax.Array, n: int) -> jax.Array:
 @partial(jax.jit, static_argnames="cfg")
 def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
     ks = jax.random.split(key, 20)
-    tiles, layout, corridor = R.random_layout(ks[0], cfg)
+    tiles, layout, corridor, cling_side, islets = R.random_layout(ks[0], cfg)
     tile_hp = jnp.where(tiles == C.POOP, C.POOP_HITS,
                         jnp.where(tiles == C.FIRE, C.FIRE_HP, 0.0)).astype(F32)
     walk, fly, _ = R.solid_masks(tiles)
     floor = tiles == C.FLOOR
 
-    pl_pos = _pick_tiles(ks[1], floor, 1)[0]
+    pl_ok = floor & ~islets                    # not on a door's islet in a lake
+    pl_pos = _pick_tiles(ks[1], jnp.where(pl_ok.any(), pl_ok, floor), 1)[0]
     pc, pr = R.tile_of(pl_pos)
     start = jnp.zeros_like(floor).at[pr, pc].set(True)
     reach = R.flood(start, ~walk)
@@ -94,6 +95,15 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
     en_pos = jnp.where(flying[:, None], _pick_tiles(ks[5], flyer_ok, E),
                        jnp.where(far_spawn[:, None], _pick_tiles(kb[1], wander_ok, E),
                                  _pick_tiles(ks[6], walker_ok, E))) + jitter
+    # v1.14: some shooters stand across a lake: floor the player can't walk to, near enough
+    # to the floor it can (4 tiles) to be shot from there.
+    kv = jax.random.split(jax.random.fold_in(key, 40), 20)
+    near_reach = R.flood(reach, jnp.ones_like(reach), iters=4)
+    across = floor & ~reach & near_reach & far & ~islets
+    stranded = ((arch == C.ARCH_SHOOTER) & ~host & across.any()
+                & (jax.random.uniform(kv[0], (E,)) < cfg.stranded_prob)
+                & (cfg.lake_prob > 0))
+    en_pos = jnp.where(stranded[:, None], _pick_tiles(kv[1], across, E) + jitter, en_pos)
     speed = jnp.where(flying, _uniform(ks[7], cfg.fly_speed, (E,)),
                       _uniform(ks[8], cfg.chaser_speed, (E,)))
     speed = jnp.where(arch == C.ARCH_SHOOTER, 0.0, speed)
@@ -239,7 +249,54 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
     bomber = ((armed | shooter_a) & ~laser
               & (jax.random.uniform(kz[6], (E,)) < cfg.bomber_prob))
     explode = flying & ~boss & (jax.random.uniform(kz[7], (E,)) < cfg.explode_prob)
+    walks = (arch == C.ARCH_CHASER) | (arch == C.ARCH_HOPPER) | charger
+    explode = explode | (walks & ~boss & (jax.random.uniform(kv[2], (E,))
+                                          < cfg.explode_walker_prob))
     LM, BM = C.LZ_MAX, C.BM_MAX
+
+    # v1.14 triggered emitters and wall-clingers. Both attack through `en_trig` only: no
+    # gun, timed laser, bomb or guard. Clingers replace the room's first enemies, never a boss.
+    nc = jax.random.randint(kv[3], (), cfg.clingers[0], cfg.clingers[1] + 1)
+    cling = (cling_side >= 0) & alive & ~boss & (jnp.arange(E) < nc)
+    crawl = cling & (jax.random.uniform(kv[4], (E,)) < cfg.cling_crawl_prob)
+    may_trig = (shooter_a & ~host) | (arch == C.ARCH_CHASER) | wanderer
+    trig = cling | (may_trig & ~boss & (jax.random.uniform(kv[5], (E,)) < cfg.trig_prob))
+    t_laser = jax.random.uniform(kv[6], (E,)) < jnp.where(cling, cfg.cling_laser_prob,
+                                                          cfg.trig_laser_prob)
+    beams = jnp.array([1, 2, 4])[jax.random.categorical(
+        kv[7], jnp.log(jnp.array(cfg.trig_beam_probs, F32)), shape=(E,))]
+    beams = jnp.where(t_laser, jnp.where(cling, 1, beams), 0).astype(jnp.int32)
+    wdur = _uniform(kv[8], cfg.trig_wind, (E,))
+    wdur = jnp.where(t_laser, jnp.maximum(wdur, cfg.trig_wind_laser_min), wdur)
+    lay_h, lay_w = jnp.asarray(R._LAYOUT_HW)[layout]
+    side = jnp.maximum(cling_side, 0)
+    end = jnp.where(side == C.CLING_BOTTOM, lay_h - 1, lay_w - 1) * C.TILE
+    across_c = jnp.where((side == C.CLING_TOP) | (side == C.CLING_LEFT), C.CLING_OFFSET,
+                         end - C.CLING_OFFSET)
+    along_n = jnp.where(side <= C.CLING_BOTTOM, lay_w, lay_h)
+    along_c = C.TILE * (1.0 + jax.random.uniform(kv[9], (E,), F32) * (along_n - 3))
+    c_pos = jnp.where(side <= C.CLING_BOTTOM,
+                      jnp.stack([along_c, jnp.broadcast_to(across_c, (E,))], -1),
+                      jnp.stack([jnp.broadcast_to(across_c, (E,)), along_c], -1))
+    en_pos = jnp.where(cling[:, None], c_pos, en_pos)
+    hp = jnp.where(cling, _uniform(kv[11], cfg.enemy_hp, (E,)), hp)
+    radius = jnp.where(cling, _uniform(kv[12], cfg.cling_radius, (E,)), radius)
+    speed = jnp.where(cling, jnp.where(crawl, _uniform(kv[13], cfg.cling_crawl_speed, (E,)),
+                                       _uniform(kv[14], cfg.cling_track_speed, (E,))), speed)
+    arch = jnp.where(cling, C.ARCH_SHOOTER, arch)
+    shooter_a = arch == C.ARCH_SHOOTER
+    champ, moves = champ & ~cling, jnp.where(cling, 0, moves)
+    hopper, slams, ambush, aimed = hopper & ~cling, slams & ~cling, ambush & ~cling, aimed & ~cling
+    flying = jnp.where(cling, True, flying)            # as logged: creeps report flying
+    explode, en_creep = explode & ~cling, jnp.where(cling, -1, en_creep)
+    guard = jnp.where(trig, C.GUARD_NONE, guard)
+    open0 = open0 & ~trig
+    armed, laser, bomber = armed & ~trig, laser & ~trig, bomber & ~trig
+    ring = ring & ~trig
+    n_shots = jnp.where(trig, jnp.minimum(n_shots, 5), n_shots)
+    period = jnp.where(trig, _uniform(kv[15], cfg.trig_rest, (E,)), period)
+    timer = jnp.where(trig, 10.0 + jax.random.uniform(kv[16], (E,), F32) * period, timer)
+    counts = alive & (guard != C.GUARD_NEVER)
 
     hearts = jax.random.randint(ks[13], (), cfg.hearts[0], cfg.hearts[1] + 1)
     max_hearts = jnp.maximum(hearts + 2 * jax.random.randint(ks[14], (), 0, 3), 2)
@@ -280,7 +337,9 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         en_dir=en_dir, en_dash=jnp.zeros(E, F32),
         en_turn=_uniform(kg[9], cfg.wander_turn, (E,)),
         en_charge_speed=charge_speed,
-        en_align=_uniform(kg[11], cfg.charge_align, (E,)),
+        en_align=jnp.where(crawl, 1e4, jnp.where(
+            trig, _uniform(kv[17], cfg.trig_align, (E,)),
+            _uniform(kg[11], cfg.charge_align, (E,)))),
         en_charge_range=_uniform(kg[12], cfg.charge_range, (E,)),
         en_creep=en_creep.astype(jnp.int32), en_creep_cd=en_creep_cd,
         en_creep_size=en_creep_size,
@@ -293,7 +352,10 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         en_burrow=jnp.zeros(E, bool), en_under=ambush,
         en_btimer=jnp.where(ambush, _uniform(ka[5], cfg.ambush_hidden, (E,)), 0.0),
         en_aimed=aimed, en_ambush=ambush,
-        en_proc=(shooter_a | armed) & jax.random.bernoulli(
+        en_trig=trig, en_wind=jnp.zeros(E, F32), en_wdur=wdur, en_hold=jnp.zeros(E, F32),
+        en_tdir=z2(E), en_beams=beams,
+        en_cling=jnp.where(cling, side, -1).astype(jnp.int32), en_crawl=crawl,
+        en_proc=(shooter_a | armed) & ~trig & jax.random.bernoulli(
             jax.random.fold_in(key, 27), jnp.where(boss, cfg.proc_boss_prob, cfg.proc_prob)),
         lz_alive=jnp.zeros(LM, bool), lz_pos=z2(LM), lz_ang=jnp.zeros(LM, F32),
         lz_len=jnp.zeros(LM, F32), lz_half=jnp.zeros(LM, F32), lz_life=jnp.zeros(LM, F32),
@@ -330,14 +392,16 @@ def _link_up(s: State, key, cfg) -> State:
     k = jax.random.split(key, 12)
     idx = jnp.arange(E)
     walker = ((s.en_arch == C.ARCH_CHASER) | (s.en_arch == C.ARCH_WANDERER)) & ~s.en_flying
-    ok = s.en_alive & ~s.en_boss & walker & (s.en_guard == C.GUARD_NONE) & ~s.en_armed
+    ok = (s.en_alive & ~s.en_boss & walker & (s.en_guard == C.GUARD_NONE) & ~s.en_armed
+          & ~s.en_trig)
     worm = ok & (jax.random.uniform(k[0], (E,)) < cfg.worm_prob)
     h1 = jnp.argmax(worm)
     has1 = worm.any()
     worm2 = worm & (idx != h1)
     h2 = jnp.argmax(worm2)
     has2 = worm2.any()
-    host_ok = s.en_alive & (s.en_guard != C.GUARD_NEVER) & ~worm & ~s.en_ambush
+    host_ok = (s.en_alive & (s.en_guard != C.GUARD_NEVER) & ~worm & ~s.en_ambush
+               & (s.en_cling < 0))
     host = host_ok & (jax.random.uniform(k[1], (E,)) < cfg.orbit_prob)
     h3 = jnp.argmax(host)
     has3 = host.any()
@@ -399,6 +463,9 @@ def _link_up(s: State, key, cfg) -> State:
         en_burrow=s.en_burrow | burrow,
         en_aimed=w(jnp.zeros(E, bool), s.en_aimed), en_ambush=w(jnp.zeros(E, bool), s.en_ambush),
         en_proc=w(jnp.zeros(E, bool), s.en_proc),
+        en_trig=w(jnp.zeros(E, bool), s.en_trig), en_wind=w(jnp.zeros(E, F32), s.en_wind),
+        en_hold=w(jnp.zeros(E, F32), s.en_hold), en_cling=w(jnp.full(E, -1, jnp.int32), s.en_cling),
+        en_crawl=w(jnp.zeros(E, bool), s.en_crawl),
         en_btimer=jnp.where(burrow, _uniform(jax.random.fold_in(key, 1), cfg.burrow_up, (E,)),
                             s.en_btimer),
     )
@@ -689,12 +756,59 @@ def _enemies(s: State, key, walk, fly, cfg, field):
                       jnp.where(b_dashing[:, None], cdir * s.en_charge_speed[:, None],
                                 jnp.where(stomping[:, None], s_vel, 0.0)))
     vel = jnp.where(busy[:, None], b_vel, vel)
+
+    # v1.14 triggered emitters: once rested and lined up with the player, fix the axis and
+    # charge standing still, then attack along it, and stand while the beam lasts.
+    # Wall-clingers measure alignment along their wall and always attack straight inward.
+    trig = s.en_alive & s.en_trig
+    cling = s.en_alive & (s.en_cling >= 0)
+    top_bottom = s.en_cling <= C.CLING_BOTTOM
+    inward = jnp.array(C.CLING_INWARD, F32)[jnp.maximum(s.en_cling, 0)]
+    k_t = jax.random.split(jax.random.fold_in(key, 41), 4)
+    offline = jnp.where(cling, jnp.where(top_bottom, ax, ay), jnp.minimum(ax, ay))
+    nearest = jnp.where((ax >= ay)[:, None], jnp.stack([jnp.sign(to_p[:, 0]), zero], -1),
+                        jnp.stack([zero, jnp.sign(to_p[:, 1])], -1))
+    hold = jnp.maximum(s.en_hold - 1.0, 0.0)
+    ready = trig & (s.en_wind <= 0) & (hold <= 0)
+    timer = jnp.where(ready, timer - 1.0, timer)
+    begin = ready & (timer <= 0) & (offline < s.en_align)
+    tdir = jnp.where(begin[:, None], jnp.where(cling[:, None], inward, nearest), s.en_tdir)
+    wind = jnp.where(begin, s.en_wdur, s.en_wind)
+    charging = trig & (wind > 0)
+    wind = jnp.where(charging, wind - 1.0, wind)
+    release = charging & (wind <= 0)
+    t_beam = release & (s.en_beams > 0)
+    t_life = _uniform(k_t[0], cfg.laser_time)
+    hold = jnp.where(t_beam, t_life, hold)
+    timer = jnp.where(release, s.en_period, timer)
+    vel = jnp.where((trig & (charging | (hold > 0)))[:, None], 0.0, vel)
+    # Clingers slide along their wall: trackers toward the player's spot, crawlers at random.
+    c_turn = cling & s.en_crawl & (s.en_turn <= 0)
+    c_sign = jnp.where(c_turn, jnp.where(jax.random.uniform(k_t[1], ax.shape) < 0.5, 1.0, -1.0),
+                       jnp.where(s.en_dir.sum(-1) >= 0, 1.0, -1.0))
+    turn = jnp.where(cling, jnp.where(c_turn, _uniform(k_t[2], cfg.wander_turn, ax.shape),
+                                      s.en_turn - 1.0), turn)
+    to_a = jnp.where(top_bottom, to_p[:, 0], to_p[:, 1])
+    slide = jnp.where(s.en_crawl, c_sign * s.en_speed, jnp.clip(to_a, -s.en_speed, s.en_speed))
+    slide = jnp.where(charging | (hold > 0), 0.0, slide)
+    along = jnp.where(top_bottom[:, None], jnp.array([1.0, 0.0], F32), jnp.array([0.0, 1.0], F32))
+    vel = jnp.where(cling[:, None], along * slide[:, None], vel)
+    cdir = jnp.where(cling[:, None], along * c_sign[:, None], cdir)
     vel = jnp.where(s.en_alive[:, None], vel, 0.0)
 
     # Slamming bosses fly over everything, like flyers.
     solid = jnp.where((s.en_flying | slamming | shadow)[:, None, None], fly[None], walk[None])
     pos, blocked = jax.vmap(R.move_box)(s.en_pos, vel, s.en_radius, solid)
-    vel = jnp.where(blocked, 0.0, vel)
+    # Clingers sit half in the wall, so they skip the box collision and stop at the corners.
+    ca = jnp.where(top_bottom, s.en_pos[:, 0], s.en_pos[:, 1]) + slide
+    last = jnp.where(top_bottom, (~fly).any(0).sum(), (~fly).any(1).sum()).astype(F32) * C.TILE
+    ca1 = jnp.clip(ca, C.TILE, last)
+    turn = jnp.where(cling & (ca != ca1), 0.0, turn)
+    c_pos = jnp.where(top_bottom[:, None], jnp.stack([ca1, s.en_pos[:, 1]], -1),
+                      jnp.stack([s.en_pos[:, 0], ca1], -1))
+    pos = jnp.where(cling[:, None], c_pos, pos)
+    vel = jnp.where(blocked & ~cling[:, None], 0.0, vel)
+    vel = jnp.where(cling[:, None], pos - s.en_pos, vel)
 
     hit_wall = axis_walker & blocked.any(-1)
     dashing = charger & (dash > 0)
@@ -721,7 +835,7 @@ def _enemies(s: State, key, walk, fly, cfg, field):
 
     # Shooters: count down, show `attacking` for the last `telegraph` updates, fire at 0.
     # A closed guard holds the count; a Host-like guard fires soon after it opens.
-    shooter = s.en_alive & (s.en_arch == C.ARCH_SHOOTER) & ~busy
+    shooter = s.en_alive & (s.en_arch == C.ARCH_SHOOTER) & ~busy & ~s.en_trig
     timer = jnp.where(shooter & g_opened & (s.en_guard == C.GUARD_NEAR),
                       jnp.minimum(timer, s.en_telegraph), timer)
     timer = jnp.where(shooter & ~g_closed, timer - 1.0, timer)
@@ -757,13 +871,49 @@ def _enemies(s: State, key, walk, fly, cfg, field):
     s = s._replace(en_pos=pos, en_vel=vel, en_timer=timer, en_hop_left=new_left, en_gun_t=gun_t,
                    en_open=g_open, en_gtimer=g_timer, en_dir=cdir, en_dash=dash, en_turn=turn,
                    en_move=move, en_mnext=mnext, en_mtimer=mt, en_mcount=mcount, en_under=under,
-                   en_btimer=bt_a, en_gap=gap_a)
+                   en_btimer=bt_a, en_gap=gap_a, en_wind=wind, en_hold=hold, en_tdir=tdir)
     # Laser and bomber enemies fire a laser / drop a troll bomb instead of their shots.
-    shots = (fire & ~s.en_laser & ~s.en_bomber) | b_fire | ring_fire
-    s = _spawn_projectiles(s, shots, dirp, k_proj, cfg, force_ring=ring_fire)
+    t_shot = release & (s.en_beams == 0)
+    shots = (fire & ~s.en_laser & ~s.en_bomber) | b_fire | ring_fire | t_shot
+    aim_dir = jnp.where(trig[:, None], tdir, dirp)
+    s = _spawn_projectiles(s, shots, aim_dir, k_proj, cfg, force_ring=ring_fire)
+    s = _spawn_beams(s, t_beam, t_life, fly)
     s = _spawn_laser(s, (fire & s.en_laser) | laser0, jax.random.fold_in(key, 18), cfg, fly)
     s = _spawn_bomb(s, fire & s.en_bomber, jax.random.fold_in(key, 19), cfg, walk)
     return _summon(s, summon, km[5], cfg)
+
+
+def _beam_length(start, ang, fly):
+    """How far a laser from `start` (2,) at `ang` degrees reaches: to the wall, over rocks
+    and pits."""
+    rad = jnp.deg2rad(ang)
+    d = jnp.stack([jnp.cos(rad), jnp.sin(rad)])
+    t = jnp.arange(C.LASER_RAY_N, dtype=F32) * C.LASER_RAY_STEP
+    c, r = R.tile_of(start[None, :] + t[:, None] * d[None, :])
+    stop = R.solid_at(fly, c, r)
+    return t[jnp.where(stop.any(), jnp.argmax(stop), C.LASER_RAY_N - 1)] + C.LASER_OVERSHOOT
+
+
+def _spawn_beams(s: State, fire, life, fly) -> State:
+    """v1.14: the first releasing emitter's 1, 2 (forward and back) or 4 beams along its
+    fixed axis, into free slots."""
+    L = C.LZ_MAX
+    who = jnp.argmax(fire)
+    free = ~s.lz_alive
+    rank = jnp.cumsum(free) - 1
+    put = free & (rank < s.en_beams[who]) & fire.any()
+    base = jnp.degrees(jnp.arctan2(s.en_tdir[who, 1], s.en_tdir[who, 0]))
+    ang = base + jnp.array([0.0, 180.0, 90.0, -90.0], F32)[jnp.clip(rank, 0, 3)]
+    ang = (ang + 180.0) % 360.0 - 180.0
+    start = s.en_pos[who]
+    length = jax.vmap(_beam_length, in_axes=(None, 0, None))(start, ang, fly)
+    return s._replace(
+        lz_alive=s.lz_alive | put,
+        lz_pos=jnp.where(put[:, None], start, s.lz_pos),
+        lz_ang=jnp.where(put, ang, s.lz_ang), lz_len=jnp.where(put, length, s.lz_len),
+        lz_half=jnp.where(put, s.en_lhalf[who], s.lz_half),
+        lz_life=jnp.where(put, life, s.lz_life),
+        lz_dmg=jnp.where(put, jnp.ones(L, jnp.int32), s.lz_dmg))
 
 
 def _spawn_laser(s: State, fire, key, cfg, fly) -> State:
@@ -778,13 +928,7 @@ def _spawn_laser(s: State, fire, key, cfg, fly) -> State:
     horiz = jnp.abs(to[0]) >= jnp.abs(to[1])
     axis = jnp.where(horiz, jnp.where(to[0] >= 0, 0.0, 180.0), jnp.where(to[1] >= 0, 90.0, -90.0))
     ang = jnp.where(s.en_lcard[who], axis, jnp.degrees(jnp.arctan2(to[1], to[0]))).astype(F32)
-    rad = jnp.deg2rad(ang)
-    d = jnp.stack([jnp.cos(rad), jnp.sin(rad)])
-    t = jnp.arange(C.LASER_RAY_N, dtype=F32) * C.LASER_RAY_STEP
-    c, r = R.tile_of(start[None, :] + t[:, None] * d[None, :])
-    stop = R.solid_at(fly, c, r)                  # walls and doors; over rocks and pits
-    first = jnp.where(stop.any(), jnp.argmax(stop), C.LASER_RAY_N - 1)
-    length = t[first] + C.LASER_OVERSHOOT
+    length = _beam_length(start, ang, fly)
     life = _uniform(key, cfg.laser_time)
     dmg = jnp.where(s.en_boss[who], cfg.laser_damage_boss, 1).astype(jnp.int32)
     return s._replace(
@@ -868,6 +1012,9 @@ def _summon(s: State, summon, key, cfg) -> State:
         en_burrow=w(b(False), s.en_burrow), en_under=w(b(False), s.en_under),
         en_aimed=w(b(False), s.en_aimed), en_ambush=w(b(False), s.en_ambush),
         en_proc=w(b(False), s.en_proc),
+        en_trig=w(b(False), s.en_trig), en_wind=w(f(0.0), s.en_wind),
+        en_hold=w(f(0.0), s.en_hold), en_cling=w(i32(-1), s.en_cling),
+        en_crawl=w(b(False), s.en_crawl),
         en_summons=w(i32(0), s.en_summons - spent.astype(jnp.int32)),
     )
 

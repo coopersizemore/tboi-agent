@@ -863,11 +863,23 @@ The v1.11 sim only had axis chargers: wander, then charge when lined up within ~
 
   The largest sim step since v13: about 16% fewer hits on both room sets, +3-4 points of clears, faster rooms (295 vs 317 steps). Fine-tunes had been stopped at 200M because their curves looked flat early; this one says the gains were still there, just slow. Real-game check pending.
 
+- **Sim v1.14 and v25** (2026-12-22; measurements in `docs/spikes.md` "Sim v1.14"). Four mechanics, each measured in the logs first:
+  - Pit lakes (12% of rooms that aren't an L or a corridor maze): a band of pits across the room or along a wall, with some shooters stranded on the far side.
+  - Wall-clingers (12% of the same rooms): trackers and crawlers on one wall, firing straight inward, usually behind a strip of pits.
+  - Triggered emitters (12% of non-boss shooters, chasers and wanderers): lining up starts a charge, then 1, 2 or 4 beams (or shots) along the axis fixed at the start.
+  - Walkers that explode when they die (8% of non-boss walkers). `EXPLODING_ENEMIES` is now (type, variant) pairs. Same layout, so no schema bump.
+
+  With the four probabilities at 0 the sim reproduces v1.13 exactly (fingerprint of 256 rooms x 150 random steps). v24 `best.npz` on 512 rooms: v1.13 82.4% clears / 1.37 hits, v1.14 77.0% / 1.56.
+
+  v25 = v24's best + 1.2B steps on v1.14, everything else as in v24, so a difference is the mechanics'.
+  **Held for its own test: training on a sequence of rooms with HP carried over.** It changes the episode length, the discount and what a hit costs all at once, so in v25 nobody could tell it from the mechanics; v23 showed that raising the price of hits alone costs clears. It should be judged on floors (`endless.toml`), not on single rooms.
+
 Open: whether fine-tuning PPO policies with BC on corrections helps at all, or corrections should only steer which sim mechanics to add; anchor and correction weights; takeover in full-floor play (it would make mid-level hits human too).
 
 ### M6 — Charge weapons and active items
 - Charge weapons in the sim and in real-game eval scenarios; unmask `use_active` with an allowlist.
 - Item mechanic families in the sim and friendly entities in the observation (§10.1.5).
+- Consider: teach the bot to use exploding tears (Ipecac 149, Fire Mind 257; blocklisted 2026-12-22). They are strong, but the blast hurts the player too, and the policy can't see that it has them. It would need an `explosive_tears` player feature (a schema bump), tears that explode on impact with self-damage in the sim, and Ipecac's arc and slow fire rate. Suites generated before the blocklisting still grant them (rooms-wide r013 and r028).
 
 ### M7 — High-level LLM
 - Replace the scripted strategy behind the `Strategy` interface.

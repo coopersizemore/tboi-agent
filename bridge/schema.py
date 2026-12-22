@@ -203,8 +203,15 @@ PROJ_CURVED = ((1 << 5) | (1 << 6) | (1 << 11) | (1 << 12) | (1 << 18) | (1 << 1
                | (1 << 21) | (1 << 22) | (1 << 23) | (1 << 50) | (1 << 56))
 
 # EntityType values whose death explosion hurts the player (isaac-game-knowledge):
-# Boom Fly (25, all variants). Extend as new ones are seen in damage logs.
-EXPLODING_ENEMIES = (25,)
+# (type, variant) pairs, measured 2026-12-22 as the share of logged deaths with an explosion
+# effect on the spot (docs/spikes.md "Sim v1.14"). Not in it: Boom Fly variants 1 (2/38) and
+# 3 (1/6), Black Bony (227.1, 2/21), Mulligan (16.0, 17%). Extend from logs, not the wiki.
+EXPLODING_ENEMIES = (
+    (25, 0), (25, 2),      # Boom Fly and its variant 2: 107/109, 34/34
+    (55, 1), (55, 2),      # Leech variants (Kamikaze, Holy): 55/55, 15/15
+    (16, 2),               # Mulliboom: 40/40
+    (250, 0),              # Ticking Spider: 56/56
+)
 
 # Charge weapons (SPEC §8), WeaponType enum values from enums.lua.
 CHARGE_WEAPON_TYPES = (2, 4, 7, 9, 13)  # BRIMSTONE, KNIFE, MONSTROS_LUNGS, TECH_X, SPIRIT_SWORD

@@ -27,10 +27,13 @@ blocklist = [
   69,   # CHOCOLATE_MILK: charge shot
   114,  # MOMS_KNIFE: charge and release
   118,  # BRIMSTONE: charge and release
+  149,  # IPECAC: exploding tears hurt the player up close; the fighter can't tell it
+        # has them (2026-12-22; docs/SPEC.md M6)
   168,  # EPIC_FETUS: target reticle
   222,  # ANTI_GRAVITY: tears hang while fire is held
   229,  # MONSTROS_LUNG: charge shot
   233,  # TINY_PLANET: orbiting tears
+  257,  # FIRE_MIND: burning tears that sometimes explode (2026-12-22; docs/SPEC.md M6)
   258,  # MISSING_NO: rerolls the build every floor (judged bad for the bot, 2026-12-21)
   276,  # ISAACS_HEART: only the trailing heart takes damage; the fighter ignores it
   281,  # PUNCHING_BAG: decoy familiar (judged bad for the bot, 2026-12-21)

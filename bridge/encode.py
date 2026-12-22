@@ -234,7 +234,7 @@ def _enemies(npcs, px, py, pvx, pvy, obs, info):
             float(state == S.NPC_STATE_JUMP),
             min(max(-n.get("off_y", 0) / S.TILE, 0.0), S.HEIGHT_CLIP),
             float(n.get("champion", -1) not in (-1, None)),
-            float(n.get("type") in S.EXPLODING_ENEMIES),
+            float((n.get("type"), n.get("var", 0)) in S.EXPLODING_ENEMIES),
         )))
     _fill(rows, obs, "enemies", S.K_ENEMIES, info)
 

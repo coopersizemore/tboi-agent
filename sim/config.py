@@ -177,13 +177,23 @@ BM_MAX = 4
 BOMB_RADIUS = S.BOMB_BLAST_RADIUS
 BOMB_VARIANT_TROLL = 3                  # raw `var` (replays only)
 ENTITY_LITTLE_HORN = 404                # raw bomb `spawner` (replays only)
-ENTITY_BOOMFLY = 25                     # raw type of exploding flies (schema.EXPLODING_ENEMIES)
+ENTITY_BOOMFLY = 25                     # raw type (variant 0) of anything that explodes when it
+                                        # dies (schema.EXPLODING_ENEMIES)
 
 # Segmented enemies (v1.10). Logged: worms (Larry Jr. 19: 7-9 parts ~26 units apart;
 # Pin 62: burrows, 7 parts) whose segments trail the head and hurt on contact; and
 # invulnerable parts orbiting a host (Mask around Heart, Eternal Flies) that die with it.
 LINK_NONE, LINK_SEGMENT, LINK_ORBIT = 0, 1, 2
 SEG_MAX = 8                             # longest chain (rope passes per update)
+
+
+# Wall-clingers (v1.14; docs/spikes.md "Sim v1.14"). Logged creeps (Wall 240, Rage 241,
+# Blind 242): their center is 5 units inside the floor's edge (25 from the wall tile's
+# center), on one wall for life; they crawl along it over anything and attack straight
+# inward. `en_cling` is the side, or -1.
+CLING_TOP, CLING_BOTTOM, CLING_LEFT, CLING_RIGHT = 0, 1, 2, 3
+CLING_INWARD = ((0.0, 1.0), (0.0, -1.0), (1.0, 0.0), (-1.0, 0.0))
+CLING_OFFSET = 25.0                     # world units from the wall tile's center
 
 
 # These work on NumPy and JAX arrays alike, so `obs.py` and `raw.py` share the rules.
@@ -193,15 +203,18 @@ def vulnerable(guard, open_):
     return (guard == GUARD_NONE) | (((guard == GUARD_TIMED) | (guard == GUARD_NEAR)) & open_)
 
 
-def attacking(arch, timer, telegraph, guard, open_, dash, armed, gun_t, move):
+def attacking(arch, timer, telegraph, guard, open_, dash, armed, gun_t, move, trig, wind,
+              hold):
     """NpcState ATTACK: a shooter's (or an armed walker's or flyer's) last `telegraph`
     updates before a shot (not while its guard is closed), a Host-like guard while open,
     a charger (or a dashing boss) while charging, a boss winding up a move or firing a
-    burst. Armed hoppers fire on landing, with no telegraph."""
+    burst. Armed hoppers fire on landing, with no telegraph. A triggered emitter (`trig`)
+    while it charges (`wind`) and while its beam lasts (`hold`)."""
     closed = ((guard == GUARD_TIMED) | (guard == GUARD_NEAR)) & ~open_
     busy = move != MOVE_BASE
     gun = armed & (arch != ARCH_HOPPER) & (gun_t <= telegraph) & ~busy
-    return ((((arch == ARCH_SHOOTER) & (timer <= telegraph) & ~busy) | gun) & ~closed
+    return ((((arch == ARCH_SHOOTER) & ~trig & (timer <= telegraph) & ~busy) | gun) & ~closed
+            | (trig & ((wind > 0) | (hold > 0)))
             | ((guard == GUARD_NEAR) & open_)
             | (dash > 0)
             | (move == MOVE_WINDUP) | (move == MOVE_BURST) | (move == MOVE_LASER)
@@ -422,6 +435,42 @@ class SimConfig:
     bomb_long_fuse: tuple[float, float] = (55.0, 65.0)
     bomb_big_prob: float = 0.3         # a full heart, else half
     explode_prob: float = 0.25         # of non-boss flies (Boom Fly)
+    # v1.14: walkers that explode when they die (logged: Kamikaze Leeches, Mullibooms and
+    # Ticking Spiders do every time, and cost more hits than Boom Flies).
+    explode_walker_prob: float = 0.08  # of non-boss chasers, hoppers and chargers
+
+    # Pit lakes (v1.14): a band of pits across the room, or a strip along one wall. What
+    # is on the far side can't be walked to (`path_none`), only shot at over the pits.
+    # All the rooms that wall creeps stalled the bot in for minutes looked like this.
+    lake_prob: float = 0.12            # of rooms that aren't an L or a corridor maze
+    lake_depth: tuple[int, int] = (1, 4)
+    lake_strip_prob: float = 0.5       # along a wall, else anywhere across the room
+    stranded_prob: float = 0.5         # shooters put on the far side, if there is one
+
+    # Wall-clingers (v1.14), 1 to `clingers` in such a room; in a lake room, mostly on the
+    # wall behind the strip. Trackers follow the player along the wall and attack when
+    # lined up (Wall Creep, Rage Creep); crawlers wander and attack on a timer (Blind Creep).
+    cling_prob: float = 0.12           # of rooms that aren't an L or a corridor maze
+    clingers: tuple[int, int] = (1, 3)
+    cling_lake_prob: float = 0.6       # a clinger room gets a strip along the clingers' wall
+    cling_crawl_prob: float = 0.4
+    cling_track_speed: tuple[float, float] = (2.0, 5.0)
+    cling_crawl_speed: tuple[float, float] = (0.8, 2.0)
+    cling_laser_prob: float = 0.2      # beam instead of shots
+    cling_radius: tuple[float, float] = (11.0, 15.0)
+
+    # Triggered emitters (v1.14). Logged Vis, Vis Versa and Death's Head (var 3): lining up
+    # (within ~20-30 units of its row or column) starts the attack; the axis is fixed then
+    # (the beam went that way in 95-100%), it stands still for 22-30 updates, fires along
+    # it (some also backward or all four ways) and stands while the beam lasts. Eyes and
+    # Red Ghosts don't wait for that, so the timed lasers above stay.
+    trig_prob: float = 0.12            # of non-boss shooters, chasers and wanderers
+    trig_laser_prob: float = 0.65      # beam, else shots along the axis
+    trig_align: tuple[float, float] = (12.0, 30.0)
+    trig_wind: tuple[float, float] = (10.0, 32.0)        # updates charging (beams: 16 up)
+    trig_wind_laser_min: float = 16.0
+    trig_rest: tuple[float, float] = (4.0, 60.0)         # updates between attacks
+    trig_beam_probs: tuple[float, float, float] = (0.75, 0.15, 0.10)   # 1, 2 or 4 beams
     # Segmented enemies (v1.10): up to two worms per room (a walking non-boss enemy's
     # free slots become its body), and one host with orbiters.
     worm_prob: float = 0.08            # per walking non-boss enemy

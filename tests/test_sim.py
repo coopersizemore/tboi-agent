@@ -24,7 +24,8 @@ OPEN = C.SimConfig(rock_density=(0.0, 0.0), pit_density=(0.0, 0.0), door_prob=0.
                    worm_prob=0.0, orbit_prob=0.0, proj_curved_prob=0.0, boss_curved_prob=0.0,
                    proj_homing_prob=0.0, boss_homing_prob=0.0,
                    dasher_prob=0.0, ambush_prob=0.0,
-                   proc_boss_prob=0.0, proc_prob=0.0)
+                   proc_boss_prob=0.0, proc_prob=0.0,
+                   lake_prob=0.0, cling_prob=0.0, trig_prob=0.0, explode_walker_prob=0.0)
 E = S.MOVE.index("E")
 W = S.MOVE.index("W")
 
@@ -104,6 +105,10 @@ def scene(enemies=(), player=(7, 4), tiles=None, **player_over):
         en_btimer=col("btimer", 1000.0),
         en_aimed=col("aimed", 0.0) > 0, en_ambush=col("ambush", 0.0) > 0,
         en_proc=col("proc", 0.0) > 0,
+        en_trig=col("trig", 0.0) > 0, en_wind=jnp.zeros(C.E_MAX), en_wdur=col("wdur", 20.0),
+        en_hold=jnp.zeros(C.E_MAX), en_tdir=jnp.zeros((C.E_MAX, 2)),
+        en_beams=col("beams", 0.0).astype(jnp.int32),
+        en_cling=col("cling", -1.0).astype(jnp.int32), en_crawl=col("crawl", 0.0) > 0,
         pl_soul=jnp.int32(0), pl_radius=jnp.float32(C.PLAYER_RADIUS),
         room_hp=jnp.float32(hp[:n].sum()) if n else jnp.float32(1.0),
     )
@@ -162,7 +167,8 @@ def test_reset_spawns_reachable_enemies_away_from_the_player():
         for e in np.flatnonzero(s.en_alive):
             ec, er = (int(v) for v in R.tile_of(s.en_pos[e]))
             if not s.en_flying[e]:
-                assert reach[er, ec], (i, e)
+                # Only a stationary shooter may stand across a pit lake (v1.14).
+                assert reach[er, ec] or s.en_arch[e] == C.ARCH_SHOOTER, (i, e)
             assert not walk[er, ec] or s.en_flying[e]
 
 
@@ -1226,3 +1232,131 @@ def test_default_rooms_have_procedural_shooters_mostly_bosses():
     boss = np.asarray(s.en_boss) & alive
     assert (proc <= shoots).all()
     assert proc[boss & shoots].mean() > 0.5 and proc[~boss & shoots].mean() < 0.3
+
+
+# --------------------------------------------------------------------------- v1.14
+
+def _emitter(col, row, **over):
+    return {"col": col, "row": row, "arch": C.ARCH_SHOOTER, "trig": 1, "timer": 0.0,
+            "period": 40.0, "wdur": 20.0, "align": 20.0, "beams": 1, "speed": 0.0, **over}
+
+
+def test_triggered_emitter_waits_until_the_player_lines_up():
+    s, _ = run(scene([_emitter(3, 2)], player=(8, 6)), [(0, 0)] * 30)
+    assert not np.asarray(s.lz_alive).any() and float(s.en_wind[0]) == 0
+    s, _ = run(scene([_emitter(3, 4)], player=(8, 4)), [(0, 0)] * 2)
+    assert float(s.en_wind[0]) > 0
+
+
+def test_triggered_beam_keeps_the_axis_fixed_when_the_charge_began():
+    s = scene([_emitter(3, 4)], player=(8, 4))
+    s, out = run(s, [(0, 0)] * 2)
+    att = S.ENEMY_FEATURES.index("attacking")
+    assert float(out[-1][0]["enemies"][0][att]) == 1           # the charge is visible
+    s = s._replace(pl_pos=at(3, 7))                            # now lined up below instead
+    for _ in range(12):
+        s, _ = run(s, [(0, 0)])
+        if np.asarray(s.lz_alive).any():
+            break
+    lz = np.asarray(s.lz_alive)
+    assert lz.sum() == 1 and float(np.asarray(s.lz_ang)[lz][0]) == pytest.approx(0.0, abs=1e-3)
+    assert np.allclose(np.asarray(s.en_vel[0]), 0.0)
+
+
+@pytest.mark.parametrize("beams", [2, 4])
+def test_triggered_emitter_fires_several_beams(beams):
+    s = scene([_emitter(3, 4, beams=beams)], player=(8, 4))
+    seen = set()
+    for _ in range(14):
+        s, _ = run(s, [(0, 0)])
+        lz = np.asarray(s.lz_alive)
+        seen |= {int(round(float(a))) % 360 for a in np.asarray(s.lz_ang)[lz]}
+    assert seen == ({0, 180} if beams == 2 else {0, 90, 180, 270})
+
+
+def test_wall_clinger_tracks_over_pits_and_fires_inward():
+    tiles = np.array(scene().tiles)
+    tiles[1:3, 1:14] = C.PIT
+    y = C.CLING_OFFSET / C.TILE
+    s = scene([_emitter(3, y, cling=C.CLING_TOP, beams=0, speed=4.0, wdur=10.0)],
+              player=(11, 6), tiles=tiles)
+    x0 = float(s.en_pos[0, 0])
+    shots = []
+    for _ in range(60):
+        s, _ = run(s, [(0, 0)])
+        assert float(s.en_pos[0, 1]) == pytest.approx(C.CLING_OFFSET, abs=1e-3)
+        live = np.asarray(s.pr_alive)
+        shots += np.asarray(s.pr_vel)[live].tolist()
+    assert float(s.en_pos[0, 0]) - x0 > 4 * C.TILE
+    assert shots and all(v[1] > 0 and abs(v[0]) < 1e-2 for v in shots)
+    assert float(s.pl_path[-1]) == 1                           # path_none: over the pits
+
+
+@pytest.mark.parametrize("side", range(4))
+def test_wall_clingers_stay_on_their_wall(side):
+    cfg = dataclasses.replace(C.SimConfig(), cling_prob=1.0, corridor_prob=0.0)
+    keys = jax.random.split(jax.random.PRNGKey(side), 32)
+    s, _ = jax.vmap(lambda k: reset(k, cfg))(keys)
+    on = np.asarray((s.en_cling == side) & s.en_alive)
+    assert on.sum() > 3
+    ax = 1 if side <= C.CLING_BOTTOM else 0
+    v = jax.jit(jax.vmap(step, in_axes=(0, 0, 0, None)), static_argnums=3)
+    s2 = s
+    for i in range(25):
+        s2, *_ = v(s2, jnp.zeros((32, 2), jnp.int32),
+                   jax.random.split(jax.random.PRNGKey(i), 32), cfg)
+    same = on & np.asarray(s2.en_cling == side) & np.asarray(s2.en_alive)
+    a, b = np.asarray(s.en_pos)[same][:, ax], np.asarray(s2.en_pos)[same][:, ax]
+    np.testing.assert_allclose(a, b, atol=0.1)
+
+
+def test_lakes_leave_a_playable_room():
+    cfg = dataclasses.replace(C.SimConfig(), lake_prob=1.0, corridor_prob=0.0)
+    keys = jax.random.split(jax.random.PRNGKey(5), 256)
+    s, _ = jax.vmap(lambda k: reset(k, cfg))(keys)
+    tiles = np.asarray(s.tiles)
+    pits = (tiles == C.PIT).sum((1, 2))
+    assert (pits >= 7).mean() > 0.6                           # L rooms get none
+    c = np.round(np.asarray(s.pl_pos) / C.TILE).astype(int)
+    assert (tiles[np.arange(256), c[:, 1], c[:, 0]] == C.FLOOR).all()
+    assert np.asarray(s.en_alive).any(1).all()
+    # Some shooters stand across the lake, where no walk from the player's tile leads.
+    from sim import room as R
+    shooters = np.asarray(s.en_alive & (s.en_arch == C.ARCH_SHOOTER) & ~s.en_boss)
+    cut_off = 0
+    for i in np.flatnonzero(shooters.any(1)):
+        start = jnp.zeros(tiles[i].shape, bool).at[c[i, 1], c[i, 0]].set(True)
+        reach = np.asarray(R.flood(start, jnp.asarray(tiles[i] == C.FLOOR)))
+        e = np.round(np.asarray(s.en_pos[i]) / C.TILE).astype(int)[shooters[i]]
+        cut_off += int((~reach[e[:, 1], e[:, 0]]).sum())
+    assert cut_off > 10
+
+
+def test_default_rooms_have_the_v114_mechanics():
+    keys = jax.random.split(jax.random.PRNGKey(6), 512)
+    s, _ = jax.vmap(lambda k: reset(k, C.SimConfig()))(keys)
+    alive = np.asarray(s.en_alive)
+    cling = (np.asarray(s.en_cling) >= 0) & alive
+    trig = np.asarray(s.en_trig) & alive
+    walker = np.isin(np.asarray(s.en_arch), (C.ARCH_CHASER, C.ARCH_HOPPER, C.ARCH_CHARGER))
+    assert 0.03 < cling.any(1).mean() < 0.2 and (trig & ~cling).sum() > 30
+    assert (np.asarray(s.en_explode) & walker & alive).sum() > 20
+    other = (np.asarray(s.en_armed) | np.asarray(s.en_laser) | np.asarray(s.en_bomber)
+             | np.asarray(s.en_proc) | np.asarray(s.en_boss))
+    assert not (trig & other).any()
+
+
+@pytest.mark.parametrize("side", range(4))
+def test_wall_clingers_can_be_shot_from_across_a_strip_of_pits(side):
+    tiles = np.array(scene().tiles)
+    o = C.CLING_OFFSET / C.TILE
+    col, row, player, face = {
+        C.CLING_TOP: (7, o, (7, 5), "N"), C.CLING_BOTTOM: (7, 8 - o, (7, 3), "S"),
+        C.CLING_LEFT: (o, 4, (5, 4), "W"), C.CLING_RIGHT: (14 - o, 4, (9, 4), "E")}[side]
+    band = {C.CLING_TOP: np.s_[1:5, 1:14], C.CLING_BOTTOM: np.s_[4:8, 1:14],
+            C.CLING_LEFT: np.s_[1:8, 1:5], C.CLING_RIGHT: np.s_[1:8, 10:14]}[side]
+    tiles[band] = C.PIT
+    s = scene([_emitter(col, row, cling=side, beams=0, timer=1e6, hp=7.0)],
+              player=player, tiles=tiles)
+    s, out = run(s, [(0, S.SHOOT.index(face))] * 60)
+    assert any(bool(o[3]["cleared"]) for o in out)

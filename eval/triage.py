@@ -69,9 +69,9 @@ DASH_RATIO, DASH_MIN = 2.5, 4.0  # p95 speed this many times p50 and above DASH_
 JUMP_OFF_Y = -8.0               # PositionOffset.Y below this: in the air
 DAMAGE_EXPLOSION = 1 << 2       # enums.lua DamageFlag
 DAMAGE_LASER = 1 << 3
-# Explosions the sim has (v1.9): troll and super troll bombs, and Boom Flies dying.
+# Explosions the sim has: troll and super troll bombs, and flies (v1.9) and walkers (v1.14)
+# that explode when they die (schema.EXPLODING_ENEMIES).
 BOMB_TROLL_VARIANTS = (3, 4)
-T_BOOMFLY = 25
 T_BOMB, T_LASER, T_PROJECTILE, T_FIREPLACE, T_EFFECT = 4, 7, 9, 33, 1000
 BUCKETS = ("sim-missing", "sim-partial", "demo-coverage", "policy")
 COVER_CACHE = ".triage_cover.json"
@@ -376,7 +376,7 @@ def _hit(ev: dict, last: dict, profiles: dict[str, Profile]) -> Hit | None:
     if flags & DAMAGE_ACID:
         h.status, h.mechanic = "modeled", "creep"      # sim v1.5 (damaging creep)
     elif flags & DAMAGE_EXPLOSION or st == T_BOMB:
-        sim_has = st == T_BOOMFLY or (st == T_BOMB and sv in BOMB_TROLL_VARIANTS)
+        sim_has = (st, sv) in S.EXPLODING_ENEMIES or (st == T_BOMB and sv in BOMB_TROLL_VARIANTS)
         h.status, h.mechanic = (("modeled", "explosion") if sim_has
                                 else ("missing", "explosion (other)"))
     elif flags & DAMAGE_LASER or st == T_LASER:

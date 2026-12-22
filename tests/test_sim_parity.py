@@ -8,6 +8,8 @@ velocities, tca/dca, sort order, slot overflow and the tile window. Runs in WSL2
 
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -38,7 +40,7 @@ def assert_parity(state, obs, where=""):
     assert not info.grid_missing
     info.jumping = int(enc["enemies"][:, S.ENEMY_FEATURES.index("jumping")].sum())
     info.n_lasers, info.n_bombs = len(raw["lasers"]), len(raw["bombs"])
-    info.n_exploders = sum(n["type"] in S.EXPLODING_ENEMIES for n in raw["npcs"])
+    info.n_exploders = sum((n["type"], n["var"]) in S.EXPLODING_ENEMIES for n in raw["npcs"])
     info.n_segments = sum(bool(n.get("segment")) for n in raw["npcs"])
     info.n_under = sum(n.get("coll") == 0 and n.get("state") != C.NPC_STATE_JUMP
                        for n in raw["npcs"])
@@ -281,3 +283,11 @@ def test_parity_procedural_volleys():
                       boss_base_time=(4.0, 10.0), hearts=(200, 200))
     infos = rollout(cfg, n_envs=12, n_steps=40, seed=85, check_every=2)
     assert sum(i.n_proj for i in infos) > 50
+
+
+def test_parity_lakes_clingers_and_triggered_emitters():
+    cfg = dataclasses.replace(C.SimConfig(), lake_prob=0.5, cling_prob=0.6, trig_prob=0.8,
+                              explode_walker_prob=0.5)
+    infos = rollout(cfg, n_steps=60, seed=14)
+    assert sum(i.n_lasers for i in infos) > 5
+    assert sum(i.n_exploders for i in infos) > 0

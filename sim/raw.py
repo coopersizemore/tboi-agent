@@ -64,7 +64,8 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
     j = lambda a: ",".join(map(str, a.reshape(-1).tolist()))  # noqa: E731
 
     attacking = C.attacking(s.en_arch, s.en_timer, s.en_telegraph, s.en_guard, s.en_open,
-                            s.en_dash, s.en_armed, s.en_gun_t, s.en_move)
+                            s.en_dash, s.en_armed, s.en_gun_t, s.en_move,
+                            s.en_trig, s.en_wind, s.en_hold)
     vuln = C.vulnerable(s.en_guard, s.en_open)
     ghost = C.airborne_ghost(s.en_arch, s.en_hop_left, s.en_ghost)
     height = C.hop_height(s.en_arch, s.en_hop_left, s.en_hop_dur, s.en_hop_height, s.en_ghost)

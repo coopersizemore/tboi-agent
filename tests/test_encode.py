@@ -209,6 +209,15 @@ def test_v5_enemy_attack_state_height_champion_and_exploders():
     assert e[2][EF["explodes_on_death"]] == 1 and e[2][EF["is_champion"]] == 0
 
 
+def test_exploders_are_told_by_type_and_variant():
+    raw = raw_obs(npcs=[npc(8, 4, type=250, var=0),       # Ticking Spider: explodes
+                        npc(9, 4, type=55, var=1),        # Kamikaze Leech: explodes
+                        npc(10, 4, type=25, var=1),       # a fly variant that doesn't
+                        npc(11, 4, type=55, var=0)])      # plain Leech: doesn't
+    e = enc(raw)[0]["enemies"]
+    assert e[:4, EF["explodes_on_death"]].tolist() == [1, 1, 0, 0]
+
+
 def test_v5_charmed_and_friendly_npcs_are_not_enemies():
     raw = raw_obs(npcs=[npc(8, 4, eflags=S.ENTITY_FLAG_FRIENDLY | 4),
                         npc(9, 4, eflags=S.ENTITY_FLAG_CHARM),

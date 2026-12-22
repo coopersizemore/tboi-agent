@@ -128,12 +128,42 @@ def corridor_rocks(key: jax.Array, keep: jax.Array) -> jax.Array:
     return jnp.zeros((C.GRID_H, C.GRID_W), bool).at[1:1 + ih, 1:1 + iw].set(rock)
 
 
-def random_layout(key: jax.Array, cfg: C.SimConfig) -> tuple[jax.Array, jax.Array, jax.Array]:
+N_RECT = sum(C.LAYOUTS[s][2] is None for s in C.LAYOUT_SHAPES)   # rooms that aren't an L
+assert all(C.LAYOUTS[s][2] is None for s in C.LAYOUT_SHAPES[:N_RECT])   # ... come first
+_LAYOUT_HW = np.array([C.LAYOUTS[s][:2] for s in C.LAYOUT_SHAPES], np.int32)
+
+
+def _lake(key: jax.Array, li: jax.Array, corridor: jax.Array, cfg: C.SimConfig):
+    """v1.14: (pit band (GRID_H, GRID_W) bool, the clingers' wall or -1). The band runs
+    wall to wall, `lake_depth` tiles deep: along one wall, or anywhere across the room with
+    at least 2 rows (or columns) of floor on both sides."""
+    k = jax.random.split(key, 7)
+    rect = (li < N_RECT) & ~corridor
+    cling = rect & (jax.random.uniform(k[0]) < cfg.cling_prob)
+    p = jnp.where(cling, cfg.cling_lake_prob if cfg.cling_prob > 0 else 0.0, cfg.lake_prob)
+    lake = rect & (jax.random.uniform(k[1]) < p)
+    side = jax.random.randint(k[2], (), 0, 4)
+    vertical = side >= 2                                   # the band spans columns
+    h, w = jnp.asarray(_LAYOUT_HW)[li]
+    n = jnp.where(vertical, w, h)                          # tiles across, walls included
+    depth = jnp.minimum(jax.random.randint(k[3], (), cfg.lake_depth[0], cfg.lake_depth[1] + 1),
+                        n - 2 - 4)
+    strip = cling | (jax.random.uniform(k[4]) < cfg.lake_strip_prob)
+    far_side = (side == C.CLING_BOTTOM) | (side == C.CLING_RIGHT)
+    a_strip = jnp.where(far_side, n - 1 - depth, 1)
+    a_mid = jax.random.randint(k[5], (), 3, jnp.maximum(n - 3 - depth + 1, 4))
+    a = jnp.where(strip, a_strip, a_mid)
+    i = jnp.where(vertical, jnp.arange(C.GRID_W)[None, :], jnp.arange(C.GRID_H)[:, None])
+    return lake & (i >= a) & (i < a + depth), jnp.where(cling, side, -1).astype(jnp.int32)
+
+
+def random_layout(key: jax.Array, cfg: C.SimConfig):
     """A room of a random shape (cfg.shape_probs over config.LAYOUT_SHAPES) in a
     (GRID_H, GRID_W) grid: wall ring (and an L's inner walls), random closed doors;
     inside random rocks, pits, poop, fireplaces and spikes. A share of 1x1 rooms
-    (cfg.corridor_prob) gets rock corridors in place of scattered rocks.
-    Returns (tiles, layout index, corridor flag)."""
+    (cfg.corridor_prob) gets rock corridors in place of scattered rocks; some rooms get a
+    pit lake (`_lake`). Returns (tiles, layout index, corridor flag, the wall-clingers' side
+    or -1, the tiles inside doors that stick out into the lake)."""
     k_rd, k_pd, k_r, k_p, k_d = jax.random.split(key, 5)
     li = jax.random.categorical(jax.random.fold_in(key, 2),
                                 jnp.log(jnp.array(cfg.shape_probs, jnp.float32)))
@@ -159,6 +189,9 @@ def random_layout(key: jax.Array, cfg: C.SimConfig) -> tuple[jax.Array, jax.Arra
         put = (jax.random.uniform(k_o[2 * i + 1], tiles.shape) < dens) & (tiles == C.FLOOR)
         tiles = jnp.where(~border & put, code, tiles)
 
+    lake, cling = _lake(jax.random.fold_in(key, 4), li, corridor, cfg)
+    tiles = jnp.where(~border & lake, C.PIT, tiles)
+
     # Doors, with the tile just inside each one kept clear (rooms always have an entrance).
     slots, inner, ok = (jnp.asarray(DOOR_SLOTS)[li], jnp.asarray(DOOR_INNER)[li],
                         jnp.asarray(DOOR_OK)[li])
@@ -168,7 +201,7 @@ def random_layout(key: jax.Array, cfg: C.SimConfig) -> tuple[jax.Array, jax.Arra
         tiles = tiles.at[r, c].set(jnp.where(has_door[i], C.DOOR, tiles[r, c]))
         ic, ir = inner[i, 0], inner[i, 1]
         tiles = tiles.at[ir, ic].set(jnp.where(ok[i], C.FLOOR, tiles[ir, ic]))
-    return tiles, li, corridor
+    return tiles, li, corridor, cling, lake & (tiles == C.FLOOR)
 
 
 _N8 = ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1))   # (dr, dc)

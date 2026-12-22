@@ -105,6 +105,15 @@ class State(NamedTuple):
     en_ambush: Array      # bool: an aimed charger that hides underground between dashes,
                           #   surfacing within `en_gap` of the player (v1.12)
     en_proc: Array        # bool: each volley is drawn fresh (shape, count, arc, speeds) (v1.13)
+    en_trig: Array        # bool: attacks when lined up with the player, along the axis fixed
+                          #   when the charge starts (v1.14); `en_timer` is then its rest
+    en_wind: Array        # float32 updates left charging (0 = not charging)
+    en_wdur: Array        # float32 updates a charge takes
+    en_hold: Array        # float32 updates left standing still behind its own beam
+    en_tdir: Array        # (E, 2) unit axis of the current attack
+    en_beams: Array       # int32 beams per attack (1, 2, 4), 0 = shots
+    en_cling: Array       # int32 wall it clings to (config.CLING_*), -1 = none (v1.14)
+    en_crawl: Array       # bool: a clinger that wanders and attacks on a timer
 
     # Enemy projectiles [P_MAX].
     pr_alive: Array
