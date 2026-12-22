@@ -36,7 +36,7 @@ _DIRS = np.array([physics.move_dir(m) for m in range(S.N_MOVE)], dtype=np.float6
 @dataclass
 class ShieldConfig:
     horizon: int = 12               # game updates to look ahead (2 per decision step)
-    margin: float = 2.0             # extra world units around every collision radius
+    margin: float = 0.0             # extra world units around every collision radius
     lasers: bool = True
     contact: bool = False           # enemies' bodies (linear motion) as well as shots
     contact_min_speed: float = 0.0  # only enemies at least this fast (world units/update)

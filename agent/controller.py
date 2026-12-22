@@ -125,6 +125,7 @@ class AgentController(Controller):
             d["low"] = self.low_level
             if self.mode in ("combat", "wait"):
                 d["p"] = [round(getattr(cd, k, 0.0), 2) for k in ("p_move", "p_shoot")]
+                d.update(getattr(cd, "extra", None) or {})   # e.g. "shield": [policy, played]
         if self.mode in ("combat", "wait") and cd.goal is not None:
             d["spot"] = [round(cd.goal[0]), round(cd.goal[1])]
             if cd.target is not None:

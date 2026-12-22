@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
+from agent import shield as SH
 from agent.baseline_combat import CombatDebug
 from agent.policy_numpy import NumpyPolicy
 from agent.world import World
@@ -34,9 +35,11 @@ class PolicyDebug(CombatDebug):
 
 class PolicyCombat:
     def __init__(self, policy: NumpyPolicy, name: str = "policy", sample: bool = False,
-                 seed: int = 0) -> None:
+                 seed: int = 0, shield: SH.ShieldConfig | None = None) -> None:
         self.policy = policy
-        self.name = name
+        self.shield = shield               # agent/shield.py: veto moves into predicted hits
+        self.vetoes = 0
+        self.name = name + ("-shield" if shield is not None else "")
         self.sample = sample
         self.rng = np.random.default_rng(seed)
         self.obs: dict[str, np.ndarray] | None = None
@@ -44,11 +47,12 @@ class PolicyCombat:
         self.steps = 0
 
     @classmethod
-    def load(cls, path: Path | str, sample: bool = False, seed: int = 0) -> PolicyCombat:
+    def load(cls, path: Path | str, sample: bool = False, seed: int = 0,
+             shield: SH.ShieldConfig | None = None) -> PolicyCombat:
         path = Path(path)
         pol = NumpyPolicy.load(path)
         name = str(pol.descriptor.get("meta", {}).get("name") or path.parent.name or path.stem)
-        return cls(pol, name=name, sample=sample, seed=seed)
+        return cls(pol, name=name, sample=sample, seed=seed, shield=shield)
 
     def observe(self, obs: dict[str, np.ndarray]) -> None:
         self.obs = obs
@@ -67,6 +71,12 @@ class PolicyCombat:
             move, shoot = int(pm.argmax()), int(ps.argmax())
         self.steps += 1
         self.debug = PolicyDebug(p_move=float(pm[move]), p_shoot=float(ps[shoot]))
+        if self.shield is not None and world.raw.get("player"):
+            safe, vetoed, _ = SH.choose(world.raw, move, self.shield)
+            if vetoed:
+                self.vetoes += 1
+                self.debug.extra = {"shield": [move, safe]}   # policy's move -> played
+                move = safe
         return move, shoot
 
 
@@ -80,18 +90,25 @@ def add_policy_args(parser) -> None:
     parser.add_argument("--sample", action="store_true",
                         help="with --policy: sample actions from the policy's probabilities "
                              "instead of taking the most likely one")
+    parser.add_argument("--shield", action="store_true",
+                        help="with --policy: veto moves that run into a predicted shot or laser "
+                             "hit (agent/shield.py, prototype); the fighter is named <run>-shield")
 
 
 def combat_from_args(args, seed: int = 0) -> PolicyCombat | None:
     if not getattr(args, "policy", None):
         if getattr(args, "sample", False):
             raise SystemExit("--sample needs --policy")
+        if getattr(args, "shield", False):
+            raise SystemExit("--shield needs --policy")
         return None
     path = Path(args.policy)
     if path.is_dir():
         path = path / "policy.npz"
     if not path.exists():
         raise SystemExit(f"no policy at {path}: train one with train.bc (in WSL)")
-    combat = PolicyCombat.load(path, sample=args.sample, seed=seed)
-    print(f"low level: policy {combat.name} ({path}, {'sampled' if args.sample else 'greedy'})")
+    shield = SH.ShieldConfig() if getattr(args, "shield", False) else None
+    combat = PolicyCombat.load(path, sample=args.sample, seed=seed, shield=shield)
+    print(f"low level: policy {combat.name} ({path}, {'sampled' if args.sample else 'greedy'}"
+          f"{', shield ' + str(shield) if shield else ''})")
     return combat

@@ -104,3 +104,33 @@ def test_vetoed_move_goes_to_the_policys_favourite_safe_move():
     prefs[LEFT], prefs[DOWN] = 5.0, 3.0      # wants left (unsafe), then down
     assert fh[DOWN] >= SH.NO_HIT
     assert SH.choose(r, LEFT, cfg, prefs)[:2] == (DOWN, True)
+
+
+def test_policy_combat_applies_the_shield_and_names_the_fighter():
+    import numpy as np
+
+    from agent.policy_combat import PolicyCombat
+    from agent.world import World
+
+    class Fixed:                      # a stand-in policy that always wants LEFT
+        descriptor: dict = {}
+
+        def probs(self, obs):
+            pm = np.full(S.N_MOVE, 0.01)
+            pm[LEFT] = 1.0
+            return pm / pm.sum(), np.array([1.0] + [0.0] * (S.N_SHOOT - 1))
+
+    w = World()
+    r = raw([shot(220.0, 280.0, 8.0, 0.0)])
+    w.raw = r
+    plain = PolicyCombat(Fixed(), name="p")
+    plain.observe({})
+    assert plain.act(w)[0] == LEFT and plain.name == "p"
+    # A shot coming fast along Isaac's row from the left, arriving within a step:
+    # walking left into it leaves no escape, so the shield swaps the move.
+    w.raw = raw([shot(250.0, 280.0, 12.0, 0.0)])
+    sh = PolicyCombat(Fixed(), name="p", shield=SH.ShieldConfig())
+    sh.observe({})
+    move, _ = sh.act(w)
+    assert sh.name == "p-shield"
+    assert move != LEFT and sh.vetoes == 1 and sh.debug.extra["shield"][0] == LEFT
