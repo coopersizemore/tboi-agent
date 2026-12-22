@@ -49,11 +49,30 @@ function M.human_bits(player)
   return bits
 end
 
+function M.shooting()
+  return pressed[4] or pressed[5] or pressed[6] or pressed[7]
+end
+
+-- Camo Undies drops its camouflage (NullItemID.ID_CAMO_BOOST: the +0.5 speed and
+-- enemies ignoring Isaac) on a fire press, but the game doesn't read that press
+-- through MC_INPUT_ACTION: in eval logs the speed stayed 1.5 for whole rooms of
+-- shooting even with the entity-less queries answered. So drop it ourselves
+-- when the agent shoots. Returns true if it was removed.
+function M.drop_camo(player)
+  if not (player and NullItemID and NullItemID.ID_CAMO_BOOST) then return false end
+  local fx = player:GetEffects()
+  local id = NullItemID.ID_CAMO_BOOST
+  if not (fx and fx:HasNullEffect(id)) then return false end
+  for _ = 1, 8 do   -- the docs give RemoveNullEffect(id) no count; it may stack
+    fx:RemoveNullEffect(id)
+    if not fx:HasNullEffect(id) then break end
+  end
+  return true
+end
+
 -- MC_INPUT_ACTION handler.
 -- Queries with no entity are answered too, for movement and shooting: the game
--- reads some inputs that way, e.g. Camo Undies drops its camouflage when a fire
--- button is pressed, and stayed on forever while only the player's queries
--- were overridden. [VERIFY in game: speed drops back by 0.5 after the first shot]
+-- may read some inputs that way (it does not for Camo Undies: see drop_camo).
 function M.on_input_action(entity, hook, action)
   if not M.override or reading_human then return nil end
   if entity == nil then

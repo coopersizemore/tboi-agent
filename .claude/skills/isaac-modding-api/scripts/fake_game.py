@@ -136,6 +136,11 @@ function PLAYER:GetBlackHearts() return 0 end
 function PLAYER:GetBoneHearts() return 0 end
 function PLAYER:GetEternalHearts() return 0 end
 function PLAYER:GetDamageCooldown() return 0 end
+NullItemID = {ID_CAMO_BOOST=48}
+CAMO = 1   -- Camo Undies' camouflage: the mod must drop it once the agent shoots
+local fx = {HasNullEffect=function(_, id) return id == 48 and CAMO > 0 end,
+            RemoveNullEffect=function(_, id) if id == 48 and CAMO > 0 then CAMO = CAMO - 1 end end}
+function PLAYER:GetEffects() return fx end
 function Game() return {Difficulty=0, GetFrameCount=function() return FRAME end, GetRoom=function() return room end, GetLevel=function() return level end,
   GetSeeds=function() return {GetStartSeedString=function() return "GGGG GGGG" end} end} end
 Isaac = {GetPlayer=function() return PLAYER end, GetFrameCount=function() return FRAME*2 end, RenderText=function(t) LAST_TEXT = t end,
@@ -222,6 +227,7 @@ def run_version(ver: str, tmp: str | None = None) -> list[str]:
     d = load_session(f"{tmp}/s")
     assert obs, "no observations sent"
     assert sum(m["timeout"] for m in obs) == 0, "lockstep timeouts"
+    assert G.CAMO == 0 and any(m.get("name") == "camo_dropped" for m in sent), "camouflage kept while shooting"
     assert any("grid" in m["room"] for m in obs), "grid never sent"
     assert len(d["meta/frame"]) == len(obs), "logged steps != observations"
     assert all("lua_ms" in m and "render_max_ms" in m for m in obs[1:]), "timing fields missing"
