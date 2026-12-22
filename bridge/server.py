@@ -213,7 +213,7 @@ def eval_seeds(suites_dir: Path | str = SUITES_DIR) -> dict[str, str]:
         with open(path, "rb") as f:
             suite = tomllib.load(f)
         for seed in suite.get("seeds", []):
-            out[str(seed).upper()] = str(suite.get("name", path.stem))
+            out.setdefault(str(seed).upper(), str(suite.get("name", path.stem)))  # first suite wins
     return out
 
 

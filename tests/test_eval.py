@@ -66,6 +66,35 @@ def test_eval_flow_scores_each_seed(tmp_path):
     assert (tmp_path / "summary.md").exists()
 
 
+def test_random_seed_suite_plays_fresh_seeds(tmp_path):
+    path = tmp_path / "s.toml"
+    path.write_text(SUITE + "random_seeds = 2\n", encoding="utf-8")
+    suite = Suite.load(path)
+    ec = EvalController(suite, tmp_path)
+    ec.act(raw_obs(), 1)
+    assert ec.take_commands() == ["restart 0"]
+    ec.on_event(started("OLDD SEED"))                    # restart keeps a seeded run's seed
+    cmd = ec.take_commands()
+    assert len(cmd) == 1 and cmd[0].startswith("agent_seed ")
+    assert 1 <= int(cmd[0].split()[1]) < 2**32
+    ec.on_event(started("NEWW ONEE"))
+    assert ec.state == "running" and ec.seed == "NEWW ONEE"
+    ec.act(raw_obs(mode="control"), 2)
+    ec.on_event({"t": "event", "name": "game_end", "gameover": True})
+    assert ec.take_commands() == ["restart 0"]
+    ec.on_event(started("NEWW ONEE"))                    # the restart replays the last seed
+    ec.take_commands()
+    ec.on_event(started("NEWW ONEE"))                    # not a fresh run: ask again
+    retry = ec.take_commands()
+    assert ec.state == "seeding" and retry[0].startswith("agent_seed ")
+    ec.on_event(started("THRD SEED"))
+    assert ec.state == "running" and ec.seed == "THRD SEED"
+    ec.on_event({"t": "event", "name": "game_end", "gameover": True})
+    assert ec.state == "done"
+    rows = [json.loads(x) for x in (tmp_path / "results.jsonl").read_text().splitlines()]
+    assert [r["seed"] for r in rows] == ["NEWW ONEE", "THRD SEED"]
+
+
 def test_eval_room_timeout_counts_as_stuck(tmp_path):
     path = tmp_path / "s.toml"
     path.write_text(SUITE.replace("seeds = []", 'seeds = ["AAAA BBBB"]')

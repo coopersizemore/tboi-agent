@@ -27,7 +27,7 @@ local extract = load_module("extract")
 local input = load_module("input")
 local catalog = load_module("catalog")
 
-local MOD_VERSION = "0.3.4"   -- 0.3.4: drop Camo Undies' camouflage when the agent shoots; 0.3.3: reconnect on the death screen/paused; 0.3.2: catalog dumps for the room eval; 0.3.1: input hook only in control, timing fields
+local MOD_VERSION = "0.3.5"   -- 0.3.5: `agent_seed <n>` starts a run on seed n (random seeds for evals); 0.3.4: drop Camo Undies' camouflage when the agent shoots; 0.3.3: reconnect on the death screen/paused; 0.3.2: catalog dumps for the room eval; 0.3.1: input hook only in control, timing fields
 local SCHEMA_VERSION = 7       -- bridge/schema.py (the bridge also takes MOD_SCHEMA_OK)
 local DECISION_INTERVAL = 2    -- game updates per decision step
 local ACT_TIMEOUT = 1.0        -- seconds to wait for an action in control mode
@@ -298,6 +298,16 @@ function mod:OnGameExit(should_save)
   last_update_ms = nil   -- back to the menu: no render-time reconnects until a run updates
 end
 
+-- `agent_seed <n>`: the console's `seed` with Seeds.Seed2String(n), so the bridge can
+-- pick a random run without knowing the seed string's checksum. Anything else as is.
+local function run_command(cmd)
+  local n = cmd:match("^agent_seed (%d+)$")
+  if n then
+    cmd = "seed " .. Seeds.Seed2String(tonumber(n))
+  end
+  return Isaac.ExecuteCommand(cmd)
+end
+
 function mod:OnRender()
   local now = bridge and bridge.now_ms() or 0
   if last_render_t then
@@ -327,7 +337,7 @@ function mod:OnRender()
   -- Console commands run here, outside the update callback.
   while #pending_cmds > 0 do
     local cmd = table.remove(pending_cmds, 1)
-    local ok, out = pcall(Isaac.ExecuteCommand, cmd)
+    local ok, out = pcall(run_command, cmd)
     event("cmd_result", { command = cmd, ok = ok, output = tostring(out) })
   end
 

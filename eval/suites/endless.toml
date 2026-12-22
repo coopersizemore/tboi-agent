@@ -1,10 +1,8 @@
-# Endless floor suite: like deep.toml but with no stop stage.
-# A fresh Isaac run per seed, played until the bot dies, times out or is stuck.
-# Seeds from basement.toml.
+# Endless floor suite: fresh random seeds (`agent_seed`, mod >= 0.3.5), each played as Isaac
+# until the bot dies, times out or is stuck. No stop stage. Results record each seed.
 name = "endless"
 character = 0          # `restart 0` = Isaac
 stop_stage = 99         # no stop stage: play until death, timeout or stuck
 max_steps = 300000     # decision steps per seed (5.5 h of game time)
 room_steps = 3600      # steps in one room before the seed counts as stuck (4 min)
-
-seeds = ["J7ZG 8CXZ", "AGCL 77HQ", "A7YQ 8DRK", "NTD0 NQLA", "7QFD GSBK", "QXMN K4AA", "93AA WKYZ", "Q160 KBVD", "CDYY M1SN", "D2YC 3Y9J"]
+random_seeds = 100

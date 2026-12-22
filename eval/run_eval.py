@@ -3,12 +3,14 @@
     python -m eval.run_eval --harvest 10            # collect 10 seeds into the suite file
     python -m eval.run_eval                         # play every seed in the suite
     python -m eval.run_eval --seeds 2               # only the first 2
+    python -m eval.run_eval --suite eval/suites/endless.toml   # random seeds (random_seeds = N)
 
 Start the game (normal difficulty, any run in progress), then this. For each
 seed it runs `restart <character>` then `seed <seed>`, lets the scripted agent
 play, and stops at: success (reached `stop_stage`), death, timeout, or stuck.
 Results go to eval/results/<timestamp>/: results.jsonl (one line per seed) and
-summary.md.
+summary.md. A suite with `random_seeds = N` plays N fresh random seeds instead of
+its `seeds` list (needs mod >= 0.3.5 for `agent_seed`); results record each one.
 
 In-game: F5 toggles control (take over), F8 skips the current seed.
 """
@@ -17,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import re
 import statistics
 import time
@@ -43,6 +46,7 @@ class Suite:
     max_steps: int
     room_steps: int
     seeds: list[str]
+    random_seeds: int = 0     # > 0: play this many random seeds, ignoring `seeds`
 
     @classmethod
     def load(cls, path: Path | str) -> Suite:
@@ -50,7 +54,8 @@ class Suite:
         with open(path, "rb") as f:
             c = tomllib.load(f)
         return cls(path, c["name"], int(c["character"]), int(c["stop_stage"]),
-                   int(c["max_steps"]), int(c["room_steps"]), list(c.get("seeds", [])))
+                   int(c["max_steps"]), int(c["room_steps"]), list(c.get("seeds", [])),
+                   int(c.get("random_seeds", 0)))
 
     def save_seeds(self, seeds: list[str]) -> None:
         """Rewrite the `seeds = [...]` line, keeping the rest of the file (and its comments)."""
@@ -84,6 +89,10 @@ class EvalController(Controller):
         self.state = "init"          # init | restarting | seeding | running | done
         self.commands: list[str] = []
         self.seed_tries = 0
+        self.rng = random.Random()
+        self.wanted = ""             # the seed string asked for; random suites learn it on start
+        if suite.random_seeds > 0 and not harvest:
+            suite.seeds = ["random"] * suite.random_seeds
         self._new_run_counters()
 
     def _new_run_counters(self) -> None:
@@ -191,8 +200,11 @@ class EvalController(Controller):
             return
         if self.state == "restarting":
             self.state = "seeding"
-            self.commands.append(f"seed {self.seed}")
+            self.wanted = seed
+            self.commands.append(self._seed_command())
         elif self.state == "seeding":
+            if self.suite.random_seeds > 0 and seed and not same_seed(seed, self.wanted):
+                self.suite.seeds[self.index] = seed     # a new random run: play it
             if same_seed(seed, self.seed):
                 self.state = "running"
                 self.agent.reset()
@@ -201,11 +213,16 @@ class EvalController(Controller):
             elif self.seed_tries < 2:
                 self.seed_tries += 1
                 print(f"got seed {seed!r}, wanted {self.seed!r}; retrying")
-                self.commands.append(f"seed {self.seed}")
+                self.commands.append(self._seed_command())
             else:
                 self._record("seed_failed")
                 self.index += 1
                 self._start_next()
+
+    def _seed_command(self) -> str:
+        if self.suite.random_seeds > 0:
+            return f"agent_seed {self.rng.randrange(1, 2**32)}"
+        return f"seed {self.seed}"
 
     def _finish(self, outcome: str) -> None:
         self._record(outcome)
@@ -304,7 +321,9 @@ def main(argv: list[str] | None = None) -> None:
     suite = Suite.load(args.suite)
     if args.seeds:
         suite.seeds = suite.seeds[: args.seeds]
-    if not args.harvest and not suite.seeds:
+        if suite.random_seeds:
+            suite.random_seeds = min(suite.random_seeds, args.seeds)
+    if not args.harvest and not suite.seeds and not suite.random_seeds:
         p.error(f"{suite.path} has no seeds: run with --harvest 10 first")
     out_dir = None
     if not args.harvest:

@@ -143,6 +143,7 @@ local fx = {HasNullEffect=function(_, id) return id == 48 and CAMO > 0 end,
 function PLAYER:GetEffects() return fx end
 function Game() return {Difficulty=0, GetFrameCount=function() return FRAME end, GetRoom=function() return room end, GetLevel=function() return level end,
   GetSeeds=function() return {GetStartSeedString=function() return "GGGG GGGG" end} end} end
+Seeds = {Seed2String=function(n) return "S" .. tostring(n) end}
 Isaac = {GetPlayer=function() return PLAYER end, GetFrameCount=function() return FRAME*2 end, RenderText=function(t) LAST_TEXT = t end,
   ExecuteCommand=function(c) return "ran " .. c end, GetRoomEntities=function() return ENTS end, GetTime=function() return 0 end,
   GetItemConfig=function() return {GetCollectible=function(_, id)
@@ -222,6 +223,12 @@ def run_version(ver: str, tmp: str | None = None) -> list[str]:
     assert first == ["hello"], f"no reconnect from render: {sent[n:]}"
     assert any(m.get("name") == "cmd_result" and m.get("command") == "restart 0"
                for m in sent[n:]), f"restart not run on the death screen: {sent[n:]}"
+    # `agent_seed <n>` becomes the console's `seed` with Seeds.Seed2String(n).
+    inbox.append(json.dumps({"v": S.SCHEMA_VERSION, "t": "cmd", "name": "exec",
+                             "args": {"command": "agent_seed 3000000000"}}))
+    reg[2]()
+    res = [m for m in sent if m.get("name") == "cmd_result" and "agent_seed" in m.get("command", "")]
+    assert res and res[-1]["output"] == "ran seed S3000000000", f"agent_seed: {res}"
     log.close()
     obs = [m for m in sent if m["t"] == "obs"]
     d = load_session(f"{tmp}/s")
