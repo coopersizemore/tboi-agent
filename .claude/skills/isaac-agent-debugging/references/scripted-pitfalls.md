@@ -32,6 +32,8 @@ Read before changing `agent/baseline_combat.py`, `agent/room_controller.py`, `ag
 - The STUCK random walk only picks moves whose hitbox stays off spikes for 48 units (it killed the bot at one heart in a spike maze).
 - Fires (entities) are reported as blockers a tile early, and `_shoot_blocker` backs off to 64 units from a fire while shooting it: stopping next to a red fire, the player slid into it.
 - A trapdoor is **shut (state 0) while the player is near** and opens at about 90-130 units. On a shut one, walk 140+ units away first (the bot hovered on one for 150 frames).
+- **Plates before unhurtable enemies**: with only `vuln=False` enemies left and an unpressed plate, go to the plate (PUZZLE). Fighting them for `GUARDED_LIMIT` (90 s) first killed 8 of 100 endless runs. After `PUZZLE_TRIES` failed walks it fights again (a Host may guard the way).
+- **Retracting spikes** (`agent/spikes.py`): he slides ~29 units after a release, so braking starts before the last floor tile. Don't let a route double back on the spikes to pass time, or bolt when the next tile is due down within a few updates: both got him hit.
 
 **Strategy**
 - Stop exploring once both the treasure and boss rooms are known; go treasure → boss → trapdoor. Locked doors only count with a key.
@@ -41,7 +43,7 @@ Read before changing `agent/baseline_combat.py`, `agent/room_controller.py`, `ag
 
 ## Still open
 
-The scripted bot is the comparison baseline: `eval/baselines/rooms-scripted/` (room suite, 140/147 cleared, 0.92 hits per room) and `eval/baselines/m2-scripted/` (floors, recorded at `8752b8c`). A behavior change to the scripted tiers invalidates the matching baseline: re-run its 3 evals after the fix, or leave the bug in.
+The scripted bot is the comparison baseline: `eval/baselines/rooms-scripted/` (room suite, 140/147 cleared, 0.92 hits per room) and `eval/baselines/m2-scripted/` (floors, recorded at `8752b8c`). (Both predate the 2026-12-22 plate and spike fixes.) A behavior change to the scripted tiers invalidates the matching baseline: re-run its 3 evals after the fix, or leave the bug in.
 
 The items below come from the M2 floor-eval audits (2026-12-16/17).
 
@@ -50,5 +52,5 @@ The items below come from the M2 floor-eval audits (2026-12-16/17).
 - **Contact hits while moving** are most hits (only about 3 of 26 came while pinned). The scripted dodge is weak against chasers. That's the baseline M3+ policies must beat; don't over-tune it blind without in-game feedback.
 - **Dead-end pockets**: chased into a 1-tile pocket in the top row by fatties and killed (2026-12-16, ep 8), and again on 2026-12-17 (a 1-tile notch between pots, exit closed by a Fatty and an invulnerable Stoney that ate every tear, about 1000 frames). Firing spots don't account for escape routes.
 - **Camo Undies**: the camouflage (NullItemID.ID_CAMO_BOOST, +0.5 speed) drops on a fire *button* press, which the game does not read through MC_INPUT_ACTION: in the 2026-12-21 rooms-wide-train evals (mod 0.3.2) speed stayed 1.5 for whole rooms of shooting (r012 d.10, r081 d.434; r119 has Libra, which masks the speed). Mod 0.3.4 removes the null effect itself when the agent shoots and sends a `camo_dropped` event; confirm in game that the event fires and speed falls to 1.0. Older note: the scripted bot also once never picked it up: the only Camo Undies pedestal in the suite (CDYY, treasure room) was never picked up. The bot reached about 15–20 units from it, `PICKUP_REACH` (24) marked it touched, and it left. Every other pedestal was taken from that distance. Check it by hand.
-- On/off spike state values, the troll bomb fuse and the blast radius are unmeasured (see `isaac-game-knowledge`).
+- The troll bomb fuse and the blast radius are unmeasured (see `isaac-game-knowledge`).
 

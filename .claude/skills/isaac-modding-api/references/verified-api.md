@@ -26,7 +26,7 @@ Checked against IsaacDocs (rep) and the installed `enums.lua` on 2026-12-16 unle
 ## Enum values used in code
 
 - EntityType: PLAYER 1, TEAR 2, FAMILIAR 3, BOMB 4, PICKUP 5, SLOT 6, LASER 7, PROJECTILE 9, FIREPLACE 33, EFFECT 1000.
-- GridEntityType: ROCK 2, ROCK_ALT 6 (pots/urns/mushrooms: solid, tears don't break them), PIT 7, SPIKES 8, SPIKES_ONOFF 9, POOP 14, WALL 15, DOOR 16, TRAPDOOR 17, PRESSURE_PLATE 20 (State 0 unpressed, 3 pressed; seen in game). Type 28 appeared in a devil room and isn't in the enum [VERIFY].
+- GridEntityType: ROCK 2, ROCK_ALT 6 (pots/urns/mushrooms: solid, tears don't break them), PIT 7, SPIKES 8, SPIKES_ONOFF 9 (State 0 up, 1 down; from logs), POOP 14, WALL 15, DOOR 16, TRAPDOOR 17, PRESSURE_PLATE 20 (State 0 unpressed, 3 pressed; seen in game). Type 28 appeared in a devil room and isn't in the enum [VERIFY].
 - RoomType: DEFAULT 1, SHOP 2, TREASURE 4, BOSS 5, MINIBOSS 6, SECRET 7, CURSE 10, SACRIFICE 13, DEVIL 14, ANGEL 15, PLANETARIUM 24.
 - PickupVariant: HEART 10, COIN 20, KEY 30, BOMB 40, CHEST 50 (sub 0 = opened), SPIKEDCHEST 52, MIMIC 54, LOCKEDCHEST 60, GRAB_BAG 69, PILL 70, LIL_BATTERY 90, COLLECTIBLE 100 (sub 0 = empty pedestal), SHOPITEM 150, TAROTCARD 300, TRINKET 350, REDCHEST 360.
 - HeartSubType: FULL 1, HALF 2, SOUL 3, ETERNAL 4, DOUBLEPACK 5, BLACK 6, GOLDEN 7, HALF_SOUL 8, SCARED 9, BLENDED 10, BONE 11, ROTTEN 12.
@@ -43,6 +43,5 @@ Checked against IsaacDocs (rep) and the installed `enums.lua` on 2026-12-16 unle
 
 ## Still unverified
 
-- On/off spike (`GRID_SPIKES_ONOFF`) `State` meaning. Logs suggest 1 = retracted (it's always 1 once the room is clear); no doc covers it.
 - Bomb blast radius (`BOMB_BLAST_RADIUS = 75` in `schema.py` is a default) and troll bomb fuse. Log data was too noisy: kicked bombs look like explosions.
 - Creep `Size` as its radius.

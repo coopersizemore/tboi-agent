@@ -37,6 +37,7 @@ from agent.navigation import (
     direction_to_move,
     direction_to_shoot,
     fire_at,
+    over_cycling,
 )
 from agent.world import (
     GRID_PRESSURE_PLATE,
@@ -56,6 +57,7 @@ from bridge import schema as S
 CONFIG = Path(__file__).parent / "config" / "items.toml"
 
 WAIT_LIMIT = 450          # steps (30 s) waiting for something to shoot before moving on
+PUZZLE_TRIES = 3          # failed walks to a plate before fighting unhurtable enemies instead
 GUARDED_LIMIT = 1350      # steps (90 s) when the enemies are there but can't be hurt yet
 CLEAR_FIGHT_LIMIT = 600   # steps spent fighting leftovers in an already clear room
 CLEANUP_LIMIT = 450       # steps spent collecting pickups per room
@@ -179,6 +181,7 @@ class _RoomState:
     stall: tuple[int, float, float, float] | None = None   # combat watchdog (step, x, y, hp)
     approach_until: int = -1
     approach_hp: float = 0.0
+    puzzle_fails: int = 0               # tries at reaching the plate that got nowhere
     ignored: set[tuple[int, int, int]] = field(default_factory=set)   # pickups (var, col, row)
 
 
@@ -304,7 +307,12 @@ class RoomController:
             return None
         p = world.player
         tile = min(plates, key=lambda t: math.dist(world.grid.center(*t), (p.x, p.y)))
-        return self._navigate(world, cost, tile, step, "puzzle", arrive=8.0)
+        out = self._navigate(world, cost, tile, step, "puzzle", arrive=8.0)
+        if out.event == "no_path":
+            self.state.puzzle_fails = PUZZLE_TRIES
+        elif out.event == "stuck":
+            self.state.puzzle_fails += 1
+        return out
 
     def _cleanup(self, world: World, cost: np.ndarray, step: int) -> RoomOutput | None:
         st = self.state
@@ -314,6 +322,10 @@ class RoomController:
         strict = avoid_spikes(grid, cost)
         # Reachable without crossing spikes? (Only worth computing if there are any.)
         safe = distance_field(strict, grid.tile_of(p.x, p.y)) if strict is not cost else None
+        # Over spikes that retract counts as reachable: the navigator times the crossing.
+        timed = None
+        if safe is not None and world.spike_clock is not None and world.spike_clock.cycling.any():
+            timed = distance_field(over_cycling(world, cost), grid.tile_of(p.x, p.y))
         held_known = "trinket0" in stats
         wanted = []
         for pk in world.pickups:
@@ -325,6 +337,10 @@ class RoomController:
             if pk.var in SWAPPABLE and not held_known and (pk.var, pk.sub) in self.touched_swaps:
                 continue                         # would swap trinkets/pocket items back and forth
             on_foot = safe is None or (grid.inside(col, row) and safe[row, col] < INF)
+            if (not on_foot and timed is not None and grid.inside(col, row)
+                    and timed[row, col] < INF and not world.spike_clock.mask[row, col]
+                    and (col, row) not in self.nav.timed_failed):
+                on_foot = True
             if not on_foot and not (pk.var == PICKUP_COLLECTIBLE and _health(stats) > SPIKE_HEALTH):
                 continue                         # only reachable over spikes: not worth a heart
             wanted.append((p.dist(pk.x, pk.y), pk, (col, row), not on_foot))
@@ -490,6 +506,7 @@ def fight_mode(world: World, st: _RoomState, step: int) -> str | None:
     or wait them out, and it may shoot. That gets GUARDED_LIMIT instead of
     WAIT_LIMIT before the room is given up on; the clock restarts whenever
     something can be hurt.
+    With an unpressed plate, though, they are left to PUZZLE.
     Updates the room state's counters. Shared by RoomController and the BC
     dataset builder (train/dataset.py), which trains on exactly these steps.
     """
@@ -500,7 +517,11 @@ def fight_mode(world: World, st: _RoomState, step: int) -> str | None:
         return "combat"
     if world.room_clear or st.wait_timed_out:
         return None
-    if RoomController._unpressed_plates(world) and not any(e.active for e in world.enemies):
+    # Enemies that can't be hurt (stone turrets, Pokies) don't hold up a plate: pressing
+    # it is what ends the room. Fighting them for GUARDED_LIMIT first cost 8 of 100 runs.
+    given_up = st.puzzle_fails >= PUZZLE_TRIES and world.threats
+    if (not given_up and RoomController._unpressed_plates(world)
+            and not any(e.active and e.vulnerable for e in world.enemies)):
         return None                              # PUZZLE handles it
     if st.wait_since is None:
         st.wait_since = step

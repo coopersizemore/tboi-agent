@@ -58,7 +58,7 @@ Details are in `references/enemies-and-damage.md`. In short:
 - Bosses that spawn **troll bombs** (Little Horn 404: `BOMB_TROLL` 3 / `BOMB_SUPERTROLL` 4) cost a full heart per blast. A bot cornered in a pocket takes them repeatedly.
 - **Pitfall** (291) is a big (size 30) enemy hole; the bot gets cornered by it.
 - Fireplaces hurt on contact (`DAMAGE_FIRE`), and red fires (variant 1) also shoot. Keep a tile away. Every fireplace variant has 5 HP (about 2 tears); put out, its collision class drops to 0.
-- Poop (`GRID_POOP` 14) takes 4 tear hits: grid State 0 → 250 → 500 → 750 → 1000, and at 1000 collision becomes 0 (gone). Spikes (8, and on/off 9) are collision class 0 and hit for 2 half-hearts (measured 2026-12-19).
+- Poop (`GRID_POOP` 14) takes 4 tear hits: grid State 0 → 250 → 500 → 750 → 1000, and at 1000 collision becomes 0 (gone). Spikes (8, and on/off 9) are collision class 0 and hit for 2 half-hearts (measured 2026-12-19). On/off spikes: State 0 up, 1 down, 60 updates each; down for good once the plate is pressed (measured 2026-12-22).
 
 ## Pickups and items
 

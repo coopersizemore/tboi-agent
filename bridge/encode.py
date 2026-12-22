@@ -70,7 +70,8 @@ def classify_grid(types: np.ndarray, states: np.ndarray, colls: np.ndarray,
     # Any other solid grid cell: rocks, blocks, statues, key blocks, pillars.
     out[..., CH["rock"]] = blocking & ~shootable & ~is_door & ~wall
     out[..., CH["pit"]] = (colls == COLL_PIT) & ~wall
-    # On/off spikes count as spikes in both states until their State values are known [VERIFY].
+    # On/off spikes count as spikes up (State 0) and down (1): what the policies trained on.
+    # The room controller times its crossings itself (agent/spikes.py).
     out[..., CH["spikes"]] = np.isin(types, (GRID_SPIKES, GRID_SPIKES_ONOFF))
     # Pressure plate State: 0 unpressed, 3 pressed (M1 recording).
     out[..., CH["plate"]] = (types == GRID_PRESSURE_PLATE) & (states != PLATE_PRESSED)

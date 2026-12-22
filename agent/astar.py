@@ -30,7 +30,7 @@ def cost_map(grid: Grid, can_fly: bool = False, through_shootable: bool = True) 
     blocked = (c[..., CH["wall"]] > 0) | (c[..., CH["rock"]] > 0) | (c[..., CH["door_closed"]] > 0)
     if not can_fly:
         blocked |= c[..., CH["pit"]] > 0
-    cost[c[..., CH["spikes"]] > 0] = COST_SPIKES
+    cost[grid.spikes] = COST_SPIKES
     shoot = c[..., CH["shootable"]] > 0
     cost[shoot] = COST_SHOOTABLE if through_shootable else INF
     cost[blocked] = INF

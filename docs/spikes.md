@@ -142,7 +142,7 @@ Several commands return an empty string even when they work, so success has to b
 
 Damage sources in the recordings so far (2 human sessions + the bot's first floor run, 37 hits): projectiles 17, enemy contact 14, grid spikes and curse doors (self-inflicted, `NO_PENALTIES`) 9, creep 1, spiked chest 1, blood donation machine 1 (the bot walked into it).
 
-- **Spike states [VERIFY].** `GRID_SPIKES_ONOFF` (9) showed `State` 0 and 1 while the room was uncleared, and only 1 once cleared. So 1 is probably "retracted" (timed spikes go down when the room is cleared). Regular spikes (8) also show 0 and 1, but grid snapshots are only sent on change, so the counts aren't time-weighted. Check in game: stand next to on/off spikes and watch `State` against the sprite.
+- **Spike states** (on/off spikes resolved 2026-12-22: 0 = up, hurts; 1 = down, safe; see the last section). `GRID_SPIKES_ONOFF` (9) showed `State` 0 and 1 while the room was uncleared, and only 1 once cleared. So 1 is probably "retracted" (timed spikes go down when the room is cleared). Regular spikes (8) also show 0 and 1, but grid snapshots are only sent on change, so the counts aren't time-weighted. Check in game: stand next to on/off spikes and watch `State` against the sprite.
 - **Devil-deal payments** arrive as `DAMAGE_SPIKES | DAMAGE_NO_PENALTIES` with source grid variant 28, in room type 14. They are classified intentional.
 - Grid type 28 appeared in a devil room. It isn't in `GridEntityType` in enums.lua [VERIFY what it is].
 
@@ -264,3 +264,12 @@ Checks the claims of the research report in `reports/` against logged sessions (
   | v24 | 33% | 53% | 47% | 79% |
 
   The sim only had single scattered pits, and v24 playing in it saw `path_none` with enemies alive on 1.7% of steps. With v1.14: 11.0%.
+
+## On/off spikes (2026-12-22)
+
+From the 100-run endless eval (`20261222-014228-ppo-v22-200m`):
+
+- **State 0 is up, 1 is down.** All 7 hits came in state 0. With Isaac's center on the tile and no invincibility: 5 hits in 17 steps at state 0, none in 77 at state 1.
+- **Cycle:** 60 updates up, 60 down. In most rooms all tiles flip together, first 28 updates after entry. In "wave" rooms neighbors flip about 12 updates apart; first flips are at most 58 updates after entry.
+- **They stop** (down) once the room's plate is pressed (13 of 13 visits). In cleared rooms without a plate they can go on cycling (12 of 34).
+- **Timed crossings** (`agent/spikes.py`), in a closed loop with the fitted player physics on the 20 blocked doors and plates of those runs: the old navigator was hit in 42 of 60 crossings (speeds 1.0, 1.3, 1.7), the new one in 0 of 200 (speeds 0.85-2.0; at 1.0 and 1.4 also with movement 10% off). Not yet confirmed in the game.

@@ -14,8 +14,9 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from agent.spikes import SpikeClock
 from bridge import schema as S
-from bridge.encode import CH, ENTITY_FIREPLACE, classify_grid
+from bridge.encode import CH, ENTITY_FIREPLACE, GRID_SPIKES_ONOFF, classify_grid
 
 # GridEntityType / RoomType / PickupVariant values from enums.lua.
 GRID_TRAPDOOR = 17
@@ -94,6 +95,13 @@ class Grid:
     types: np.ndarray     # (h, w) GridEntityType
     states: np.ndarray
     classes: np.ndarray   # (h, w, C) one-hot tile channels (bridge.encode.CH)
+    # (h, w) bool: spikes to keep off. Unlike the encoder's channel, on/off spikes
+    # that are down for good don't count (World keeps this current).
+    spikes: np.ndarray = None
+
+    def __post_init__(self) -> None:
+        if self.spikes is None:
+            self.spikes = self.classes[..., CH["spikes"]] > 0
 
     def tile_of(self, x: float, y: float) -> tuple[int, int]:
         """(col, row) of the tile containing world point (x, y)."""
@@ -108,6 +116,9 @@ class Grid:
 
     def has(self, col: int, row: int, channel: str) -> bool:
         return self.inside(col, row) and bool(self.classes[row, col, CH[channel]])
+
+    def spiky(self, col: int, row: int) -> bool:
+        return self.inside(col, row) and bool(self.spikes[row, col])
 
     def walkable(self, col: int, row: int, can_fly: bool = False) -> bool:
         """Can the player stand on this tile? (Open doors count; obstacles don't.)"""
@@ -187,12 +198,14 @@ class World:
     def __init__(self) -> None:
         self.grid: Grid | None = None
         self.grid_room: int | None = None
+        self.spike_clock: SpikeClock | None = None   # rooms with on/off spikes only
         self.floor = FloorMap()
         self.raw: dict = {}
 
     def reset(self) -> None:
         self.grid = None
         self.grid_room = None
+        self.spike_clock = None
         self.floor = FloorMap()
 
     def update(self, raw: dict) -> None:
@@ -200,11 +213,35 @@ class World:
         room = raw.get("room", {})
         g = parse_grid(room)
         if g is not None:
-            self.grid, self.grid_room = g, room.get("list_idx", room.get("idx"))
+            grid_room = room.get("list_idx", room.get("idx"))
+            self._note_spikes(g, grid_room, int(raw.get("frame", 0)))
+            self.grid, self.grid_room = g, grid_room
+        self._tick_spikes(int(raw.get("frame", 0)))
         stage = int(room.get("stage", 0))
         if stage != self.floor.stage:
             self.floor.reset(stage)
         self.floor.note_room(self.room_id, self.room_type, self.room_clear, self.doors)
+
+    def _note_spikes(self, g: Grid, grid_room: int | None, frame: int) -> None:
+        """A new grid (sent on entry and whenever a tile changes): note the flips."""
+        mask = g.types == GRID_SPIKES_ONOFF
+        old = self.spike_clock
+        if not mask.any():
+            self.spike_clock = None
+        elif (old is None or grid_room != self.grid_room or frame < old.now
+              or not np.array_equal(old.mask, mask)):
+            self.spike_clock = SpikeClock(mask, g.states, frame)
+        else:
+            old.update(g.states, frame)
+
+    def _tick_spikes(self, frame: int) -> None:
+        if self.spike_clock is None or self.grid is None:
+            return
+        g = self.grid
+        plates = g.types == GRID_PRESSURE_PLATE
+        done = bool(plates.any() and (g.states[plates] == PLATE_PRESSED).all())
+        self.spike_clock.tick(frame, done)
+        g.spikes = (g.classes[..., CH["spikes"]] > 0) & ~self.spike_clock.floor
 
     # ----------------------------------------------------------------- room
 

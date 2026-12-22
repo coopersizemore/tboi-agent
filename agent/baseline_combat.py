@@ -24,7 +24,6 @@ from agent.navigation import avoid_spikes, direction_to_shoot
 from agent.physics import predict, step_disp
 from agent.world import Body, Enemy, World
 from bridge import schema as S
-from bridge.encode import CH
 
 HORIZON = 10                 # game updates simulated per candidate move
 PROJ_MARGIN = 10.0           # world units of clearance wanted from projectiles
@@ -369,7 +368,7 @@ class _Threats:
                 # made "push into the wall" look safer than walking away.)
                 x, y = stop
             c, r = g.tile_of(x, y)
-            if g.classes[r, c, CH["spikes"]]:
+            if g.spikes[r, c]:
                 total += SPIKE_COST * w
             for pj in self.projectiles:
                 dx, dy = step_disp(pj.vx, pj.vy, t)

@@ -260,7 +260,7 @@ Kept raw-only on purpose:
 Raw-message details the encoder relies on:
 - `Room:GetGridPosition(0)` is the **center** of tile 0: in the first M1 recording `GetTopLeftPos()` was exactly `g0 + (20, 20)` in every room (1×1, 2×2, L-shaped).
 - Pressure plate `State`: 0 unpressed, 3 pressed (seen changing 0→3 when stepped on).
-- [VERIFY] Creep `Size` approximates its radius (observed sizes 4.7–20). On/off spikes are always treated as spikes (none recorded yet).
+- [VERIFY] Creep `Size` approximates its radius (observed sizes 4.7–20). On/off spikes are encoded as spikes in both states; their `State` is 0 up, 1 down (docs/spikes.md). Encode "up now" and "time to flip" at the next schema bump, with cycling spikes in the sim.
 
 The mod sends the room grid (types, states, collision classes) only when it changes; the encoder keeps the last one.
 
@@ -304,7 +304,7 @@ Each decision step, classify the room into one mode. **Prefer direct API signals
 |---|---|---|
 | `COMBAT` | Room not clear **and** at least one active enemy exists | Hand control to the low-level policy |
 | `WAIT` | Room not clear, **no** active enemies visible (burrowed, submerged or delayed spawns; between ambush waves) | Scripted: stay safe (move away from hazards, center-ish), with a timeout escalating to `STUCK` |
-| `PUZZLE` | Unpressed pressure-plate grid entity exists (`GridEntityType.GRID_PRESSURE_PLATE = 20`; `Room:HasTriggerPressurePlates()` says whether any exist; "pressed" lives in `GridEntity.State`, whose values are undocumented: [VERIFY] by logging them in M1) | Scripted: A* to the plate. Note that some plates spawn enemies or rewards; after pressing, re-classify. |
+| `PUZZLE` | Unpressed pressure-plate grid entity exists (`GridEntityType.GRID_PRESSURE_PLATE = 20`; `Room:HasTriggerPressurePlates()` says whether any exist; "pressed" lives in `GridEntity.State`, whose values are undocumented: [VERIFY] by logging them in M1) | Scripted: A* to the plate. Note that some plates spawn enemies or rewards; after pressing, re-classify. The plate comes before enemies that can't be hurt (stone turrets, Pokies), unless it can't be reached. |
 | `NAVIGATE` | Room clear (or no doors locked by combat), target door chosen by the high level | Scripted: A* to the target door |
 | `BLOCKED` | A* to the target needs a shootable obstacle (poop, fire) | Scripted: line up and shoot it, then `NAVIGATE` |
 | `NEEDS_BOMB` | A* needs a bomb-only obstacle (rock, tinted rock, and similar) | Scripted bomb placement if bombs are available and the high level allows it; else ask the high level for another target |
@@ -313,6 +313,7 @@ Each decision step, classify the room into one mode. **Prefer direct API signals
 
 ### A* details
 - The grid is the full room tile grid, not the egocentric window.
+- **Retracting spikes** (`agent/spikes.py`, 2026-12-22): `World.spike_clock` tracks each tile's flips. When they are the only way, the navigator searches over tile and time, brakes to a stop on the last floor tile, and crosses in one go while they are down. Tiles that have stopped cycling while down are floor. If no crossing fits, it falls back to walking over them (never stuck).
 - Costs: free = 1; shootable obstacle = passable at a cost (it triggers `BLOCKED`); bomb-only = impassable unless the `NEEDS_BOMB` path is allowed; pits impassable unless `can_fly`; spikes high cost (or impassable). Avoid hazards and active projectiles with dynamic cost if needed.
 
 ### Handoff rules
