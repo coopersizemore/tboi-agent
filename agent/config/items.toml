@@ -31,16 +31,21 @@ blocklist = [
   222,  # ANTI_GRAVITY: tears hang while fire is held
   229,  # MONSTROS_LUNG: charge shot
   233,  # TINY_PLANET: orbiting tears
+  258,  # MISSING_NO: rerolls the build every floor (judged bad for the bot, 2026-12-21)
   276,  # ISAACS_HEART: only the trailing heart takes damage; the fighter ignores it
+  281,  # PUNCHING_BAG: decoy familiar (judged bad for the bot, 2026-12-21)
   316,  # CURSED_EYE: charge shot, teleports when hit mid-charge
   329,  # LUDOVICO_TECHNIQUE: steered tear
   358,  # THE_WIZ: diagonal tears
+  378,  # NUMBER_TWO: No. 2 (judged bad for the bot, 2026-12-21)
   394,  # MARKED: target reticle
   395,  # TECH_X: charge shot
+  475,  # PLAN_C: kills the player a few seconds after use (already kept out of room suites)
   579,  # SPIRIT_SWORD: melee charge
   597,  # NEPTUNUS: charge shot
   643,  # REVELATION: charge beam
   678,  # C_SECTION: charge shot
+  721,  # TMTRAINER: turns later items into glitched ones (already kept out of room suites)
 ]
 
 [trinkets]
