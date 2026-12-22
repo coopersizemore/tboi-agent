@@ -21,7 +21,7 @@ from agent.damage import (
 from agent.navigation import Navigator, direction_to_move, direction_to_shoot
 from agent.physics import MAX_VEL_PER_SPEED, predict
 from agent.room_controller import Goal, ItemPolicy, RoomController
-from agent.strategy.scripted import ScriptedStrategy
+from agent.strategy.scripted import TRAPDOOR_WAIT, ScriptedStrategy
 from agent.world import ROOM_BOSS, ROOM_TREASURE, Pickup, World
 from bridge import schema as S
 from bridge.server import Bridge
@@ -262,6 +262,22 @@ def test_strategy_goes_to_boss_then_trapdoor():
     trap = {(7, 6): (17, 1, 0)}
     w.update(floor_obs(1, [door(2, 0)], room={"type": ROOM_BOSS, "grid": grid_1x1(trap)}))
     assert strat.goal(w, step=4).kind == "trapdoor"
+
+
+def test_strategy_leaves_a_boss_room_without_trapdoor_for_the_other_boss():
+    # Curse of the Labyrinth: the first boss room of an XL floor never gets a trapdoor.
+    strat = ScriptedStrategy(ItemPolicy.load().allowed_rooms)
+    w = World()
+    w.update(floor_obs(0, [door(0, 1, ROOM_BOSS), door(2, 2)]))
+    w.update(floor_obs(2, [door(0, 0), door(2, 5, ROOM_BOSS)]))   # a second boss room
+    w.update(floor_obs(0, [door(0, 1, ROOM_BOSS), door(2, 2)]))
+    w.update(floor_obs(1, [door(2, 0)], room={"type": ROOM_BOSS}))
+    assert strat.goal(w, step=10).kind == "idle"                  # waits for a trapdoor first
+    assert strat.goal(w, step=10 + TRAPDOOR_WAIT - 1).kind == "idle"
+    g = strat.goal(w, step=10 + TRAPDOOR_WAIT)
+    assert g.kind == "door" and g.target_room == 5 and g.slot == 2
+    w.update(floor_obs(0, [door(0, 1, ROOM_BOSS), door(2, 2)]))   # on the way: not back to 1
+    assert strat.goal(w, step=400).target_room == 5
 
 
 def test_strategy_skips_locked_door_without_key_and_blacklists_failures():
