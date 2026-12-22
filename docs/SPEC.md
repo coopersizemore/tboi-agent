@@ -861,7 +861,9 @@ The v1.11 sim only had axis chargers: wander, then charge when lined up within ~
   | v24 final | 80.3% / 1.22 / 8.9% | 71.7% / 1.82 / 14.3% |
   | v24 `best.npz` | 81.0% / 1.27 / 8.1% | 72.4% / 1.92 / 14.6% |
 
-  The largest sim step since v13: about 16% fewer hits on both room sets, +3-4 points of clears, faster rooms (295 vs 317 steps). Fine-tunes had been stopped at 200M because their curves looked flat early; this one says the gains were still there, just slow. Real-game check pending.
+  The largest sim step since v13: about 16% fewer hits on both room sets, +3-4 points of clears, faster rooms (295 vs 317 steps). Fine-tunes had been stopped at 200M because their curves looked flat early; this one says the gains were still there, just slow.
+
+  **In the real game v24 = v22** (rooms-wide, 3 runs, no r040; `eval/baselines/rooms-wide-ppo-v24/`): 148/177 vs. 147/177 clears, bosses 17/33 both, 1.54 vs. 1.56 hits per room (p = 1.00 / 0.94). A sixth fewer hits in the sim bought nothing measurable, so more steps on an unchanged sim is not the way forward: what limits the policy is what the sim leaves out. v22 stays the best fighter.
 
 - **Sim v1.14 and v25** (2026-12-22; measurements in `docs/spikes.md` "Sim v1.14"). Four mechanics, each measured in the logs first:
   - Pit lakes (12% of rooms that aren't an L or a corridor maze): a band of pits across the room or along a wall, with some shooters stranded on the far side.

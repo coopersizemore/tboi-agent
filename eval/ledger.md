@@ -1,6 +1,6 @@
 # Checkpoint ledger
 
-Generated 2026-12-21 18:27 by `python -m eval.ledger`. Real-game results are the source of truth; sim numbers are each run's own training sim (not comparable across sim versions).
+Generated 2026-12-22 14:20 by `python -m eval.ledger`. Real-game results are the source of truth; sim numbers are each run's own training sim (not comparable across sim versions).
 
 ## Policies
 
@@ -24,11 +24,22 @@ Generated 2026-12-21 18:27 by `python -m eval.ledger`. Real-game results are the
 | `ppo-v20-200m` | ppo | ppo-v19-200m | sim n_enemies=[1, 7], max_steps=900 | 2ef3da5 | 82.8% / 1.27 / 5.5% | - |
 | `ppo-v21-200m` | ppo | ppo-v20-200m | sim n_enemies=[1, 7], max_steps=900 | deab8b4 | 82.2% / 1.29 / 6.1% | - |
 | `ppo-v22-200m` | ppo | ppo-v20-200m | sim n_enemies=[1, 7], max_steps=900 | 2a9520e | 82.4% / 1.41 / 6.1% | - |
-| `ppo-s13-500m` | ppo | scratch | sim n_enemies=[1, 7], max_steps=900 | 792476a | - | - |
+| `ppo-s13-500m` | ppo | scratch | sim n_enemies=[1, 7], max_steps=900 | 792476a | 61.5% / 2.12 / 13.1% | - |
+| `ppo-v23-200m` | ppo | ppo-v22-200m | sim n_enemies=[1, 7], max_steps=900 | c78b90f | 74.4% / 1.38 / 7.0% | - |
+| `ppo-v24-1200m` | ppo | ppo-v22-200m | sim n_enemies=[1, 7], max_steps=900 | 23550ba* | 84.6% / 1.27 / 4.9% | - |
+| `ppo-v25-1200m` | ppo | ppo-v24-1200m | sim n_enemies=[1, 7], max_steps=900 | 35daf9e | 79.7% / 1.46 / 7.0% | - |
 
 ## Room suite (real game)
 
 Pooled over runs; normal and boss as cleared/played.
+
+### Challenges rooms-wide-train: r001-r120 (120)
+
+| policy | runs | cleared | normal | boss | hits/room | deaths | timeouts |
+|---|---|---|---|---|---|---|---|
+| `ppo-v22-200m` | 1 | 106/118 (90%) | 91/94 | 15/24 | 1.62 | 10 | 1 |
+| `ppo-v22-200m-shield` | 1 | 101/118 (86%) | 90/94 | 11/24 | 1.55 | 16 | 0 |
+| `ppo-v20-200m` | 1 | 101/118 (86%) | 89/94 | 12/24 | 1.82 | 15 | 0 |
 
 ### Challenges rooms-wide: r001-r012 (12)
 
@@ -36,10 +47,17 @@ Pooled over runs; normal and boss as cleared/played.
 |---|---|---|---|---|---|---|---|
 | `scripted` | 1 | 8/12 (67%) | 8/10 | 0/2 | 2.33 | 4 | 0 |
 
+### Challenges rooms-wide: r001-r019 (19)
+
+| policy | runs | cleared | normal | boss | hits/room | deaths | timeouts |
+|---|---|---|---|---|---|---|---|
+| `ppo-s13-500m` | 1 | 14/19 (74%) | 13/16 | 1/3 | 1.89 | 5 | 0 |
+
 ### Challenges rooms-wide: r001-r060 (60)
 
 | policy | runs | cleared | normal | boss | hits/room | deaths | timeouts |
 |---|---|---|---|---|---|---|---|
+| `ppo-v24-1200m` | 3 | 148/180 (82%) | 131/144 | 17/36 | 1.57 | 30 | 1 |
 | `ppo-v22-200m` | 3 | 147/180 (82%) | 130/144 | 17/36 | 1.59 | 32 | 0 |
 | `ppo-v20-200m` | 3 | 147/180 (82%) | 130/144 | 17/36 | 1.71 | 33 | 0 |
 | `ppo-v19-200m` | 3 | 145/180 (81%) | 131/144 | 14/36 | 1.72 | 32 | 2 |
@@ -48,6 +66,7 @@ Pooled over runs; normal and boss as cleared/played.
 | `ppo-v17-200m` | 3 | 140/180 (78%) | 124/144 | 16/36 | 1.88 | 37 | 2 |
 | `ppo-v18-200m` | 3 | 139/180 (77%) | 128/144 | 11/36 | 1.85 | 38 | 1 |
 | `ppo-v16-200m` | 3 | 138/180 (77%) | 125/144 | 13/36 | 2.03 | 39 | 0 |
+| `ppo-s13-500m` | 1 | 46/60 (77%) | 43/48 | 3/12 | 2.40 | 13 | 0 |
 | `ppo-v15-200m` | 3 | 137/180 (76%) | 123/144 | 14/36 | 1.98 | 40 | 1 |
 | `ppo-v14-200m` | 3 | 134/180 (74%) | 124/144 | 10/36 | 2.06 | 43 | 0 |
 | `ppo-v13-200m` | 2 | 87/118 (74%) | 81/96 | 6/22 | 2.26 | 29 | 0 |
@@ -95,6 +114,9 @@ Pooled over runs; normal and boss as cleared/played.
 | policy | seeds per run | runs | success | hits/room |
 |---|---|---|---|---|
 | `ppo-v17-200m` | 10 | 1 | 6/10 | 0.31 |
+| `ppo-v22-200m` | 1 | 1 | 0/1 | 0.57 |
+| `ppo-v22-200m` | 10 | 1 | 0/10 | 0.22 |
+| `ppo-v22-200m` | 100 | 1 | 0/100 | 0.42 |
 | `scripted` | 2 | 2 | 0/4 | 0.63 |
 | `scripted` | 10 | 6 | 20/60 | 0.39 |
 
