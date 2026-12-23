@@ -1,6 +1,6 @@
 # Checkpoint ledger
 
-Generated 2026-12-22 14:20 by `python -m eval.ledger`. Real-game results are the source of truth; sim numbers are each run's own training sim (not comparable across sim versions).
+Generated 2026-12-22 23:44 by `python -m eval.ledger`. Real-game results are the source of truth; sim numbers are each run's own training sim (not comparable across sim versions).
 
 ## Policies
 
@@ -27,7 +27,7 @@ Generated 2026-12-22 14:20 by `python -m eval.ledger`. Real-game results are the
 | `ppo-s13-500m` | ppo | scratch | sim n_enemies=[1, 7], max_steps=900 | 792476a | 61.5% / 2.12 / 13.1% | - |
 | `ppo-v23-200m` | ppo | ppo-v22-200m | sim n_enemies=[1, 7], max_steps=900 | c78b90f | 74.4% / 1.38 / 7.0% | - |
 | `ppo-v24-1200m` | ppo | ppo-v22-200m | sim n_enemies=[1, 7], max_steps=900 | 23550ba* | 84.6% / 1.27 / 4.9% | - |
-| `ppo-v25-1200m` | ppo | ppo-v24-1200m | sim n_enemies=[1, 7], max_steps=900 | 35daf9e | 79.7% / 1.46 / 7.0% | - |
+| `ppo-v25-1200m` | ppo | ppo-v24-1200m | sim n_enemies=[1, 7], max_steps=900 | 35daf9e | 83.0% / 1.17 / 3.7% | - |
 
 ## Room suite (real game)
 
@@ -57,6 +57,7 @@ Pooled over runs; normal and boss as cleared/played.
 
 | policy | runs | cleared | normal | boss | hits/room | deaths | timeouts |
 |---|---|---|---|---|---|---|---|
+| `ppo-v25-1200m` | 3 | 151/180 (84%) | 131/144 | 20/36 | 1.53 | 29 | 0 |
 | `ppo-v24-1200m` | 3 | 148/180 (82%) | 131/144 | 17/36 | 1.57 | 30 | 1 |
 | `ppo-v22-200m` | 3 | 147/180 (82%) | 130/144 | 17/36 | 1.59 | 32 | 0 |
 | `ppo-v20-200m` | 3 | 147/180 (82%) | 130/144 | 17/36 | 1.71 | 33 | 0 |
@@ -70,6 +71,8 @@ Pooled over runs; normal and boss as cleared/played.
 | `ppo-v15-200m` | 3 | 137/180 (76%) | 123/144 | 14/36 | 1.98 | 40 | 1 |
 | `ppo-v14-200m` | 3 | 134/180 (74%) | 124/144 | 10/36 | 2.06 | 43 | 0 |
 | `ppo-v13-200m` | 2 | 87/118 (74%) | 81/96 | 6/22 | 2.26 | 29 | 0 |
+
+Sim (`20261222-220615.json`) vs real over 3 policies, Kendall's tau (+1 = same order): hits per room +1.00, clear rate +1.00.
 
 ### Challenges rooms: r001-r010 (10)
 
@@ -117,6 +120,7 @@ Pooled over runs; normal and boss as cleared/played.
 | `ppo-v22-200m` | 1 | 1 | 0/1 | 0.57 |
 | `ppo-v22-200m` | 10 | 1 | 0/10 | 0.22 |
 | `ppo-v22-200m` | 100 | 1 | 0/100 | 0.42 |
+| `ppo-v24-1200m` | 28 | 1 | 0/28 | 0.41 |
 | `scripted` | 2 | 2 | 0/4 | 0.63 |
 | `scripted` | 10 | 6 | 20/60 | 0.39 |
 
