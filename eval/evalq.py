@@ -206,7 +206,7 @@ class Store:
                 jid, n = f"{base}-{n}", n + 1
             spec = {"id": jid, "protocol": pid, "policy": policy, "options": options,
                     "name": name, "against": against, "after": after, "hold": False,
-                    "units": int(units or p["units"]), "commit": commit,
+                    "units": min(int(units or p["units"]), p["units"]), "commit": commit,
                     "policy_sha": file_sha(self.root / policy), "added": time.time(),
                     "order": max((j["order"] for j in jobs), default=0) + 1}
             write_json(self.home / "jobs" / f"{jid}.json", spec)
@@ -218,7 +218,9 @@ class Store:
             if self.conf["protocol"][pid].get("play_baseline") and against:
                 f = fighters[against[0]]
                 waiting = any(j["protocol"] == pid and j["policy"] == f["policy"]
-                              and not j["options"] and j["status"] in OPEN for j in self.jobs())
+                              and not j["options"] and j["status"] in OPEN
+                              and j["units"] >= self.conf["protocol"][pid]["units"]
+                              for j in self.jobs())
                 if not waiting and not self.results(against[0], pid):
                     put(pid, f["policy"], [], [])
             previous = put(pid, policy, options, against, previous)["id"]
@@ -231,8 +233,9 @@ class Store:
         f = self.conf["fighter"][fighter]
         dirs = [p for g in f.get("results", {}).get(protocol, []) for p in sorted(self.root.glob(g))
                 if (p / "results.jsonl").exists()]
+        full = self.conf["protocol"][protocol]["units"]          # not from a short try-out
         for j in self.jobs():
-            if (j["protocol"], j["policy"], j["options"], j["status"]) == (
+            if j["units"] >= full and (j["protocol"], j["policy"], j["options"], j["status"]) == (
                     protocol, f["policy"], [], "done"):
                 dirs += [self.root / d for d in j["results"]]
         return dirs

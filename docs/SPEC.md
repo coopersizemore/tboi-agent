@@ -540,7 +540,17 @@ Every policy is compared against (a) the scripted baseline combat bot (M2) and (
 
 A single 10-seed run can't rank two policies: the same code scored 6/10 and 2/10. Compare at least 3 runs per policy with `python -m eval.aggregate` (Fisher exact test on success, permutation test on hits per room, per-seed table). Room suites are compared room by room instead (`eval/paired.py`, 2026-12-22): sign-flip test and 95% interval on the per-room differences. Against 11/30, a policy needs about 20/30 to be clearly better on success, so the room suite (§14.1) carries most of the comparison.
 
-### 14.4 Evaluation plan from the seq family on (2026-12-23; not built yet, tasks V1-V7)
+### 14.4 Standard evals and the eval queue (2026-12-23)
+
+**Built:** the health budget (V1), the gauntlet (V2), same-seed evals (V3), the queue with its protocols and dashboard page (V8). Still a plan: late starts (V4), item trials (V5), the planner's tests (V7).
+
+**How evals run now.** There is one game, and evals, takeovers and test sessions compete for it. So:
+- *One queue has the game* (`eval/evalq.py`, the dashboard's Queue page). It plays a frozen copy of the code, picks up where it stopped after an interruption, gets the game going again after a prompt, and says when it needs a person. "Give me the game after this run" frees it without losing anything.
+- *Three standard protocols* (`eval/protocols.toml`), each with its size and decision rule written down before it's played: room check (30 min), gauntlet (75 min), endless (up to 19 h). `candidate` runs all three and drops a policy that comes out clearly worse at any step, so most candidates cost two hours, not a day.
+- *Verdicts are computed, not eyeballed* (`eval/verdict.py`): better, worse, or no clear difference with the range the true one is likely in.
+- *Sizes come from a calculation* (`eval.power`), not from when somebody stopped the last one. 75 endless runs on shared seeds show a difference of about 0.6 stages; 50 show 0.7, 100 show 0.5 for another 6 hours. 40 gauntlets show about 0.9 rooms (resampling real rooms-wide rooms: v22 4.1 rooms of 8, v25 5.3).
+
+**When something new needs measuring,** add a `[[protocol]]`: the question it decides, a suite that exercises the new part, the one measure that decides, and a size from `eval.power`. The queue, the page and the verdicts then handle it. If the measure is new, add its judge to `eval/verdict.py`. Retire a suite when most of its rooms always come out the same, as rooms-wide's normal rooms do.
 
 **Why change.** What the past evals showed (numbers and method: `docs/spikes.md` "What past evals could show"):
 
@@ -553,14 +563,16 @@ A single 10-seed run can't rank two policies: the same code scored 6/10 and 2/10
 | Two endless baselines went stale because the controller changed between them (v22's first 100 runs, v24's 28) | Both sides play the same code, and the same seeds |
 | Every sim gain since v20 was larger than the real one. Half of v25's 8-room sim runs end on the time limit; in the real game 0 of its 29 failed rooms did | Sim scores choose what to try in the game, never what to adopt. Find out what times out there (T13) |
 
-**The idea: a health budget.** How far a run gets is the health he starts with, plus what he finds, minus what fights and mistakes cost. Each part of the bot owns one line, and is judged on that line first:
+**The idea: a health budget** (`python -m eval.budget <results> [--vs <later>]`). How far a run gets is the health he starts with, plus what he finds, minus what fights and mistakes cost. Each part of the bot owns one line, and is judged on that line first:
 
 | Part | Its line | Baseline (v22, `4239959`) |
 |---|---|---|
-| Fighter (seq policies) | Half hearts lost per fight, at a fixed mix of stages; boss fights apart | 0.51 normal, 1.5 boss |
-| Controller | Half hearts lost outside fights (`eval.run_report` areas) | see its baseline README |
-| Planner | Half hearts gained per floor, minus what its errands cost | 3.3 gained |
-| Everything together | Stage reached, rooms per run | 3.13; 46 |
+| Fighter (seq policies) | Half hearts lost per fight, at a fixed mix of stages; boss fights apart | 0.44 normal, 1.55 boss |
+| Controller | Half hearts lost outside fights, per 10 rooms | 0.29 |
+| Planner | Half hearts gained per floor, minus what its errands cost | 2.7 gained |
+| Everything together | Stage reached, rooms per run | 3.13; 47 |
+
+It separates the parts: between v22's two endless evals only the controller changed, and only its line moved much (0.60 → 0.29, p = 0.001; fights 0.46 → 0.44, p = 0.61).
 
 A survival model fitted to the logs (S12's run simulator) turns the lines into an expected stage. If the lines improve and the stage doesn't, the model is missing something, and that is worth knowing.
 
@@ -569,13 +581,13 @@ A survival model fitted to the logs (S12's run simulator) turns the lines into a
 | Rung | What | Cost | Passes if |
 |---|---|---|---|
 | 0. Sim | `train.sim_eval --sequence 8`: deaths and hits per room, time limits apart | minutes, no game | Better than the default |
-| 1. Smoke | Rooms-wide, 1 run | 28 min | Not clearly worse, normal and boss rooms apart |
-| 2. Gauntlet (V2) | 24 fixed runs of 8 rooms in the real game, health carried over, from 3 hearts: the sim's test, for real | about 1 h (estimate) | Fewer half hearts lost per fight, paired by gauntlet |
-| 3. Endless | Same seeds as the default, same code | 9-15 min a run | See "Deciding" |
+| 1. Room check (`smoke`) | Rooms-wide, 1 run | 30 min | Not clearly worse, normal and boss rooms apart |
+| 2. Gauntlet (`gauntlet`) | 40 fixed runs of 8 rooms in the real game, health carried over, from 3 hearts: the sim's test, for real. Stages 1, 2, 2, 3, 4, 4, 5, then a boss on 5; 9 items on the way; rooms no other suite uses | about 75 min (estimate) | Not clearly worse in rooms cleared, paired by gauntlet |
+| 3. Endless (`endless`) | The seeds the default played, same controller code | 9-15 min a run, up to 75 | See "Deciding" |
 
 **Seq policies.**
-- *Same seeds:* `ppo-seq1` replays v25's 53 seeds. Only the encoder and policy code changed since v25's run, and older policies act the same under it, so v25's half needn't be played again.
-- *Behaviour check:* does he take fewer risks when it matters? Share of fight steps within 1.5 tiles of an enemy, by health at the start of the fight. v22 already does this a little: 10.6% at 3 half hearts or less, 15.4% at 7 or more. Sequence training should lower both, and widen the gap. If only the first room of a gauntlet improves, it learned something else.
+- *Same seeds:* `ppo-seq1` replays v25's 75 seeds. Only the encoder and policy code changed since v25's run, and older policies act the same under it, so v25's half needn't be played again.
+- *Behaviour check:* does he take fewer risks when it matters? Share of fight steps within 1.5 tiles of an enemy, by health at the start of the fight. v22 already does this a little: 10.6% at 3 half hearts or less, 15.4% at 7 or more. Sequence training should lower both, and widen the gap. (Both are lines of the health budget.) If only the first room of a gauntlet improves, it learned something else.
 - *The gauntlet mirrors the sim's test,* so it also tells whether the sim ranks policies correctly (T7's question).
 
 **Late starts (V4).** Only 19% of v22's runs reach stage 5, so endless says little about late floors. Start runs at stage 4 or 5 with the items and health of real runs that got there, taken from the logs. Same seeds for both sides. Never mixed with stage-1 starts. Setting his health needs a mod command [VERIFY].
@@ -592,10 +604,10 @@ A survival model fitted to the logs (S12's run simulator) turns the lines into a
 - *Take it off the blocklist* when the rule clears faster than normal tears and doesn't lose more health. With 60 rooms a side only a large rise in damage would show, so watch it in endless too.
 - *Also for the planner:* the same trial on any item gives a measured value for `item_values.toml`, 15-20 minutes each. Start with the items he sees most and whose value is least certain.
 
-**A human reference (V6).** The user plays the 24 gauntlets once. The gap to the bot per kind of room says where training still pays; rooms where the user loses as much aren't worth chasing.
+**A human reference (V6).** The user plays the gauntlets once (`eval.run_rooms --human --suite eval/suites/gauntlet.toml`; it's logged to `data/human`, which no training set reads). The gap to the bot per kind of room says where training still pays; rooms where the user loses as much aren't worth chasing.
 
 **Deciding.**
-- Write down the main number, the number of runs and the looks *before* starting. Looks at 25 and 50 seeds stop early only at p < 0.005, the last at 100 counts at p < 0.05. Past evals were stopped when the game was needed, which is fine for freeing the game but not for calling a winner.
+- Write down the main number, the number of runs and the looks *before* starting. For endless: 75 seeds, with looks at 25 (stop at p < 0.0005) and 50 (p < 0.014) and the last test at p < 0.045, which together keep false alarms at 5%. It also stops at 50 if the candidate isn't ahead: its chance of still ending up clearly better is about 3%. Past evals were stopped when the game was needed, which is fine for freeing the game but not for calling a winner.
 - *Adopt* when the part's own line improves and stage reached isn't worse. *Keep the default* when neither moves: several "not clearly better" adoptions in a row can drift.
 - Always also compare with a fixed reference (v22 until seq1 is decided).
 - *Fresh rooms:* rooms-wide has judged every version since v13. Make the gauntlets from rooms it doesn't use, and draw new ones about every 5 adopted versions.

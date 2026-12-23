@@ -262,6 +262,13 @@ def test_the_policy_to_beat_plays_first_once(store):
     assert mine["policy"] == "runs/new/best.npz"
 
 
+def test_a_short_try_out_is_not_a_baseline(store):
+    [short] = store.add("duel", "runs/old", units=1)
+    store.save_state({**store.job(short["id"]), "status": "done", "results": ["base/smoke"]})
+    assert store.results("old", "duel") == []
+    assert len(store.add("duel", "runs/new")) == 2
+
+
 def test_a_replay_waits_for_its_seeds(store):
     for f in (store.root / "base" / "endless").iterdir():
         f.unlink()
