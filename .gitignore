@@ -20,3 +20,7 @@ Thumbs.db
 
 # Eval reports
 eval/results/
+
+# Local reports and research notes
+/reports/
+/research_notes/

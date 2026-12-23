@@ -42,8 +42,8 @@ An autonomous agent that plays **The Binding of Isaac: Repentance+** through a L
 │  └───────────────────────┘                            │                │
 │                                         ┌─────────────▼─────────────┐  │
 │                                         │ Controller stack          │  │
-│                                         │  High:  strategy (LLM,    │  │
-│                                         │         scripted at first)│  │
+│                                         │  High:  strategy (scoring │  │
+│                                         │         planner + tables) │  │
 │                                         │  Mid:   room controller   │  │
 │                                         │         (scripted, A*)    │  │
 │                                         │  Low:   combat policy     │  │
@@ -62,7 +62,7 @@ An autonomous agent that plays **The Binding of Isaac: Repentance+** through a L
 
 | Tier | Implementation | Owns | Does not own |
 |---|---|---|---|
-| **High** | Scripted rules first, LLM later (§10) | Which room to go to next, item pickup decisions, deals, shops, intentional damage (curse doors and similar), blocklist enforcement, D6 rerolls | Anything frame-by-frame |
+| **High** | Scripted rules now, then a scoring planner over knowledge tables written offline (§10) | Which room to go to next, item pickup decisions, deals, shops, intentional damage (curse doors and similar), blocklist enforcement, D6 rerolls | Anything frame-by-frame |
 | **Mid** | Scripted room controller (§9) | Room classification into modes, navigation (A*), puzzles (pressure plates), clearing blockages (shooting poop and fire, scripted bombs), post-clear pickup cleanup, handoff to and from the low level | Fighting |
 | **Low** | Learned policy (§12) | Movement and shooting while enemies are active | Leaving the room, items, bombs |
 
@@ -327,22 +327,29 @@ Each decision step, classify the room into one mode. **Prefer direct API signals
 
 ## 10. High level (`agent/strategy/`)
 
-Starts as a **scripted placeholder** behind a stable interface, so an LLM can replace it later without touching other tiers.
+**Approach (decided 2026-12-22; not built yet): an LLM writes the strategy offline, it doesn't play it.** During a run, a deterministic planner lists the legal options, scores them and takes the best. The knowledge behind the scores is written ahead of time with Claude Code and committed as data. No paid API, and no LLM call during play unless the gate in M7 (§16) is passed. The options compared and the evidence are in `reports/Agent strategy - options and recommendation.md`.
+
+**Today's code is still the scripted v0:** explore all reachable normal rooms, then treasure room, then boss. Take every non-blocklisted item, skip devil and angel deals, avoid curse rooms and intentional damage. Its interface (`agent/strategy/base.py`) has only `reset`, `goal` and `report`, and the mod blocks the bomb, active-item and card buttons in control mode (`mod/input.lua`).
+
+**Planned interface.** The planner sits behind `Strategy`, so the other tiers don't change:
 
 ```python
-class Strategy(Protocol):
-    def next_target_room(self, level_summary) -> RoomRef: ...
-    def pickup_decision(self, item_info, run_summary) -> bool: ...
-    def allow_bomb(self, context) -> bool: ...
-    def pickup_policy(self, run_summary) -> PickupPolicy: ...
-    def intentional_damage_ok(self, context) -> bool: ...   # curse doors and similar
+@dataclass
+class Option:
+    skill: str                # "take", "reroll", "buy", "bomb", "goto", "use_active", "skip"
+    args: dict
+    cost: Resources           # coins, bombs, keys, half hearts, seconds
+    gain: dict[str, float]    # e.g. {"heal": 2} or {"item": 41}
+
+class Chooser(Protocol):
+    def choose(self, d: Decision) -> tuple[int, str]: ...   # option index, reason
 ```
 
-The scripted v0: explore all reachable normal rooms, then treasure room, then boss. Take every non-blocklisted item, skip devil and angel deals, avoid curse rooms and intentional damage, use bombs only when required for progress.
-
-The LLM version is deferred: model choice, local serving and prompting vs. fine-tuning are open (§18). The level summary comes from the level/room-descriptor API [VERIFY].
-
-The code's interface (`agent/strategy/base.py`) has only `reset`, `goal` and `report`. `pickup_decision` and the rest above are not implemented yet; §10.1 step 3 adds `pickup_decision`.
+- **A decision is a menu.** Every chooser (v0's rules, the planner, a possible LLM) picks from the same list of legal options, so none can choose an illegal or invented action. A new ability adds options and leaves the existing logic alone.
+- **One unit.** Scores are in expected half hearts: value gained − resources spent − health risked − time spent. The blocklist (§8) removes options before scoring.
+- **Skills report back.** Each skill checks that it can start, has a time limit, and says whether it worked. Two failures blacklist that target for the floor [DEFAULT]. Combat always interrupts.
+- **Every decision is logged:** state, options, scores, choice and reason. Reviews, tuning and any LLM comparison use this log.
+- **Fair map knowledge [DEFAULT].** The planner uses only what a player could see. The mod's door data also shows secret rooms the bot hasn't found; that is logged for scoring, not used to decide.
 
 ### 10.1 Item awareness and build strategy (design, 2026-12-21; not started)
 
@@ -350,8 +357,8 @@ Goal: the bot knows which items it holds, uses them well, and avoids items that 
 
 | Tier | Question | What it needs to know | Source |
 |---|---|---|---|
-| High | Which items to take, reroll, buy or trade for | What items do, how they combine, and what each is worth to **this** bot | Item database (§10.1.2) + per-bot item value table (§10.1.3), then an LLM (M7) |
-| High / mid | When to fire the active item | Timing judgment (save it for the boss, use it when cornered) | Rules, then the LLM (§10.1.4) |
+| High | Which items to take, reroll, buy or trade for | What items do, how they combine, and what each is worth to **this** bot | Item database (§10.1.2) + item value table (§10.1.3), scored by the planner |
+| High / mid | When to fire the active item | Timing judgment (save it for the boss, use it when cornered) | A "when to use" entry per active in the value table (§10.1.4) |
 | Low | How to fight with the current build | The build's **observable effects**, not item names | Friendly-entity observation + sim mechanic families (§10.1.5) |
 
 #### 10.1.1 Run state
@@ -359,21 +366,22 @@ Goal: the bot knows which items it holds, uses them well, and avoids items that 
 - Item IDs stay out of the low-level observation (§10.1.5).
 
 #### 10.1.2 Item database (`data/items/items.json`)
-The bot builds it; nobody writes it by hand.
-- **Metadata:** `eval.catalog` already harvests id, type, quality, hidden, name key and the quest tag through `Isaac.GetItemConfig():GetCollectible(id)` (verified). Extend it with `Tags` and max charges for actives. [VERIFY] whether item pools are readable through the API, or need `itempools.xml` from extracted resources. `Name` is a `#..._NAME` localization key, so the display name and description need a lookup table [VERIFY source].
+Scripts build it; nobody writes it by hand. (The values in §10.1.3 are written.)
+- **Metadata:** `eval.catalog` already harvests id, type, quality, hidden, name key and the quest tag through `Isaac.GetItemConfig():GetCollectible(id)` (verified). Extend it with `Tags` and max charges for actives. [VERIFY] whether item pools are readable through the API, or need `itempools.xml` from extracted resources. `Name` is a `#..._NAME` localization key, so the display name and description come from the text source below.
 - **Measured effects** (`tools/item_profile.py`): give each item in a fixed test room (`giveitem c<id>`) on a fresh run and record what changes: the five stats, tear flags, weapon type, familiars spawned (variant, orbit radius and speed), tears per shot and their spread, active charge. Each item gets a mechanic-family vector (§10.1.5), or "unmapped". This covers every item with no per-item code, and can rerun after a game update.
-- **Text:** a short description per item and known bad combinations, for the LLM's prompt (source open, §18). It is a prior. Measurements override it.
+- **Text:** a short description per item, used when writing the value table (§10.1.3). Source: the External Item Descriptions mod in the game's `mods` folder (`descriptions/{ab+,rep,rep+}/en_us.lua`), which covers all 717 non-hidden items in the catalog. A script reads the files, so the mod can stay disabled. It has no licence file, so generate the text locally and don't commit it (`data/` is gitignored). Text is a prior. Measurements override it.
 
-#### 10.1.3 Per-bot item value table (`eval/item_values.json`)
-What an item is worth depends on whether this bot can use it more than on its general strength: Brimstone is top-tier for a human and useless to a fighter that never releases the fire button. So value is measured, not assumed.
-- **From existing runs:** every eval run and session logs the held item set (§10.1.1). Regress per-room outcomes (hits, clear time, death) on the items held, controlling for floor and boss rooms. Pairs that occur together often enough get an interaction term; these are the "this ruins the build" signals. The room suites' random 2×depth items already give a spread of item sets.
-- **Targeted:** forced-item room challenges (the same rooms with and without `giveitem`). Prioritize items by how often they appear in treasure and boss pools, and by quality.
-- Values belong to a fighter checkpoint. A new policy starts from its predecessor's table and is re-measured on the most common items.
-- The hand-written blocklist (§8) becomes the special case: items whose measured value is catastrophic. It stays as written until the table exists.
+#### 10.1.3 Item value table (`agent/config/item_values.toml` [DEFAULT])
+What an item is worth depends on whether this bot can use it more than on its general strength: Brimstone is top-tier for a human and useless to a fighter that never releases the fire button. Values are **written offline first, then corrected by measurement**. Measuring each item from runs alone can't work: 100 endless runs showed 391 pedestals (the starting D6 aside) with 232 different items, so most items are seen once.
+- **Written:** Claude Code writes one entry per item from its text and quality (§10.1.2), plus measured effects once the profiler exists: a value for this bot, tags (health, damage, flight, self-harm, changes firing), when to use it if it is an active, and a one-line reason. The user reviews it before it plays. The table is committed. Cards, pills, trinkets and special rooms get the same kind of table.
+- **Measured, by family:** every eval run and session logs the held item set (§10.1.1). Regress per-room outcomes (hits, clear time, death) on item *families* (health, damage, flight, homing), controlling for floor and boss rooms, and let the results nudge the written values. Be cautious with damage items: the 100-run endless eval showed no visible link between more damage and fewer hits.
+- **Targeted:** forced-item room challenges (the same rooms with and without `giveitem`) for single items whose value matters and is in doubt. Prioritize by how often they appear in treasure and boss pools.
+- Measured corrections belong to a fighter checkpoint. A new policy starts from its predecessor's and is re-measured on the most common families.
+- The hand-written blocklist (§8) stays, and overrides the table.
 
 #### 10.1.4 High-level decisions
-- **`pickup_decision(item, build)`**, and likewise rerolls, deals, shop purchases and active-item swaps: the LLM's prior (database text and the current build) combined with the measured value from the table. Scripted version before M7: take an item if its measured value is above a threshold, or if it is unmeasured and not blocklisted. Each decision logs its reason, for eval.
-- **Active items:** when to fire one is decided by the high level or the room controller; executing it is one button press. Only actives that need aiming or timing inside a fight go through the learned `use_active` head (§7.3 allowlist, extended by measured value).
+- **Item choices** (take, skip, reroll, buy, deal, swap the active) are options for the planner (§10), scored with the value table and the current build. Swap the active item only for a clear gain: 40 of 100 endless runs swapped away the D6 they started with, often for a quality-0 item. None could use it, because the mod blocks the button.
+- **Active items:** when to fire one is decided by the high level or the room controller, from the table's "when to use" entry; executing it is one button press ([VERIFY] that injected presses of the bomb, active and card buttons work). Only actives that need aiming or timing inside a fight go through the learned `use_active` head (§7.3 allowlist, extended by measured value).
 
 #### 10.1.5 Low level: adapt to effects, not names
 - **Observation:** a padded set of friendly entities (familiars and orbitals: relative position, velocity, radius, a blocks-shots flag, mask). It is a new array, so it bumps the schema and policies retrain. Add a build summary as appended player features (tears per shot, spread, homing strength, tears that wrap around the room, orbital count and radius); appended features let old policies load (§7.1). Extraction drops familiars today (`mod/extract.lua`).
@@ -381,10 +389,10 @@ What an item is worth depends on whether this bot can use it more than on its ge
 - The policy won't learn the best play for a unique item. It learns general rules (let blockers absorb shots, aim less precisely with homing). Takeover corrections (§12.4) cover the important items the families get wrong.
 
 #### 10.1.6 Order
-1. Run-state logging (§10.1.1) and the extended metadata harvest.
-2. The profiler, producing the database.
-3. The value table from existing and new eval runs; `pickup_decision` added to `Strategy`, the scripted strategy using the table.
-4. LLM pickups, deals and active timing (M7).
+1. Run-state logging (§10.1.1), the extended metadata harvest and the item text.
+2. The written value table, used by the planner for take, skip, reroll and swap (M7 step 3).
+3. The profiler, adding measured effects to the database; correct the table where they disagree with the text.
+4. Family-level corrections from existing and new eval runs.
 5. Friendly entities in the observation and mechanic families in the sim (with M6's charge weapons).
 
 ---
@@ -887,9 +895,22 @@ Open: whether fine-tuning PPO policies with BC on corrections helps at all, or c
 - Item mechanic families in the sim and friendly entities in the observation (§10.1.5).
 - Consider: teach the bot to use exploding tears (Ipecac 149, Fire Mind 257; blocklisted 2026-12-22). They are strong, but the blast hurts the player too, and the policy can't see that it has them. It would need an `explosive_tears` player feature (a schema bump), tears that explode on impact with self-damage in the sim, and Ipecac's arc and slow fire rate. Suites generated before the blocklisting still grant them (rooms-wide r013 and r028).
 
-### M7 — High-level LLM
-- Replace the scripted strategy behind the `Strategy` interface.
-- Prerequisites: item run state, database and per-bot value table (§10.1 steps 1–3). They can start before M6; step 3 already improves the scripted strategy's pickups.
+### M7 — High-level planner
+Builds §10. It doesn't depend on M6 and can start before it. Status and evidence per task are in `docs/TASKS.md` section 2 (its IDs in brackets; the report's own S0–S6 are different numbers).
+
+| Step | What | Done when |
+|---|---|---|
+| 1 | Decision log, floor memory [S7], and the option/planner interface, with v0's behavior as the first chooser | Same choices as v0 in replayed logs |
+| 2 | Mod command to press the bomb, active and card buttons [S1] | Works in the fake-game tests and once in the real game |
+| 3 | Written item table (§10.1.3); take, skip or reroll with the D6; no junk swaps [part of S2] | 100 runs: D6 kept unless the swap is better, and average quality of items taken goes up |
+| 4 | Hearts: go back for them, buy them, heal before the boss [S5, S6] | Health at floor start goes up |
+| 5 | Bombs on tinted rocks, blocked routes and secret rooms; cards and pills; special rooms [S3, S4, S9, rest of S2] | Each judged on its own number |
+| 6 | Run simulator: a small NumPy model of whole runs, with rooms as random draws of health lost, drops and time fitted to the logs. Tunes the planner's weights | Tuned weights beat hand-set ones in the real game |
+| 7 | Gate: a local LLM or a trained strategy model? | See below |
+
+- Judge steps 3–5 on their own numbers first, then confirm the group on one 100-run endless eval. An eval that size detects about +0.5 stage, not +0.25 (that needs about 363 runs per version).
+- **Gate for a local LLM (after step 5).** Claude Code reviews about 100 logged decisions offline without seeing the planner's choice. Under about 10% clearly wrong [DEFAULT]: stop, no LLM. Wrong in ways a table entry or weight fixes: fix those and repeat. Wrong because of combinations no table covers: give the same decisions to a local model, and put it in the game (as another `Chooser`, called only in cleared rooms) only if it beats the planner on them.
+- **Trained strategy model:** only once the run simulator exists and tuning the planner stops helping. Learning in the real game is too slow.
 
 ---
 
@@ -904,6 +925,9 @@ Open: whether fine-tuning PPO policies with BC on corrections helps at all, or c
 | `--luadebug` security exposure | Only project mods enabled; remove the flag when idle |
 | Entity slot overflow in dense rooms | Log overflow; revisit K and M; threat-based sorting |
 | Charge level unavailable in vanilla | REPENTOGON adapter, or estimate from hold duration |
+| Injected bomb, active and card presses don't work | Test them first (M7 step 2); otherwise strategy shrinks to routes, pickups and shops |
+| Written item values are wrong for this bot | User review, the blocklist, corrections by family (§10.1.3) |
+| Planner weights tuned to the run simulator's flaws | Confirm every tuned set in the real game |
 | Long real-game sessions (focus, crashes, softlocks) | Watchdog in the bridge: detect a stalled frame counter, restart the run, log the incident |
 
 ---
@@ -912,6 +936,6 @@ Open: whether fine-tuning PPO policies with BC on corrections helps at all, or c
 - Eval suite composition: which rooms, how many seeds, which floor range.
 - Demo data volume target before the first BC run (decide once M1 logging exists).
 - How often progress requires bombs (decides `NEEDS_BOMB` priority).
-- High-level LLM: which model, local serving vs. API, prompting vs. fine-tuning, and the hand-off contract details.
+- High level (§10): how often the planner is clearly wrong in ways a table can't fix. That decides whether a local LLM is tried at all (M7 gate).
 - Whether to distinguish heart types in the reward.
-- Items (§10.1): the source of item descriptions and known bad combinations (wiki dump or hand-curated); how many runs the value table needs before it can be trusted, given 30 fps real-game eval; whether the value table should also feed the LLM directly or only through the scripted threshold.
+- Items (§10.1): a source for known bad combinations; how many runs the family-level corrections need before they can be trusted, given 30 fps real-game eval.
