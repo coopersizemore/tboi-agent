@@ -132,7 +132,7 @@ def test_save_and_load_roundtrip(tmp_path):
     out = tmp_path / "bc" / "t"
     assert (out / "summary.md").exists() and (out / "summary.json").exists()
     with np.load(out / "train.npz") as z:
-        assert z["obs/tiles"].dtype == np.uint8
+        assert z["obs/tiles"].dtype == np.float16
     d = dataset.load_split(out / "train.npz")
     for k, (shape, dtype) in S.OBS_SPEC.items():
         assert d[f"obs/{k}"].dtype == np.dtype(dtype) and d[f"obs/{k}"].shape[1:] == shape

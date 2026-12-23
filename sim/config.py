@@ -40,6 +40,8 @@ FLOOR, WALL, ROCK, PIT, DOOR, POOP, FIRE, SPIKES = 0, 1, 2, 3, 4, 5, 6, 7
 # behind its wall (the game reports it as plain floor, so it encodes as floor). OUTSIDE:
 # the padding past a smaller room's grid (not sent; the encoder shows it as wall).
 VOID, OUTSIDE = 8, 9
+# Retracting spikes (v1.15): SPIKE_PERIOD updates up, then as long down; `spike_phase` per tile.
+SPIKES_CYCLE = 10
 # Poop takes 4 tear hits (grid State 0 -> 250 -> 500 -> 750 -> 1000 = gone, collision 0);
 # fireplaces have 5 HP and lose tear damage (all variants in the logs). Both block
 # walkers, tears and shots until destroyed. Fires burn on contact (half a heart),
@@ -47,6 +49,7 @@ VOID, OUTSIDE = 8, 9
 POOP_HITS = 4.0
 FIRE_HP = 5.0
 SPIKE_DAMAGE = 2
+SPIKE_WAVE = 12                        # updates between neighbors in "wave" rooms (logged)
 FIRE_DAMAGE = 1
 # Door positions (col, row) in the wall ring: top, left, right, bottom. Doors are
 # closed during combat, so they are solid and encode as `door_closed`.
@@ -219,6 +222,11 @@ def attacking(arch, timer, telegraph, guard, open_, dash, armed, gun_t, move, tr
             | (dash > 0)
             | (move == MOVE_WINDUP) | (move == MOVE_BURST) | (move == MOVE_LASER)
             | (move == MOVE_STOMP))
+
+
+def spikes_up(frame, frame0, phase):
+    """Are retracting spikes up (hurting) at `frame`, in a room entered at `frame0`?"""
+    return (frame - frame0 + phase) % (2 * S.SPIKE_PERIOD) < S.SPIKE_PERIOD
 
 
 def airborne_ghost(arch, hop_left, ghost):
@@ -495,6 +503,26 @@ class SimConfig:
     puddles: tuple[int, int] = (1, 4)
     puddle_radius: tuple[float, float] = (20.0, 48.0)
     creep_slow: tuple[float, float] = (0.5, 0.85)     # top-speed multiplier on slowing creep
+
+    # Retracting spikes (v1.15), for the v8 `spikes_*` channels. All tiles flip together, or in
+    # a wave across the room (docs/spikes.md "On/off spikes").
+    spike_cycle_prob: float = 0.05     # of rooms: their spikes retract, with more of them
+    spike_cycle_density: tuple[float, float] = (0.03, 0.15)
+    spike_wave_prob: float = 0.3
+
+    # Explosive tears (v1.15; Ipecac, Dr. Fetus): shots explode where they end, and hurt the
+    # player within the blast radius. [estimate: a full heart; no splash on enemies]
+    explosive_prob: float = 0.03       # of runs
+    explosive_damage: int = 2          # half-hearts
+
+    # Room sequences (task T2): an episode is a run of rooms. Clearing one that isn't the last
+    # puts the same player (health, stats, active item) in the next, and only death, a room's
+    # time limit or the last clear ends the episode. (1, 1): one room, as before v1.15.
+    seq_rooms: tuple[int, int] = (1, 1)
+    # Health found between fights. Logged (v22, 53 full runs): after 14% of fights he starts
+    # the next one with more, a median 2 half hearts (p90 4).
+    seq_heal_prob: float = 0.14
+    seq_heal: tuple[int, int] = (1, 4)
 
     # Reward (SPEC §13.2). Damage: 0.01 per point with the room's HP scaled to 100,
     # so dealing all of it is worth `reward_damage` in total.

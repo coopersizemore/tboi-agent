@@ -25,7 +25,8 @@ OPEN = C.SimConfig(rock_density=(0.0, 0.0), pit_density=(0.0, 0.0), door_prob=0.
                    proj_homing_prob=0.0, boss_homing_prob=0.0,
                    dasher_prob=0.0, ambush_prob=0.0,
                    proc_boss_prob=0.0, proc_prob=0.0,
-                   lake_prob=0.0, cling_prob=0.0, trig_prob=0.0, explode_walker_prob=0.0)
+                   lake_prob=0.0, cling_prob=0.0, trig_prob=0.0, explode_walker_prob=0.0,
+                   spike_cycle_prob=0.0, explosive_prob=0.0)
 E = S.MOVE.index("E")
 W = S.MOVE.index("W")
 
@@ -65,7 +66,7 @@ def scene(enemies=(), player=(7, 4), tiles=None, **player_over):
     hp = col("hp", 10.0)
     t = s.tiles if tiles is None else jnp.asarray(tiles, jnp.int32)
     s = s._replace(
-        tiles=t,
+        tiles=t, spike_phase=jnp.zeros(t.shape, jnp.int32),
         tile_hp=jnp.where(t == C.POOP, C.POOP_HITS, jnp.where(t == C.FIRE, C.FIRE_HP, 0.0)),
         pl_pos=at(*player), pl_vel=jnp.zeros(2), pl_iframes=jnp.int32(0),
         pl_hearts=jnp.int32(6), pl_max_hearts=jnp.int32(6), pl_speed=jnp.float32(1.0),
@@ -1360,3 +1361,72 @@ def test_wall_clingers_can_be_shot_from_across_a_strip_of_pits(side):
               player=player, tiles=tiles)
     s, out = run(s, [(0, S.SHOOT.index(face))] * 60)
     assert any(bool(o[3]["cleared"]) for o in out)
+
+
+# ------------------------------------------------------------------ v1.15
+
+def test_retracting_spikes_hurt_only_while_they_are_up():
+    tiles = np.array(scene().tiles)
+    tiles[4, 7] = C.SPIKES_CYCLE
+    # An unkillable far-off enemy would end the room: a live one keeps it going.
+    s = scene([{"col": 1, "row": 1, "speed": 0.0, "arch": C.ARCH_SHOOTER}], tiles=tiles)
+    s = s._replace(frame0=s.frame, spike_phase=jnp.zeros_like(s.spike_phase))
+    up_at, hit_at = [], []
+    for _ in range(2 * S.SPIKE_PERIOD // S.DECISION_INTERVAL):
+        ups = [bool(np.asarray(C.spikes_up(s.frame + i, s.frame0, s.spike_phase))[4, 7])
+               for i in range(S.DECISION_INTERVAL)]
+        s = s._replace(pl_iframes=jnp.int32(0), pl_hearts=jnp.int32(6), pl_pos=at(7, 4))
+        s, out = run(s, [(0, 0)])
+        up_at.append(any(ups))
+        hit_at.append(int(out[0][3]["hits"]) > 0)
+    assert hit_at == up_at
+    assert 0 < sum(up_at) < len(up_at)
+
+
+def test_explosive_tears_hurt_him_up_close_only():
+    near = [{"col": 8.5, "row": 4, "hp": 1000.0, "speed": 0.0, "arch": C.ARCH_SHOOTER}]
+    far = [{**near[0], "col": 13}]
+    east = [(0, S.SHOOT.index("E"))] * 25
+
+    def hits(enemies, explosive):
+        s = scene(enemies, pl_explosive=jnp.asarray(explosive), pl_hearts=jnp.int32(12),
+                  pl_max_hearts=jnp.int32(12))
+        _, out = run(s, east)
+        return sum(int(o[3]["hits"]) for o in out)
+
+    assert hits(near, True) > 0
+    assert hits(near, False) == 0
+    assert hits(far, True) == 0
+
+
+def test_the_next_room_of_a_sequence_keeps_the_player():
+    cfg = dataclasses.replace(C.SimConfig(), seq_rooms=(4, 4), seq_heal_prob=0.0)
+    prev, _ = reset(jax.random.PRNGKey(1), cfg)
+    assert int(prev.rooms_left) == 4
+    prev = prev._replace(pl_hearts=jnp.int32(2), pl_damage=jnp.float32(9.25),
+                         pl_active_max=jnp.int32(6), pl_active_charge=jnp.int32(3))
+    key = jax.random.PRNGKey(2)
+    fresh, _ = reset(key, cfg)
+    s, obs = reset(key, cfg, prev, True)
+    assert (int(s.pl_hearts), float(s.pl_damage), int(s.pl_active_charge),
+            int(s.rooms_left)) == (2, 9.25, 4, 3)
+    assert np.allclose(s.en_pos, fresh.en_pos) and (np.asarray(s.tiles) == fresh.tiles).all()
+    hearts = S.PLAYER_FEATURES.index("red")
+    alone, _ = reset(key, cfg, prev, False)
+    assert int(alone.pl_hearts) == int(fresh.pl_hearts) and int(alone.rooms_left) == 4
+    assert float(obs["player"][hearts]) == pytest.approx(2 / S.HEART_SCALE)
+
+
+def test_health_found_between_rooms_never_exceeds_the_containers():
+    cfg = dataclasses.replace(C.SimConfig(), seq_rooms=(4, 4), seq_heal_prob=1.0)
+    prev, _ = reset(jax.random.PRNGKey(1), cfg)
+    keys = jax.random.split(jax.random.PRNGKey(3), 64)
+
+    def after(h):
+        p = prev._replace(pl_hearts=jnp.int32(h), pl_max_hearts=jnp.int32(6))
+        return np.asarray(jax.vmap(lambda k: reset(k, cfg, p, True)[0].pl_hearts)(keys))
+
+    got = after(1)
+    lo, hi = cfg.seq_heal
+    assert set(got) <= set(range(1 + lo, 2 + hi)) and len(set(got)) > 1
+    assert (after(6) == 6).all()

@@ -97,6 +97,7 @@ local function player_obs(p)
     spectral = has_tear_flag(p, TearFlags.TEAR_SPECTRAL),
     piercing = has_tear_flag(p, TearFlags.TEAR_PIERCING),
     homing = has_tear_flag(p, TearFlags.TEAR_HOMING),
+    explosive = has_tear_flag(p, TearFlags.TEAR_EXPLOSIVE),   -- Ipecac: his shots hurt him
   }
 end
 
@@ -112,6 +113,24 @@ local function laser_end(l)
   local ok, p = pcall(function() return l:GetEndPoint() end)
   if ok and p then return p end
   return l.EndPoint
+end
+
+-- A homing beam (Vis Versa) bends, and its Position and end point don't show it: send the
+-- points it runs through, at most 12. [VERIFY in the game: GetSamples on such a beam.]
+local function laser_samples(l)
+  local pts = {}
+  pcall(function()
+    if not l:IsSampleLaser() then return end
+    local list = l:GetSamples()
+    local n = list.Size
+    local every = math.max(1, math.ceil(n / 12))
+    for i = 0, n - 1, every do
+      local v = list:Get(i)
+      pts[#pts + 1] = r2(v.X)
+      pts[#pts + 1] = r2(v.Y)
+    end
+  end)
+  if #pts > 0 then return pts end
 end
 
 local function entities_obs()
@@ -147,6 +166,7 @@ local function entities_obs()
                     angle = r2(l.AngleDegrees), timeout = l.Timeout,
                     circle = l:IsCircleLaser(), radius = r2(l.Radius), var = e.Variant }
         if ep then o.ex, o.ey = r2(ep.X), r2(ep.Y) end
+        o.pts = laser_samples(l)
         push(out.lasers, MAX.lasers, o, truncated, "lasers")
       end
     elseif t == T_EFFECT then

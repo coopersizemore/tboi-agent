@@ -174,3 +174,15 @@ def test_agent_run_f5_mid_room_the_bot_plays():
     b.handle(raw_obs(mode="record", npcs=[npc(10, 4)]))
     b.handle(_no_grid(mode="control", npcs=[npc(10, 4)]))
     assert agent.mode == "combat"
+
+
+def test_beam_reflex_is_opt_in_and_named(tmp_path):
+    path = _policy_file(tmp_path)
+    p = argparse.ArgumentParser()
+    add_policy_args(p)
+    plain = combat_from_args(p.parse_args(["--policy", str(path)]))
+    beams = combat_from_args(p.parse_args(["--policy", str(path), "--beams"]))
+    assert plain.beams is None and plain.name == "t-run"
+    assert beams.beams is not None and beams.name == "t-run-beams"
+    with pytest.raises(SystemExit):
+        combat_from_args(p.parse_args(["--beams"]))

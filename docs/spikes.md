@@ -348,3 +348,28 @@ From the endless evals of v22 (`20261222-014228`, 100 runs) and v24 (`20261222-1
   | v25 | new | 44 of 45 | 0.38 |
 
   These rooms were picked because the bot stalled in them, so this isn't the gain for a whole run. Moving enemies aren't covered. A decision in `approach` takes 6.9 ms on average, 21 ms at most. Not yet confirmed in the game.
+
+## Beams known ahead (2026-12-23)
+
+Who fixes a firing line when the charge starts, and how long before the beam (`BEAM_EMITTERS` in `bridge/schema.py`; timings in updates from the first observation of the charge, 5 logged sessions). 80-100% of charges fire, along the predicted axis in nearly all.
+
+| Emitter | Beams | Charge |
+|---|---|---|
+| Vis 39.0 | 1 | 28 |
+| Vis 39.1 / 39.3 | 2 / 4 | 30 |
+| Vis Versa 836 | 1, homing | 30 |
+| Death's Head 212.3 | 1 | 22 |
+| Rage Creep 241 | 1, straight off its wall | 16 |
+| Red Ghost 285 | 1 | 14-16 |
+| 79.12 (Gemini family) | 1 | 16 |
+| Monstro II 43.0 (state 8) | 1 | 20 |
+| The Fallen 81.0 (state 10) | 4 | 20 |
+
+- **The Lamb 273 is left out:** only a third of its charges fire.
+- The logged beams are 13-16 wide (`Size`) and stay about 40 updates (a Rage Creep's 52).
+- **Full runs (v22, 53 seeds): 22 of 32 laser hits came from beams known 14-28 updates ahead** while he stood on the line: Vis 10 of 12, Monstro II 7 of 7, 79.12 4 of 4, Rage Creep 1. On the line when it fired: Vis 37% of charges, Monstro II 67%, 79.12 33%.
+- **Rooms-wide: a third of the laser hits (16-18 of 54-60) are Vis Versa's, all in one room (r009),** mostly 45-90 units off the beam as logged. The beam is homing: it bends after him, and the mod only sent a straight line. Leaving the line doesn't help there. Mod 0.3.7 sends points along bent beams (`pts`, [VERIFY] in the game).
+
+## Health between fights (2026-12-23)
+
+v22 on 53 random-seed runs, 1,180 gaps between fights, in half hearts: +0.27 on average; up in 14% (median 2, p90 4), down in 4%. At the start of a fight he has 3 / 6 / 9 (p10 / 50 / 90). A fight lasts 9 s (median; p95 43 s, p99 82 s), and a run has 12 / 27 / 50 fights. The room sequences of sim v1.15 use these.

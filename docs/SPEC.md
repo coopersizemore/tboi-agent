@@ -218,12 +218,20 @@ Coordinates are in **tile units** (1 tile = 40 world units, measured in spike 6;
 | `tiles` | egocentric 15×9 window centered on the player, one-hot channels: out-of-bounds or wall, rock (bomb-only), shootable obstacle (poop, fireplace), pit, spikes, door (open), door (closed), pressure plate (unpressed) | (9, 15, C) |
 | `room` | room shape one-hot, `is_clear`, `ambush_active`, time in room (normalized) | vector |
 
-Exact feature lists, slot counts and normalization constants live in `bridge/schema.py` (schema v7). Beyond the table above, it adds:
+Exact feature lists, slot counts and normalization constants live in `bridge/schema.py` (schema v8). Beyond the table above, it adds:
 - player: `tile_dx`, `tile_dy`, the player's position inside its tile in [−0.5, 0.5] (v2). The tile window snaps to whole tiles while the player moves smoothly, so without this the policy can't line up with gaps.
 - enemies: `is_intangible` (`EntityCollisionClass` 0: burrowed, submerged, and similar).
 - projectiles: `tca` (time to closest approach, normalized by a 30-update horizon) and `dca` (distance at closest approach). Sorting puts projectiles that will pass within 2 tiles first, by `tca`, then the rest by distance.
 - hazards: `is_creep`/`is_laser`/`is_bomb`, position, direction (cos, sin), length, radius and `age` (v3). Bombs include troll bombs and the player's own (both hurt the player). Vanilla has no fuse getter, so a bomb carries its age (`Entity.FrameCount`) and an assumed blast radius (`BOMB_BLAST_RADIUS` × `RadiusMultiplier`; [VERIFY] the 75-unit default against explosion damage events).
 - `active_item`: the raw item id, as a separate int for an embedding.
+
+**v8 (2026-12-23): what one observation can't show** (task T6; `bridge/tracks.py` keeps the memory, `sim/env.py` `track` mirrors it).
+- player: `explosive_tears` (Ipecac-like tears, or Dr. Fetus and Epic Fetus: they hurt him up close).
+- enemies: `state_time` (updates since the attacking, jumping, intangible or invulnerable flags last changed, / 60); `beam_pending`, `beam_dx`, `beam_dy`, `beam_cos`, `beam_sin`: a beam being charged, its nearest point to the player and its direction, for the emitters in `BEAM_EMITTERS`, which fix their line when the charge starts (`docs/spikes.md` "Beams known ahead"). Once it fires it is a hazard row.
+- hazards: `creep_hurts` (0 for the kinds that only slow or slide).
+- tiles: `spikes_down` and `spikes_flip` (time to the next flip, once one was seen) for retracting spikes. The `spikes` channel still marks them in both states.
+- **Appended features no longer cost a retrain.** `FEATURES_ADDED` in `schema.py` lists what each version added to every group, and `policy_net.load` gives an older policy zero weights for them. v13, v22 and v25 play exactly as before under v8 (12,000 logged steps: same action every time). Changed or removed features still refuse to load.
+- The raw message is unchanged apart from optional fields (mod 0.3.7: `explosive`, and `pts`, points along bent lasers), so the mod still reports v = 7.
 
 **v7 (2026-12-20): a walking-path hint.** Four player features appended after `homing_tears`: `path_dx`, `path_dy` (the unit direction of the first step on the shortest 8-way walking path to the nearest enemy's tile, no corner cutting, over the tiles a walker can enter), `path_dist` (that path's length in tiles / `PATH_DIST_SCALE` 20, clipped at 1) and `path_none` (1 when no enemy is reachable, with dx = dy = 0 and dist = 1). One implementation, `bridge/pathing.py`, written against `xp`, serves the encoder (NumPy) and the sim (JAX, a fixed `PATH_ITERS` = 64 relaxation sweeps). Why: in the game the policies circle and shoot at random when the nearest enemy is behind rocks or far away, and the 13×7 tile window can't show the way. Only appended player features changed, so v6 policies load on v7 (`schema.PLAYER_FEATURES_ADDED`, `policy_net.upgrade`: zero weights and identity stats for the new inputs, so they act exactly as before) and the bridge accepts mods reporting schema 6 or 7. Datasets on v6 must be rebuilt (`train.dataset` encodes from the raw logs).
 
@@ -260,7 +268,7 @@ Kept raw-only on purpose:
 Raw-message details the encoder relies on:
 - `Room:GetGridPosition(0)` is the **center** of tile 0: in the first M1 recording `GetTopLeftPos()` was exactly `g0 + (20, 20)` in every room (1×1, 2×2, L-shaped).
 - Pressure plate `State`: 0 unpressed, 3 pressed (seen changing 0→3 when stepped on).
-- [VERIFY] Creep `Size` approximates its radius (observed sizes 4.7–20). On/off spikes are encoded as spikes in both states; their `State` is 0 up, 1 down (docs/spikes.md). Encode "up now" and "time to flip" at the next schema bump, with cycling spikes in the sim.
+- [VERIFY] Creep `Size` approximates its radius (observed sizes 4.7–20). On/off spikes are encoded as spikes in both states; their `State` is 0 up, 1 down (docs/spikes.md). Since v8, `spikes_down` and `spikes_flip` say when they are safe.
 
 The mod sends the room grid (types, states, collision classes) only when it changes; the encoder keeps the last one.
 
@@ -463,6 +471,7 @@ Projectile speed and size, enemy speeds, fire rates, emitter parameters, enemy c
 ### 12.3 PPO in the sim
 - PureJaxRL-style, fully jitted, with thousands of parallel environments.
 - Initialized from BC weights, with a KL penalty toward the BC policy that is annealed toward zero.
+- Room sequences (sim v1.15, `train/configs/ppo-seq.toml`): an episode is 3-8 rooms with the same player, so a hit costs him in the rooms after it (§16 M5).
 - Curriculum: few or slow enemies → dense rooms → boss-like encounters. Driven by success-rate thresholds.
 
 ### 12.4 DAgger / takeover
@@ -892,6 +901,13 @@ The v1.11 sim only had axis chargers: wander, then charge when lined up within ~
   **Real game, rooms-wide (3 runs, all 60 rooms; `eval/baselines/rooms-wide-ppo-v25/`): not clearly better.** v25 151/180, bosses 20/36, 1.53 hits per room; v24 148 / 17 / 1.57; v22 147 / 17 / 1.59. Paired against v22: clears p = 0.54, hits p = 0.59; hits per boss room 3.17 → 2.83 (p = 0.044, one of six measures). The added mechanics' own hits barely moved: lasers 60 → 54, explosions 16 → 15. v25 is the default from 2026-12-23 (user's decision: at least level everywhere, best numbers); v22 stays the fixed reference for comparisons, and 100 floor runs of each on the same code decide whether it holds.
   **v24 on random-seed floors** (28 of 100 seeds, stopped to free the game): mean stage 3.29, 12 of 28 reached stage 4, none stuck; v22's 100 runs 2.50, 15 of 100, 12 stuck (p = 0.004). The controller code changed in between, so this isn't the fighter alone.
   **Held for its own test: training on a sequence of rooms with HP carried over.** It changes the episode length, the discount and what a hit costs all at once, so in v25 nobody could tell it from the mechanics; v23 showed that raising the price of hits alone costs clears. It should be judged on floors (`endless.toml`), not on single rooms.
+- **Sim v1.15: room sequences** (2026-12-23, tasks T2 and T6; not trained yet).
+  - `seq_rooms = [3, 8]` in `[sim]`: on a clear the next room starts with the same health, stats and active item (one charge more). Death or the time limit ends the run. Between rooms he finds 1-4 half hearts with probability 0.14, as logged (`docs/spikes.md` "Health between fights"). The default (1, 1) is one room per episode, as before.
+  - `train/configs/ppo-seq.toml`: `max_steps` 1800 (120 s a room, the game evals' limit; was 60 s), `gamma` 0.997 (looks about 22 s ahead, not 7), `value_warmup` 20 (only the value head learns for 20 updates, since v25's values assume the old horizon). `best.npz` is picked by rooms cleared on fixed runs of 8 rooms from 3 hearts, also as `train.sim_eval --sequence 8`.
+  - With T6's features: retracting spikes in 5% of rooms (together or in a wave), explosive tears in 3% of episodes, and the pending beams of the triggered emitters.
+  - With `spike_cycle_prob` and `explosive_prob` at 0 and one room per episode it reproduces v1.14 exactly (256 rooms x 150 random steps).
+- **Beam reflex, `--beams`** (2026-12-23, task T9; `agent/beams.py`, opt-in). While an emitter charges, it keeps the policy's move as long as he can still get off the line in time, and otherwise plays the closest move that does. Replaying 87 logged charges with v22 and the fitted physics, a beam touches him in 31 without it and 10 with it (39 in the log itself); it changes 2-5% of the moves during most charges, and other contacts don't rise. Not for homing beams (Vis Versa). Not yet confirmed in the game. A policy trained on v8 sees the line itself, so the reflex should become unnecessary.
+- **Large rooms with passive enemies (r029, task T10): solved by sim v1.4.** v12 needed 55-120 s, v13 83-109 s, v14 22-33 s and v15 26-31 s with no hits (scripted 39-45 s). Later policies never played that suite, but clear the big rooms of rooms-wide in 26-33 s on average (v22 81%, v24 86%, v25 81% cleared).
 
 Open: whether fine-tuning PPO policies with BC on corrections helps at all, or corrections should only steer which sim mechanics to add; anchor and correction weights; takeover in full-floor play (it would make mid-level hits human too).
 

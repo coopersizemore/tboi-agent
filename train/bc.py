@@ -281,10 +281,10 @@ def train(cfg: dict, name: str, data_dir: Path) -> Path:
         sw = w[labels] * mask
         return (ce * sw).sum() / jnp.maximum(sw.sum(), 1e-6)
 
-    # The whole training split lives on the GPU (~200 MB, tiles as uint8): each step
+    # The whole training split lives on the GPU (~350 MB, tiles as float16): each step
     # sends only batch indices. Copying every batch from host memory was ~10x slower
     # under WSL2.
-    dev = {k: jnp.asarray(v.astype(np.uint8) if k == "tiles" else v)
+    dev = {k: jnp.asarray(v.astype(np.float16) if k == "tiles" else v)
            for k, v in obs_of(tr).items()}
     dev_move = jnp.asarray(tr["act/move"].astype(np.int32))
     dev_shoot = jnp.asarray(tr["act/shoot"].astype(np.int32))

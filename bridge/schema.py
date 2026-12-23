@@ -15,10 +15,10 @@ PLAYER_VELOCITY_PER_UPDATE and everything else by ENTITY_VELOCITY_PER_UPDATE (v6
 v5 and earlier scaled everything by 2).
 """
 
-SCHEMA_VERSION = 7
-# The raw message (mod/extract.lua) is the same since v6: v7 only adds encoder-side
-# features. The bridge accepts a mod that reports any of these.
-MOD_SCHEMA_OK = (6, 7)
+SCHEMA_VERSION = 8
+# The raw message (mod/extract.lua) has only gained optional fields since v6: v7 and v8 add
+# encoder-side features. The bridge accepts a mod that reports any of these.
+MOD_SCHEMA_OK = (6, 7, 8)
 
 DEFAULT_PORT = 8123
 DECISION_INTERVAL = 2  # game updates per decision step [DEFAULT]
@@ -98,18 +98,27 @@ PLAYER_FEATURES = (
     "path_dx", "path_dy",       # first step of the shortest path (unit vector, 8 directions)
     "path_dist",                # its length in tiles / PATH_DIST_SCALE, clipped to 1
     "path_none",                # 1: no enemy reachable on foot (or none left)
+    # v8
+    "explosive_tears",          # his shots explode and hurt him too (Ipecac, Dr. and Epic Fetus)
 )
-# Features appended per schema version, for policies trained on an earlier one:
-# agent.policy_net.load gives them zero weights, which computes exactly what the old
-# policy did, and training can carry on from there.
-PLAYER_FEATURES_ADDED = {7: ("path_dx", "path_dy", "path_dist", "path_none")}
+# Features appended per schema version (always at the end of their group), for policies
+# trained on an earlier one: agent.policy_net.load gives them zero weights, which computes
+# exactly what the old policy did, and training can carry on from there. So a new feature
+# doesn't cost a retrain, as long as it changes no older feature, row or sort order.
+FEATURES_ADDED: dict[int, dict[str, tuple[str, ...]]] = {
+    7: {"player": ("path_dx", "path_dy", "path_dist", "path_none")},
+    8: {"player": ("explosive_tears",),
+        "enemies": ("state_time", "beam_pending", "beam_dx", "beam_dy", "beam_cos", "beam_sin"),
+        "hazards": ("creep_hurts",),
+        "tiles": ("spikes_down", "spikes_flip")},
+}
 
 
 def policy_loadable(version: int | None) -> bool:
     """A policy trained on `version` loads here (as is, or upgraded past appended features)."""
     if version is None or version > SCHEMA_VERSION:
         return False
-    return all(v in PLAYER_FEATURES_ADDED for v in range(version + 1, SCHEMA_VERSION + 1))
+    return all(v in FEATURES_ADDED for v in range(version + 1, SCHEMA_VERSION + 1))
 
 K_ENEMIES = 16
 ENEMY_FEATURES = (
@@ -122,6 +131,13 @@ ENEMY_FEATURES = (
     "height",             # tiles above the floor (-PositionOffset.Y), clipped to HEIGHT_CLIP
     "is_champion",
     "explodes_on_death",  # EXPLODING_ENEMIES below
+    # v8 (bridge/tracks.py): how long it has been in its current state, and the beam it is
+    # charging. A player sees both; without memory the policy can't.
+    "state_time",         # updates since attacking / jumping / intangible / invulnerable last
+                          # changed (as far as seen) / STATE_TIME_SCALE, clipped to 1
+    "beam_pending",       # charging a beam along a known axis (BEAM_EMITTERS)
+    "beam_dx", "beam_dy",       # player -> nearest point the beam will cover, tiles
+    "beam_cos", "beam_sin",     # the direction of that beam
 )
 
 M_PROJECTILES = 32
@@ -147,6 +163,8 @@ HAZARD_FEATURES = (
     # v5 (appended so the type flags above keep their positions)
     "is_effect",         # damaging/telegraph effect (explosion, shockwave, landing target, ...):
                          # center and radius (Size) only
+    # v8
+    "creep_hurts",       # creep that damages; 0 for slowing and slippery creep, and other rows
 )
 
 WINDOW_W, WINDOW_H = 15, 9                      # egocentric tile window (a 1x1 room incl. walls)
@@ -159,6 +177,10 @@ TILE_CHANNELS = (
     "door_open",
     "door_closed",
     "plate",         # unpressed pressure plate
+    # v8: retracting spikes. `spikes` stays 1 whether they are up or down.
+    "spikes_down",   # retracted: safe to walk on now
+    "spikes_flip",   # updates until they flip / SPIKE_PERIOD; 0 = any moment, or no flip seen
+                     # yet; 1 = they have stopped for good
 )
 
 ROOM_FEATURES = (
@@ -183,6 +205,9 @@ THREAT_DCA = 2.0          # tiles: projectiles passing closer than this sort fir
 HEIGHT_CLIP = 4.0         # tiles: enemy height above the floor is clipped here
 PATH_DIST_SCALE = 20.0    # tiles
 PATH_ITERS = 64           # relaxation passes: longer paths read as unreachable
+STATE_TIME_SCALE = 60.0   # game updates
+SPIKE_PERIOD = 60         # updates retracting spikes stay up, and stay down (docs/spikes.md)
+SPIKE_OVERDUE = 10        # updates past a missed flip: they have stopped
 
 # --- v5 raw-field interpretation (values from the game's enums.lua) ---
 NPC_STATE_JUMP = 6
@@ -212,6 +237,28 @@ EXPLODING_ENEMIES = (
     (16, 2),               # Mulliboom: 40/40
     (250, 0),              # Ticking Spider: 56/56
 )
+
+# Enemies that charge a beam along the axis (row or column) nearest the player when the charge
+# starts, and fire along it: (type, variant) -> (beams, NpcStates that charge; None = any
+# attacking state). 1 beam goes forward, 2 also backward, 4 all ways. Logged (docs/spikes.md
+# "Beams known ahead"): 86-100% of the beams went along the axis of the first charging step.
+BEAM_EMITTERS = {
+    (39, 0): (1, None), (39, 1): (2, None), (39, 3): (4, None),   # Vis and variants, 28 updates
+    (836, 0): (1, None),        # Vis Versa, 30: the beam then bends toward the player
+    (212, 3): (1, None),        # Death's Head variant 3, 22
+    (241, 0): (1, None),        # Rage Creep, 16: straight off its wall
+    (285, 0): (1, None),        # Red Ghost, 14
+    (79, 12): (1, None),        # Gemini's family (boss), 16
+    (43, 0): (1, (8,)),         # Monstro II (boss), 20
+    (81, 0): (4, (10,)),        # The Fallen (boss), 20
+    # Not The Lamb (273, state 11, 4 beams): only a third of those charges fire.
+}
+BEAM_FROM_WALL = (241,)         # these fire straight away from the nearest wall
+BEAM_START_NEAR = 30.0          # world units: a laser starting this close is the emitter's own
+
+# Creep that doesn't hurt (EffectVariant): white and black slow, slippery brown slides.
+CREEP_HARMLESS = (25, 26, 94, 155)
+WEAPONS_EXPLOSIVE = (5, 6)      # WeaponType BOMBS (Dr. Fetus), ROCKETS (Epic Fetus)
 
 # Charge weapons (SPEC §8), WeaponType enum values from enums.lua.
 CHARGE_WEAPON_TYPES = (2, 4, 7, 9, 13)  # BRIMSTONE, KNIFE, MONSTROS_LUNGS, TECH_X, SPIRIT_SWORD

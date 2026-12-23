@@ -20,6 +20,7 @@ import numpy as np
 
 from agent import shield as SH
 from agent.baseline_combat import CombatDebug
+from agent.beams import BeamReflex
 from agent.policy_numpy import NumpyPolicy
 from agent.world import World
 
@@ -35,11 +36,14 @@ class PolicyDebug(CombatDebug):
 
 class PolicyCombat:
     def __init__(self, policy: NumpyPolicy, name: str = "policy", sample: bool = False,
-                 seed: int = 0, shield: SH.ShieldConfig | None = None) -> None:
+                 seed: int = 0, shield: SH.ShieldConfig | None = None,
+                 beams: bool = False) -> None:
         self.policy = policy
         self.shield = shield               # agent/shield.py: veto moves into predicted hits
+        self.beams = BeamReflex() if beams else None   # agent/beams.py: off a charging beam's line
         self.vetoes = 0
-        self.name = name + ("-shield" if shield is not None else "")
+        self.name = (name + ("-shield" if shield is not None else "")
+                     + ("-beams" if beams else ""))
         self.sample = sample
         self.rng = np.random.default_rng(seed)
         self.obs: dict[str, np.ndarray] | None = None
@@ -48,17 +52,19 @@ class PolicyCombat:
 
     @classmethod
     def load(cls, path: Path | str, sample: bool = False, seed: int = 0,
-             shield: SH.ShieldConfig | None = None) -> PolicyCombat:
+             shield: SH.ShieldConfig | None = None, beams: bool = False) -> PolicyCombat:
         path = Path(path)
         pol = NumpyPolicy.load(path)
         name = str(pol.descriptor.get("meta", {}).get("name") or path.parent.name or path.stem)
-        return cls(pol, name=name, sample=sample, seed=seed, shield=shield)
+        return cls(pol, name=name, sample=sample, seed=seed, shield=shield, beams=beams)
 
     def observe(self, obs: dict[str, np.ndarray]) -> None:
         self.obs = obs
 
     def reset(self) -> None:
-        """New room: nothing to forget (the policy keeps no memory between steps)."""
+        """New room: only the beam reflex remembers anything."""
+        if self.beams is not None:
+            self.beams.reset()
 
     def act(self, world: World) -> tuple[int, int]:
         if self.obs is None:          # no encoded observation yet (shouldn't happen live)
@@ -77,6 +83,12 @@ class PolicyCombat:
                 self.vetoes += 1
                 self.debug.extra = {"shield": [move, safe]}   # policy's move -> played
                 move = safe
+        if self.beams is not None and world.raw.get("player"):
+            clear = self.beams.steer(world, move)
+            if clear != move:
+                self.vetoes += 1
+                self.debug.extra = {**self.debug.extra, "beams": [move, clear]}
+                move = clear
         return move, shoot
 
 
@@ -93,6 +105,9 @@ def add_policy_args(parser) -> None:
     parser.add_argument("--shield", action="store_true",
                         help="with --policy: veto moves that run into a predicted shot or laser "
                              "hit (agent/shield.py, prototype); the fighter is named <run>-shield")
+    parser.add_argument("--beams", action="store_true",
+                        help="with --policy: step off the line of a beam that is being charged "
+                             "(agent/beams.py); the fighter is named <run>-beams")
 
 
 def combat_from_args(args, seed: int = 0) -> PolicyCombat | None:
@@ -101,6 +116,8 @@ def combat_from_args(args, seed: int = 0) -> PolicyCombat | None:
             raise SystemExit("--sample needs --policy")
         if getattr(args, "shield", False):
             raise SystemExit("--shield needs --policy")
+        if getattr(args, "beams", False):
+            raise SystemExit("--beams needs --policy")
         return None
     path = Path(args.policy)
     if path.is_dir():
@@ -108,7 +125,9 @@ def combat_from_args(args, seed: int = 0) -> PolicyCombat | None:
     if not path.exists():
         raise SystemExit(f"no policy at {path}: train one with train.bc (in WSL)")
     shield = SH.ShieldConfig() if getattr(args, "shield", False) else None
-    combat = PolicyCombat.load(path, sample=args.sample, seed=seed, shield=shield)
+    combat = PolicyCombat.load(path, sample=args.sample, seed=seed, shield=shield,
+                               beams=getattr(args, "beams", False))
     print(f"low level: policy {combat.name} ({path}, {'sampled' if args.sample else 'greedy'}"
-          f"{', shield ' + str(shield) if shield else ''})")
+          f"{', shield ' + str(shield) if shield else ''}"
+          f"{', beam reflex' if combat.beams else ''})")
     return combat

@@ -114,3 +114,28 @@ def test_tiny_run_from_a_bc_policy(tmp_path):
     cfg = load_config(overrides=[*TINY, f"ppo.init=\"{bc.as_posix()}\"",
                                  f"out.root=\"{tmp_path.as_posix()}\""])
     _check_export(train(cfg, "tiny-bc"))
+
+
+def test_sequence_config_only_changes_what_it_says():
+    a, b = load_config(), load_config("train/configs/ppo-seq.toml")
+    assert {k for k in a["sim"] if a["sim"][k] != b["sim"][k]} == {"seq_rooms", "max_steps"}
+    assert {k for k in a["ppo"] if a["ppo"][k] != b["ppo"][k]} == {"gamma", "value_warmup"}
+    assert a["model"] == b["model"]
+
+
+def test_tiny_sequence_run_warms_up_the_value_head_only(tmp_path):
+    pytest.importorskip("jax")
+    from train.ppo import train
+    arch = net.Arch(trunk=(32,), vec_hidden=16, ent_hidden=16, tile_hidden=16, conv=(4, 8))
+    first = net.add_value_head(net.init_params(arch, 1), arch)
+    net.save(tmp_path / "init.npz", first, net.identity_stats(), arch)
+    seq = ["sim.seq_rooms=[2,3]", "ppo.eval_seq_envs=4", "ppo.eval_seq_rooms=2",
+           "ppo.eval_seq_steps=20", f"ppo.init=\"{(tmp_path / 'init.npz').as_posix()}\"",
+           f"out.root=\"{tmp_path.as_posix()}\""]
+    out = train(load_config(overrides=[*TINY, *seq, "ppo.value_warmup=99"]), "tiny-seq")
+    _check_export(out)
+    after, *_ = net.load(out / "policy.npz")
+    changed = {k for k in first if not np.array_equal(first[k], after[k])}
+    assert changed == {"head/value/w", "head/value/b"}
+    last = json.loads((out / "metrics.jsonl").read_text().splitlines()[-1])
+    assert "eval_seq_rooms_cleared" in last and "rooms_per_seq" in last

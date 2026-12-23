@@ -34,9 +34,9 @@ def _fresh_jit_cache():
     yield
 
 
-def assert_parity(state, obs, where=""):
+def assert_parity(state, obs, where="", encoder=None):
     raw = to_raw(state)
-    enc, info = Encoder().encode(raw, (int(state.prev_move), int(state.prev_shoot)))
+    enc, info = (encoder or Encoder()).encode(raw, (int(state.prev_move), int(state.prev_shoot)))
     assert not info.grid_missing
     info.jumping = int(enc["enemies"][:, S.ENEMY_FEATURES.index("jumping")].sum())
     info.n_lasers, info.n_bombs = len(raw["lasers"]), len(raw["bombs"])
@@ -47,6 +47,10 @@ def assert_parity(state, obs, where=""):
     info.n_homing = sum(bool(p["flags"] & S.PROJ_HOMING) for p in raw["projectiles"])
     info.n_curved = sum(bool(p["flags"] & S.PROJ_CURVED) for p in raw["projectiles"])
     info.n_proj = len(raw["projectiles"])
+    info.n_pending = int(enc["enemies"][:, S.ENEMY_FEATURES.index("beam_pending")].sum())
+    info.n_flip = int((enc["tiles"][..., S.TILE_CHANNELS.index("spikes_flip")] > 0).sum())
+    info.n_down = int(enc["tiles"][..., S.TILE_CHANNELS.index("spikes_down")].sum())
+    info.state_time = float(enc["enemies"][:, S.ENEMY_FEATURES.index("state_time")].max())
     for name in S.OBS_SPEC:
         a, b = np.asarray(obs[name]), enc[name]
         if a.dtype == bool or b.dtype == bool or name == "active_item":
@@ -99,18 +103,23 @@ def _untie(rows: np.ndarray, name: str = "projectiles") -> np.ndarray:
 
 
 def rollout(cfg, n_envs=32, n_steps=40, seed=0, check_every=5):
-    """Random-action rollouts; parity checked on every env every few steps. Returns infos."""
+    """Random-action rollouts; parity checked on every env every few steps. Returns infos.
+    The encoder remembers what enemies and spikes did (schema v8), so each env has its own
+    and sees every step, as in the game."""
+    encoders = [Encoder() for _ in range(n_envs)]
     keys = jax.random.split(jax.random.PRNGKey(seed), n_envs)
     states, obs = jax.vmap(lambda k: reset(k, cfg))(keys)
     vstep = jax.jit(jax.vmap(step, in_axes=(0, 0, 0, None)), static_argnums=3)
     k = jax.random.PRNGKey(seed + 1)
     infos = []
     for t in range(n_steps):
-        if t % check_every == 0:
-            for i in range(n_envs):
-                infos.append(assert_parity(unbatch(states, i),
-                                           jax.tree.map(lambda x, i=i: x[i], obs),
-                                           f"env {i} step {t}"))
+        host, host_obs = jax.tree.map(np.asarray, (states, obs))
+        for i in range(n_envs):
+            if t % check_every == 0:
+                infos.append(assert_parity(unbatch(host, i), {k: v[i] for k, v in host_obs.items()},
+                                           f"env {i} step {t}", encoders[i]))
+            else:
+                encoders[i].encode(to_raw(unbatch(host, i)))
         k, km, ks, kk = jax.random.split(k, 4)
         acts = jnp.stack([jax.random.randint(km, (n_envs,), 0, S.N_MOVE),
                           jax.random.randint(ks, (n_envs,), 0, S.N_SHOOT)], -1)
@@ -291,3 +300,35 @@ def test_parity_lakes_clingers_and_triggered_emitters():
     infos = rollout(cfg, n_steps=60, seed=14)
     assert sum(i.n_lasers for i in infos) > 5
     assert sum(i.n_exploders for i in infos) > 0
+
+
+def test_parity_pending_beams_and_state_times():
+    # Emitters with 1, 2 and 4 beams, wall-clingers with one, guards and hoppers: what they
+    # were doing before the current step (bridge/tracks.py, mirrored by env.track).
+    cfg = C.SimConfig(n_enemies=(3, 7), arch_probs=(0.3, 0.0, 0.3, 0.2, 0.0, 0.2),
+                      trig_prob=1.0, trig_laser_prob=1.0, trig_beam_probs=(0.4, 0.3, 0.3),
+                      trig_align=(60.0, 120.0), trig_rest=(4.0, 20.0), cling_prob=0.4,
+                      cling_laser_prob=1.0, guard_probs=(0.4, 0.3, 0.3, 0.0),
+                      guard_open=(5.0, 15.0), guard_closed=(5.0, 15.0), hearts=(200, 200),
+                      worm_prob=0.0, orbit_prob=0.0)
+    infos = rollout(cfg, n_envs=16, n_steps=60, seed=91, check_every=2)
+    assert sum(i.n_pending for i in infos) > 100
+    assert sum(i.n_lasers for i in infos) > 50
+    assert max(i.state_time for i in infos) > 0.5
+
+
+def test_parity_summoned_minions_start_fresh():
+    # Minions take over dead enemies' slots: their state clocks start at 0.
+    cfg = C.SimConfig(n_enemies=(3, 6), boss_prob=0.5, boss_base_time=(4.0, 10.0),
+                      boss_move_probs=(0.0, 0.0, 0.0, 1.0, 0.0, 0.0), boss_summons=(6, 6),
+                      enemy_hp=(1.0, 4.0), minion_hp=(1.0, 2.0), damage=(9.0, 10.0),
+                      fire_delay=(3.0, 4.0), hearts=(200, 200))
+    rollout(cfg, n_envs=16, n_steps=60, seed=93, check_every=2)
+
+
+@pytest.mark.parametrize("wave", [0.0, 1.0])
+def test_parity_retracting_spikes(wave):
+    cfg = C.SimConfig(spike_cycle_prob=1.0, spike_wave_prob=wave, hearts=(200, 200),
+                      explosive_prob=0.5, n_enemies=(1, 3))
+    infos = rollout(cfg, n_envs=10, n_steps=75, seed=95, check_every=3)
+    assert sum(i.n_flip for i in infos) > 100 and sum(i.n_down for i in infos) > 100

@@ -56,7 +56,7 @@ from bridge.server import event_effects
 MIN_MOD_VERSION = (0, 2, 0)
 MODES = LOW_LEVEL_MODES                     # index stored in `mode`: 0 combat, 1 wait
 SOURCES = ("demo", "correction")            # index stored in `source`
-UINT8_KEYS = ("tiles",)                     # one-hot channels: stored as uint8, 8x smaller
+HALF_KEYS = ("tiles",)                      # 0/1 channels and `spikes_flip`: stored as float16
 OUT_ROOT = Path("data/bc")
 
 
@@ -207,7 +207,7 @@ def _stack(parts: list[tuple[SessionSamples, list[int]]]) -> dict[str, np.ndarra
     arrays: dict[str, np.ndarray] = {}
     for k, (shape, dtype) in S.OBS_SPEC.items():
         rows = [np.asarray(ss.obs[k][i]) for ss, idx in parts for i in idx]
-        dt = np.uint8 if k in UINT8_KEYS else dtype
+        dt = np.float16 if k in HALF_KEYS else dtype
         arrays[f"obs/{k}"] = (np.stack(rows).astype(dt) if rows
                               else np.zeros((0, *shape), dt))
     runs: list[str] = []

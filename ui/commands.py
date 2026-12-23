@@ -61,6 +61,8 @@ POLICY = [
           help="fight with a trained policy instead of the scripted combat bot"),
     Param("sample", "--sample", "flag", False,
           help="with a policy: sample actions instead of taking the most likely"),
+    Param("beams", "--beams", "flag", False,
+          help="with a policy: step off the line of a beam that is being charged"),
 ]
 GAME_QUICK = [["mode record", "mode record"], ["mode control", "mode control"]]
 TAKEOVER_QUICK = [["takeover on/off", "takeover"]]
@@ -297,6 +299,8 @@ COMMANDS: list[Command] = [
             Param("rooms", "--rooms", "int", 1024),
             Param("set", "--set", "lines", "", repeat_flag=True,
                   help="one sim.KEY=VALUE per line"),
+            Param("sequence", "--sequence", "int", None,
+                  help="runs of N rooms from 3 hearts instead, health carried over"),
             Param("no_save", "--no-save", "flag", False,
                   help="don't save the table to eval/sim_evals/"),
         ],

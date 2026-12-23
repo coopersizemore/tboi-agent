@@ -178,28 +178,39 @@ def test_value_head_is_optional_and_shares_the_trunk(tmp_path):
     assert "head/value/w" in again
 
 
-def test_older_schema_policy_is_upgraded_and_computes_the_same(tmp_path, monkeypatch):
-    """A v6 policy loads on v7: zero weights for the appended path features, so its
-    actions don't depend on them."""
-    p, st, arch = _random_params(3)
-    path = tmp_path / "old.npz"
-    added = S.PLAYER_FEATURES_ADDED[S.SCHEMA_VERSION]
-    n_old = len(S.PLAYER_FEATURES) - len(added)
-    old_p = {**p, "vec/w": np.delete(p["vec/w"], np.s_[n_old:len(S.PLAYER_FEATURES)], 0)}
-    old_st = {**st, "player/mean": st["player/mean"][:n_old],
-              "player/std": st["player/std"][:n_old]}
-    monkeypatch.setattr(S, "SCHEMA_VERSION", S.SCHEMA_VERSION - 1)
-    net.save(path, old_p, old_st, arch)
-    monkeypatch.undo()
-    p2, st2, arch2, desc = net.load(path)
-    assert desc["upgraded_from"] == S.SCHEMA_VERSION - 1
-    assert p2["vec/w"].shape == p["vec/w"].shape
+@pytest.mark.parametrize("version", [6, 7])
+def test_older_schema_policy_is_upgraded_and_computes_the_same(tmp_path, monkeypatch, version):
+    """A policy from an older schema computes on today's observation exactly what it computed
+    on its own: every feature appended since, in any group, has zero weight."""
+    groups = {"player": "PLAYER_FEATURES", "enemies": "ENEMY_FEATURES",
+              "hazards": "HAZARD_FEATURES", "tiles": "TILE_CHANNELS"}
+    keep = {}
+    for k, name in groups.items():
+        n = sum(len(S.FEATURES_ADDED[v].get(k, ())) for v in range(version + 1,
+                                                                 S.SCHEMA_VERSION + 1))
+        keep[k] = len(getattr(S, name)) - n
     one = batch_of_one(_obs())
-    base = net.forward(p2, st2, one, arch2)[0]
-    moved = dict(one)
-    moved["player"] = one["player"].copy()
-    moved["player"][:, n_old:] = (0.7, -0.7, 0.3, 0.0)
-    np.testing.assert_allclose(net.forward(p2, st2, moved, arch2)[0], base, atol=1e-6)
+    rng = np.random.default_rng(0)
+    for k in keep:                                       # every new feature nonzero
+        one[k] = rng.random(one[k].shape).astype(np.float32)
+    one["enemies_mask"][:, :3] = one["hazards_mask"][:, :3] = True
+    old_one = {k: v[..., :keep[k]] if k in keep else v for k, v in one.items()}
+
+    with monkeypatch.context() as m:                     # the code as it was
+        for k, name in groups.items():
+            m.setattr(S, name, getattr(S, name)[:keep[k]])
+            shape, dtype = S.OBS_SPEC[k]
+            m.setitem(S.OBS_SPEC, k, ((*shape[:-1], keep[k]), dtype))
+        m.setattr(net, "_NO_PREV", net._NO_PREV[:keep["player"]])
+        m.setattr(net, "_NO_SELF_MOTION", net._NO_SELF_MOTION[:keep["player"]])
+        m.setattr(S, "SCHEMA_VERSION", version)
+        p, st, arch = _random_params(3)
+        net.save(tmp_path / "old.npz", p, st, arch)
+        want = net.forward(p, st, old_one, arch)
+    p2, st2, arch2, desc = net.load(tmp_path / "old.npz")
+    assert desc["upgraded_from"] == version
+    for a, b in zip(net.forward(p2, st2, one, arch2), want, strict=True):
+        np.testing.assert_allclose(a, b, atol=1e-5)
 
 
 def test_unloadable_schema_is_refused(tmp_path, monkeypatch):

@@ -17,9 +17,15 @@ real game with `--policy runs/<name>` like a BC policy.
   (a time limit, not an outcome: GAE bootstraps from the value of the cut-off
   step's own next observation, so stalling until the timer runs out isn't
   scored as a free, penalty-free ending).
+- Room sequences (`sim.seq_rooms`, task T2): clearing a room that isn't the last goes on to
+  the next with the same health. That is no ending: values flow on, so a heart lost now is
+  worth what it costs later. Needs a longer horizon (`gamma`); `value_warmup` updates then
+  train the value head alone, because an `init` policy's values assume its own horizon.
 - Every `eval_every` updates: a greedy eval on `eval_envs` fixed rooms (first
   episode each): clear rate, hits per room, deaths. `policy.npz` is the latest,
-  `best.npz` the best eval (clears, then fewer hits). Sim numbers are a proxy:
+  `best.npz` the best eval (clears, then fewer hits). With sequences it also plays
+  `eval_seq_envs` runs of `eval_seq_rooms` rooms from 3 hearts, and `best.npz` is the one
+  that gets through most rooms. Sim numbers are a proxy:
   the real-game room suite decides (SPEC §14).
 
 JAX is imported inside functions, so the NumPy parts are importable on Windows.
@@ -136,9 +142,10 @@ def ppo_loss(params, stats, arch, batch, clip: float, vf_coef: float, ent_coef: 
 def make_env(sc):
     """(v_reset(keys), v_step(states, actions, keys)) with auto-reset, vmapped.
 
-    v_step returns (state, obs, reward, done, info, final_obs): where `done`, state
-    and obs are a fresh room's, and `final_obs` is the step's own observation
-    before the reset (needed to bootstrap a time-limit cut-off).
+    v_step returns (state, obs, reward, done, info, final_obs): where the room is over
+    (`info["room_done"]`), state and obs are a fresh room's, and `final_obs` is the step's
+    own observation before that (needed to bootstrap a time-limit cut-off). `done` is the
+    end of the episode: not when a cleared room leads to the next of a sequence.
     """
     import jax
     import jax.numpy as jnp
@@ -148,10 +155,11 @@ def make_env(sc):
     def auto_step(state, action, key):
         k1, k2 = jax.random.split(key)
         s, obs, r, d, info = step(state, action, k1, sc)
-        rs, robs = reset(k2, sc)
+        on = info["cleared"] & ~info["dead"] & (s.rooms_left > 1)
+        rs, robs = reset(k2, sc, s, on)
         s = jax.tree.map(lambda a, b: jnp.where(d, a, b), rs, s)
         next_obs = jax.tree.map(lambda a, b: jnp.where(d, a, b), robs, obs)
-        return s, next_obs, r, d, info, obs
+        return s, next_obs, r, d & ~on, {**info, "room_done": d}, obs
 
     return jax.vmap(lambda k: reset(k, sc)), jax.vmap(auto_step)
 
@@ -186,6 +194,41 @@ def make_eval(sc, arch, stats, n_envs: int, seed: int):
         return {"clear_rate": cleared.mean(), "hits_per_room": hits.mean(),
                 "death_rate": dead.mean(), "steps_per_room": length.mean(),
                 "blocked_per_room": blocked.mean()}
+
+    return evaluate
+
+
+def make_seq_eval(sc, arch, stats, n_envs: int, seed: int, rooms: int, max_steps: int):
+    """A jitted greedy eval of whole sequences: `n_envs` fixed runs of `rooms` rooms from 3
+    hearts, until death, a room's time limit, the last clear or `max_steps` decisions."""
+    import jax
+    import jax.numpy as jnp
+    sc = dataclasses.replace(sc, seq_rooms=(rooms, rooms), hearts=(6, 6), soul_prob=0.0)
+    v_reset, v_step = make_env(sc)
+    s0, o0 = v_reset(jax.random.split(jax.random.PRNGKey(seed), n_envs))
+
+    @jax.jit
+    def evaluate(params):
+        def body(c, k):
+            s, o, m = c
+            lm, ls = net.forward(params, stats, o, arch, jnp)
+            a = jnp.stack([lm.argmax(-1), ls.argmax(-1)], -1).astype(jnp.int32)
+            s, o, _, d, info, _ = v_step(s, a, jax.random.split(k, n_envs))
+            live = ~m["over"]
+            m = {"over": m["over"] | d, "cleared": m["cleared"] + (info["cleared"] & live),
+                 "hits": m["hits"] + info["hits"] * live, "dead": m["dead"] | (info["dead"] & live),
+                 "steps": m["steps"] + live}
+            return (s, o, m), None
+
+        z, f = jnp.zeros(n_envs, jnp.int32), jnp.zeros(n_envs, bool)
+        m0 = {"over": f, "cleared": z, "hits": z, "dead": f, "steps": z}
+        (_, _, m), _ = jax.lax.scan(body, (s0, o0, m0),
+                                    jax.random.split(jax.random.PRNGKey(seed + 1), max_steps))
+        done = m["cleared"].sum()
+        return {"rooms_cleared": m["cleared"].mean(), "finished": (m["cleared"] >= rooms).mean(),
+                "death_rate": m["dead"].mean(), "cut_off": (~m["over"]).mean(),
+                "hits_per_room": m["hits"].sum() / jnp.maximum(done + m["dead"].sum(), 1),
+                "steps_per_room": m["steps"].sum() / jnp.maximum(done + m["dead"].sum(), 1)}
 
     return evaluate
 
@@ -254,6 +297,8 @@ def train(cfg: dict, name: str) -> Path:
     key, kr = jax.random.split(key)
     env_s, env_o = v_reset(jax.random.split(kr, N))
     ep = {"ret": jnp.zeros(N), "len": jnp.zeros(N, jnp.int32), "hits": jnp.zeros(N, jnp.int32)}
+    seq = sc.seq_rooms != (1, 1)
+    warmup = int(pc.get("value_warmup", 0))
     gamma, lam = float(pc["gamma"]), float(pc["gae_lambda"])
     clip, vf, ent = float(pc["clip"]), float(pc["vf_coef"]), float(pc["ent_coef"])
 
@@ -272,20 +317,22 @@ def train(cfg: dict, name: str) -> Path:
         boot = jax.lax.cond(
             trunc.any(), lambda: net.forward_value(params, j_stats, o_final, arch, jnp)[2],
             lambda: jnp.zeros_like(v))
+        # Episode counters are per room, also in a sequence: comparable between runs.
+        rd = info["room_done"]
         ret, ln, hits = ep["ret"] + r, ep["len"] + 1, ep["hits"] + info["hits"]
         tr = {"obs": o, "move": move, "shoot": shoot, "logp": lp, "value": v, "reward": r,
-              "done": d, "term": term, "trunc": trunc, "boot": boot,
-              "ep_ret": jnp.where(d, ret, 0.0), "ep_len": jnp.where(d, ln, 0),
-              "ep_hits": jnp.where(d, hits, 0), "ep_clear": d & info["cleared"],
-              "ep_dead": d & info["dead"]}
-        ep = {"ret": jnp.where(d, 0.0, ret), "len": jnp.where(d, 0, ln),
-              "hits": jnp.where(d, 0, hits)}
+              "done": rd, "seq_done": d, "term": term, "trunc": trunc, "boot": boot,
+              "ep_ret": jnp.where(rd, ret, 0.0), "ep_len": jnp.where(rd, ln, 0),
+              "ep_hits": jnp.where(rd, hits, 0), "ep_clear": rd & info["cleared"],
+              "ep_dead": rd & info["dead"]}
+        ep = {"ret": jnp.where(rd, 0.0, ret), "len": jnp.where(rd, 0, ln),
+              "hits": jnp.where(rd, 0, hits)}
         return (params, s2, o2, key, ep), tr
 
     grad_fn = jax.value_and_grad(ppo_loss, has_aux=True)
 
     @jax.jit
-    def update(params, opt_state, s, o, key, ep):
+    def update(params, opt_state, s, o, key, ep, train_policy):
         (params, s, o, key, ep), tr = jax.lax.scan(rollout_step, (params, s, o, key, ep),
                                                    None, length=T)
         _, _, last_v = net.forward_value(params, j_stats, o, arch, jnp)
@@ -303,6 +350,9 @@ def train(cfg: dict, name: str) -> Path:
                 params, opt_state = c
                 b = jax.tree.map(lambda x: x[idx], flat)
                 (_, aux), g = grad_fn(params, j_stats, arch, b, clip, vf, ent)
+                if warmup:                     # until then only the value head learns
+                    g = {k: v if k.startswith("head/value") else v * train_policy
+                         for k, v in g.items()}
                 upd, opt_state = opt.update(g, opt_state, params)
                 return (optax.apply_updates(params, upd), opt_state), aux
 
@@ -318,28 +368,38 @@ def train(cfg: dict, name: str) -> Path:
               "ep_len": tr["ep_len"].sum() / div, "hits_per_ep": tr["ep_hits"].sum() / div,
               "clear_rate": tr["ep_clear"].sum() / div, "death_rate": tr["ep_dead"].sum() / div,
               "timeout_rate": tr["trunc"].sum() / div,
-              "reward_per_step": tr["reward"].mean()}
+              "reward_per_step": tr["reward"].mean(),
+              # How much of the returns the value head explains (1 = all).
+              "explained_var": 1 - (ret - tr["value"]).var() / jnp.maximum(ret.var(), 1e-8)}
+        if seq:
+            m["rooms_per_seq"] = n_done / jnp.maximum(tr["seq_done"].sum(), 1)
         return params, opt_state, s, o, key, ep, m
 
     evaluate = make_eval(sc, arch, j_stats, int(pc["eval_envs"]), seed + 999)
+    evaluate_seq = make_seq_eval(
+        sc, arch, j_stats, int(pc["eval_seq_envs"]), seed + 1999, int(pc["eval_seq_rooms"]),
+        int(pc["eval_seq_steps"])) if seq else None
     best, history = None, []
     metrics_f = open(out / "metrics.jsonl", "w", encoding="utf-8")
     t0 = time.time()
     try:
         for u in range(1, updates + 1):
             params, opt_state, env_s, env_o, key, ep, m = update(
-                params, opt_state, env_s, env_o, key, ep)
+                params, opt_state, env_s, env_o, key, ep, jnp.float32(u > warmup))
             m = {k: float(v) for k, v in m.items()}
             steps = u * N * T
             m |= {"update": u, "steps": steps, "seconds": round(time.time() - t0, 1)}
             if u % int(pc["eval_every"]) == 0 or u == updates:
                 ev = {f"eval_{k}": float(v) for k, v in evaluate(params).items()}
+                if evaluate_seq is not None:
+                    ev |= {f"eval_seq_{k}": float(v) for k, v in evaluate_seq(params).items()}
                 m |= ev
                 history.append(m)
                 meta = {"name": name, "kind": "ppo", "steps": steps, "git": git, **ev}
                 np_params = jax.tree.map(np.asarray, params)
                 net.save(out / "policy.npz", np_params, stats, arch, meta)
-                score = (ev["eval_clear_rate"], -ev["eval_hits_per_room"])
+                score = ((ev["eval_seq_rooms_cleared"], -ev["eval_seq_hits_per_room"]) if seq
+                         else (ev["eval_clear_rate"], -ev["eval_hits_per_room"]))
                 if best is None or score > best[0]:
                     best = (score, m)
                     net.save(out / "best.npz", np_params, stats, arch, meta)
@@ -348,7 +408,10 @@ def train(cfg: dict, name: str) -> Path:
                       f"timeout {m['timeout_rate']:.2f}  "
                       f"| eval clear {ev['eval_clear_rate']:.2f}  "
                       f"hits/room {ev['eval_hits_per_room']:.2f}  "
-                      f"deaths {ev['eval_death_rate']:.2f}", flush=True)
+                      f"deaths {ev['eval_death_rate']:.2f}"
+                      + (f"  | sequence: {ev['eval_seq_rooms_cleared']:.2f} rooms, "
+                         f"{ev['eval_seq_hits_per_room']:.2f} hits/room" if seq else ""),
+                      flush=True)
             metrics_f.write(json.dumps(m) + "\n")
             metrics_f.flush()
     finally:
@@ -376,6 +439,11 @@ def summary_markdown(name: str, cfg: dict, sc, history: list[dict], best,
                   f"deaths {b['eval_death_rate']:.1%}. Greedy, first episode of "
                   f"{cfg['ppo']['eval_envs']} fixed sim rooms. A proxy: the real-game room "
                   "suite decides.", ""]
+        if "eval_seq_rooms_cleared" in b:
+            lines += [f"Sequences of {cfg['ppo']['eval_seq_rooms']} rooms from 3 hearts "
+                      f"(what `best.npz` is chosen by): {b['eval_seq_rooms_cleared']:.2f} rooms "
+                      f"cleared, {b['eval_seq_finished']:.1%} finished, "
+                      f"{b['eval_seq_hits_per_room']:.2f} hits per room.", ""]
     lines += ["| update | steps | train return | train clear | eval clear | eval hits/room "
               "| eval deaths | entropy | approx KL |",
               "|---|---|---|---|---|---|---|---|---|"]

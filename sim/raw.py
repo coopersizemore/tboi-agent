@@ -25,12 +25,15 @@ _GRID = {
     C.DOOR: (16, 4),        # GRID_DOOR, COLLISION_WALL
     C.POOP: (14, 3),        # GRID_POOP, COLLISION_SOLID (State shows the damage)
     C.SPIKES: (8, 0),       # GRID_SPIKES, COLLISION_NONE
+    C.SPIKES_CYCLE: (9, 0),  # GRID_SPIKES_ONOFF; State 0 = up, 1 = down
     C.FIRE: (0, 0),         # floor: fireplaces are entities (EntityType 33), below
     C.VOID: (0, 0),         # an L room's cut-out quarter: plain floor in the game's grid
 }
 ENTITY_FIREPLACE = 33
 WEAPON_TEARS = 1            # WeaponType.WEAPON_TEARS
 PROJ_WIGGLE = 1 << 5        # ProjectileFlags.WIGGLE: one of schema.PROJ_CURVED
+# Vis by its number of beams, and Rage Creep for a clinger: in schema.BEAM_EMITTERS.
+ENTITY_VIS, VIS_VARIANT, ENTITY_RAGE_CREEP = 39, {1: 0, 2: 1, 4: 3}, 241
 PROJ_SMART = 1 << 0         # ProjectileFlags.SMART: one of schema.PROJ_HOMING
 
 
@@ -48,7 +51,8 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
     inside = s.tiles != C.OUTSIDE
     h = int(inside.any(1).sum())
     w = int(inside.any(0).sum())
-    s = s._replace(tiles=s.tiles[:h, :w], tile_hp=np.asarray(s.tile_hp)[:h, :w])
+    s = s._replace(tiles=s.tiles[:h, :w], tile_hp=np.asarray(s.tile_hp)[:h, :w],
+                   spike_phase=s.spike_phase[:h, :w])
     pr = float(C.PLAYER_RAW_PER_WORLD)
     orr = float(C.OTHER_RAW_PER_WORLD)
 
@@ -59,6 +63,8 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
         colls[s.tiles == code] = k
     states = np.where(s.tiles == C.POOP,
                       np.round(1000 - 250 * np.asarray(s.tile_hp)), 0).astype(np.int32)
+    down = (s.tiles == C.SPIKES_CYCLE) & ~C.spikes_up(s.frame, s.frame0, s.spike_phase)
+    states = np.where(down, 1, states)
     doors = [{"slot": i, "idx": int(r * w + c), "open": False, "locked": False}
              for i, (r, c) in enumerate(zip(*np.nonzero(s.tiles == C.DOOR), strict=True))]
     j = lambda a: ",".join(map(str, a.reshape(-1).tolist()))  # noqa: E731
@@ -77,12 +83,19 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
         state = (C.NPC_STATE_JUMP if ghost[e]
                  else C.NPC_STATE_ATTACK if attacking[e]
                  else C.NPC_STATE_IDLE if arch == C.ARCH_SHOOTER else C.NPC_STATE_MOVE)
+        kind = (C.ARCH_ENTITY_TYPE[arch], 0)
+        if s.en_explode[e]:
+            kind = (C.ENTITY_BOOMFLY, 0)
+        elif s.en_trig[e] and s.en_beams[e] > 0:
+            kind = ((ENTITY_RAGE_CREEP, 0) if s.en_cling[e] >= 0
+                    else (ENTITY_VIS, VIS_VARIANT[int(s.en_beams[e])]))
         npcs.append({
             "x": gx + float(s.en_pos[e, 0]), "y": gy + float(s.en_pos[e, 1]),
             "vx": float(s.en_vel[e, 0]) * orr, "vy": float(s.en_vel[e, 1]) * orr,
             "size": float(s.en_radius[e]),
-            "type": C.ENTITY_BOOMFLY if s.en_explode[e] else C.ARCH_ENTITY_TYPE[arch],
-            "var": 0, "sub": 0,
+            # `sub` tells the slots apart: EnemyTracks matches by type, variant, subtype, age.
+            "type": kind[0], "var": kind[1], "sub": int(e),
+            "age": int(s.frame - s.en_born[e]),
             "hp": float(s.en_hp[e]), "max_hp": float(s.en_max_hp[e]),
             "active": True, "vuln": bool(vuln[e]), "boss": bool(s.en_boss[e]),
             "flying": bool(s.en_flying[e]),
@@ -155,6 +168,7 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
             "active": int(s.pl_active), "active_charge": int(s.pl_active_charge),
             "active_max": int(s.pl_active_max),
             "spectral": False, "piercing": False, "homing": False,
+            "explosive": bool(s.pl_explosive),
         },
         "npcs": npcs, "projectiles": projectiles, "tears": tears,
         "lasers": lasers, "creep": creep, "pickups": [], "bombs": bombs, "effects": [], "slots": [],

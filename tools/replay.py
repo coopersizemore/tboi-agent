@@ -23,7 +23,8 @@ from bridge.logger import load_session, read_raw
 
 def build(session: Path, start: int, steps: int) -> dict:
     data = load_session(session)
-    if int(data["schema_version"]) != S.SCHEMA_VERSION:
+    # A session that only lacks features appended since (v6, v7) reads the same.
+    if not S.policy_loadable(int(data["schema_version"])):
         raise SystemExit(f"{session} was recorded with schema v{int(data['schema_version'])}, "
                          f"but this code is v{S.SCHEMA_VERSION}. Record a new session.")
     raw_obs, events = [], []
@@ -89,7 +90,8 @@ def build(session: Path, start: int, steps: int) -> dict:
                   for r in data["obs/enemies"][i][em]],
             "ep": [[_r(r[pf[k]]) for k in ("dx", "dy", "vx", "vy", "radius")]
                    for r in data["obs/projectiles"][i][pm]],
-            "eh": [[_r(r[hf[k]]) for k in S.HAZARD_FEATURES] for r in data["obs/hazards"][i][hm]],
+            "eh": [[_r(r[hf[k]]) if hf[k] < len(r) else 0 for k in S.HAZARD_FEATURES]
+                   for r in data["obs/hazards"][i][hm]],
             "ms": [round(float(m.get("build_ms", 0)), 2), round(float(m.get("wait_ms", 0)), 2)],
         })
     ev = [{"i": i - start, "name": m.get("name"),

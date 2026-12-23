@@ -8,6 +8,9 @@ and gets the room-suite measures: clear rate, hits per room, deaths. Policies
 from BC and PPO are compared on the same rooms. Compare the ranking with the
 real-game room suite (`eval.aggregate`); sim numbers alone decide nothing.
 
+`--sequence N` plays runs of N rooms from 3 hearts instead, health carried over (task T2):
+rooms cleared per run, deaths, hits per room. Saved to eval/sim_evals/sequences/.
+
 The table is also saved to eval/sim_evals/<timestamp>.json (with the commit,
 rooms, seed and overrides); `python -m eval.ledger` ranks the latest one against
 the real-game results (`--no-save` to skip).
@@ -38,6 +41,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--seed", type=int, default=2026)
     ap.add_argument("--set", action="append", default=[], metavar="sim.KEY=VALUE",
                     help="sim.config.SimConfig override (repeatable)")
+    ap.add_argument("--sequence", type=int, default=0, metavar="N",
+                    help="runs of N rooms from 3 hearts, health carried over (--rooms = runs)")
     ap.add_argument("--no-save", action="store_true",
                     help=f"don't write the table to {OUT_DIR.name}/<timestamp>.json")
     args = ap.parse_args(argv)
@@ -45,8 +50,10 @@ def main(argv: list[str] | None = None) -> None:
     import jax
     import jax.numpy as jnp
 
-    from train.ppo import make_eval
+    from train.ppo import make_eval, make_seq_eval
     sc = sim_config(load_config(overrides=args.set)["sim"])
+    if args.sequence:
+        return sequences(args, sc, make_seq_eval)
     rows, names = [], []
     for p in args.policies:
         params, stats, arch, desc = net.load(policy_file(p))
@@ -67,6 +74,27 @@ def main(argv: list[str] | None = None) -> None:
               f"{r['blocked_per_room']:.1f} |")
     if not args.no_save:
         path = save(rows, names, args.rooms, args.seed, args.set)
+        print(f"\nsaved {path}")
+
+
+def sequences(args, sc, make_seq_eval) -> None:
+    import jax
+    import jax.numpy as jnp
+    rows = []
+    print("| policy | rooms cleared | finished | deaths | hits/room | steps/room | cut off |\n"
+          "|---|---|---|---|---|---|---|")
+    for p in args.policies:
+        params, stats, arch, _ = net.load(policy_file(p))
+        ev = make_seq_eval(sc, arch, jax.tree.map(jnp.asarray, stats), args.rooms, args.seed,
+                           args.sequence, 450 * args.sequence)
+        r = {k: float(v) for k, v in ev(jax.tree.map(jnp.asarray, params)).items()}
+        rows.append((str(p), r))
+        print(f"| `{p}` | {r['rooms_cleared']:.2f} of {args.sequence} | {r['finished']:.1%} | "
+              f"{r['death_rate']:.1%} | {r['hits_per_room']:.2f} | {r['steps_per_room']:.0f} | "
+              f"{r['cut_off']:.1%} |", flush=True)
+    if not args.no_save:
+        path = save(rows, [policy_file(p).parent.name for p in args.policies], args.rooms,
+                    args.seed, [*args.set, f"sequence={args.sequence}"], OUT_DIR / "sequences")
         print(f"\nsaved {path}")
 
 
