@@ -33,8 +33,8 @@ Last full review: 2026-12-22.
 
 | ID | What | Status | Who | Notes |
 |---|---|---|---|---|
-| M1 | Endless eval of v24, 100 runs (`data/eval/20261222-175406`) | measuring | another session, 12-22 | Runs from a clean copy at `0879b4b`, so **without** C1-C4: use it as the "before" for the controller fixes. Its results folder is in that session's temp folder: copy it to `eval/results/` when it ends. |
-| T1 | v25: v24 + sim v1.14 (exploders, aligned beams, wall creeps, pit lakes), 1.2B steps | doing | another session, 12-22 | At 1,119M steps at 21:18. Judge: rooms-wide against v22, then endless; count hits from explosions, Vis beams, and rooms stuck on Wall Creeps. |
+| M1 | Endless eval of v24 (`eval/results/20261222-175406-ppo-v24-1200m`) | done | v25 session, 12-22 | Stopped at 28 of 100 runs to free the game for v25. Mean stage 3.29 vs v22's 2.50 (p = 0.004; 0.01 without v22's 12 stuck runs); reached stage 4+: 12 of 28 vs 15 of 100; furthest stage 7; none stuck. Hits per room 0.28 vs 0.295. Not a clean policy comparison: code at `0879b4b` also has the Labyrinth boss-room fix, the blocklist and the exploder table, which v22's run lacked. It is the "before" for C1-C5. |
+| T1 | v25: v24 + sim v1.14 (exploders, aligned beams, wall creeps, pit lakes), 1.2B steps | measuring | v25 session, 12-22 | Trained (`runs/ppo-v25-1200m/best.npz`). Sim v1.14, 1,024 rooms: v25 79.3% clear / 1.24 hits, v24 76.7% / 1.41, v22 73.7% / 1.55. Rooms-wide (3 runs, code at `0879b4b`) started 22:06. Judge: against v22, then endless; count hits from explosions, Vis beams, and rooms stuck on Wall Creeps. |
 
 ## 1. Controller fixes (no training)
 
