@@ -37,7 +37,7 @@ anneal_lr = true              # linear to 0 over training
 max_grad_norm = 0.5
 stats_envs = 256              # random-play rollout that fixes the input normalization
 stats_steps = 64
-eval_every = 25               # updates between greedy sim evals (and checkpoints)
+eval_every = 100              # sequences: an eval takes 40 s (13 updates), so fewer of them
 eval_envs = 512               # rooms per eval (fixed seeds), first episode only
 value_warmup = 20             # sequences: an init policy's values assume the old horizon
 # Only with room sequences (sim.seq_rooms; train/configs/ppo-seq.toml):
