@@ -155,6 +155,7 @@ def test_now_means_now(store):
     _run(r)
     assert time.time() - t < 10 and store.jobs()[0]["status"] == "queued"
     assert store.jobs()[0].get("tries", 0) == 0            # not a failure
+    assert store.jobs()[0]["results"] == []                # an empty folder can't be resumed
 
 
 def test_full_runs_stop_early_when_settled(store):

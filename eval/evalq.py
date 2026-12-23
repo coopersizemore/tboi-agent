@@ -564,6 +564,9 @@ class Runner:
                 proc.terminate()
             log.close()
             job["seconds"] = spent + time.time() - t0
+            # An attempt that ended before its first result has nothing to go on from.
+            job["results"] = [d for d in job["results"]
+                              if (self.store.root / d / "results.jsonl").exists()]
             job["done"] = progress(job, p, rows_of(job, self.store.root))
             job["pid"] = 0
             job["status"] = "queued"
