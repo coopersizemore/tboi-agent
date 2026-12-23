@@ -373,3 +373,25 @@ Who fixes a firing line when the charge starts, and how long before the beam (`B
 ## Health between fights (2026-12-23)
 
 v22 on 53 random-seed runs, 1,180 gaps between fights, in half hearts: +0.27 on average; up in 14% (median 2, p90 4), down in 4%. At the start of a fight he has 3 / 6 / 9 (p10 / 50 / 90). A fight lasts 9 s (median; p95 43 s, p99 82 s), and a run has 12 / 27 / 50 fights. The room sequences of sim v1.15 use these.
+
+## What past evals could show (2026-12-23)
+
+The numbers behind SPEC §14.4. Rooms-wide: 6 policies (v19-v25 without v23) x 3 runs. Endless: v22 before the controller fixes (100 runs) and after (53), v24 (28), v25 (first 7).
+
+- **Rooms-wide:** 37 of 60 rooms always cleared, 3 never, 20 mixed. The 10 hardest rooms give 45% of the hits, the 20 hardest 72%. One run is 28 minutes of play. Hits per normal room: 1.24, 1.29, 1.17, 1.19, 1.17, 1.20 (v19, v20, v21, v22, v24, v25); per boss room: 3.67, 3.36, 3.83, 3.17, 3.17, 2.83.
+- **It is much harder than a run:** 1.9 half hearts lost per normal room, against about 0.5 per normal fight in full runs.
+- **Health lost per normal fight, by stage (1, 2, 3, 4, 5+), v22 after the fixes:** 0.33, 0.32, 0.67, 0.67, 0.74. v25's first 7 runs show the trap: the plain average looks unchanged (0.52 against 0.51), yet at v22's mix of stages it is 0.39 (too few runs to conclude anything).
+- **Smallest change 53 runs a side can show** (80% power, two-sided 5%):
+
+  | Measure | Change |
+  |---|---|
+  | Stage reached | 26% (0.8 stages) |
+  | Reached stage 4 | 72% |
+  | Half hearts lost per normal fight | 21%; 27% with the stage mix fixed |
+  | Half hearts lost per boss fight | 38% |
+  | Half hearts gained per floor | 37% |
+
+- **On a change known to be real** (the controller fixes, 100 → 53 runs) no measure was much sharper than another: z = 2.6 for stage, 2.8 for rooms per run, 2.1 for health lost at a fixed stage mix, 1.5 for hits per room. The budget lines are worth having because they say *which part* changed, more than for power.
+- **Same seeds help:** in the scripted basement suite (10 seeds x 3) the seed explains 28-35% of the variance in stage reached. At a third, pairing is worth about 1.5 times the runs. Rough: few seeds, early floors, another fighter.
+- **He is already more careful when low:** v22's share of steps within 1.5 tiles in normal fights is 10.6% starting at 3 half hearts or less, 15.9% at 4-6, 15.4% at 7+.
+- The health numbers come from a prototype that merges some runs ending on stage 1 (43 of 53 told apart), so the ranges are approximate. V1 does it properly.
