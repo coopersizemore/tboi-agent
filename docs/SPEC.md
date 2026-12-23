@@ -350,7 +350,7 @@ class Chooser(Protocol):
 - **One unit.** Scores are in expected half hearts: value gained − resources spent − health risked − time spent. The blocklist (§8) removes options before scoring.
 - **Skills report back.** Each skill checks that it can start, has a time limit, and says whether it worked. Two failures blacklist that target for the floor [DEFAULT]. Combat always interrupts.
 - **Every decision is logged:** state, options, scores, choice and reason. Reviews, tuning and any LLM comparison use this log.
-- **Fair map knowledge [DEFAULT].** The planner uses only what a player could see. The mod's door data also shows secret rooms the bot hasn't found; that is logged for scoring, not used to decide.
+- **Fair map knowledge** (user's decision, D4 in `docs/TASKS.md`). The planner uses only what a player could see. The mod's door data also shows secret rooms the bot hasn't found; that is logged for scoring, not used to decide.
 
 ### 10.1 Item awareness and build strategy (design, 2026-12-21; not started)
 
@@ -902,12 +902,12 @@ Builds §10. It doesn't depend on M6 and can start before it. Status and evidenc
 
 | Step | What | Done when |
 |---|---|---|
-| 1 | Decision log, floor memory [S7], and the option/planner interface, with v0's behavior as the first chooser | Same choices as v0 in replayed logs |
+| 1 | Decision log and the option/planner interface [S10], floor memory [S7], with v0's behavior as the first chooser | Same choices as v0 in replayed logs |
 | 2 | Mod command to press the bomb, active and card buttons [S1] | Works in the fake-game tests and once in the real game |
-| 3 | Written item table (§10.1.3); take, skip or reroll with the D6; no junk swaps [part of S2] | 100 runs: D6 kept unless the swap is better, and average quality of items taken goes up |
+| 3 | Written item table (§10.1.3); take, skip or reroll with the D6; no junk swaps [S11, part of S2] | 100 runs: D6 kept unless the swap is better, and average quality of items taken goes up |
 | 4 | Hearts: go back for them, buy them, heal before the boss [S5, S6] | Health at floor start goes up |
 | 5 | Bombs on tinted rocks, blocked routes and secret rooms; cards and pills; special rooms [S3, S4, S9, rest of S2] | Each judged on its own number |
-| 6 | Run simulator: a small NumPy model of whole runs, with rooms as random draws of health lost, drops and time fitted to the logs. Tunes the planner's weights | Tuned weights beat hand-set ones in the real game |
+| 6 | Run simulator [S12]: a small NumPy model of whole runs, with rooms as random draws of health lost, drops and time fitted to the logs. Tunes the planner's weights | Tuned weights beat hand-set ones in the real game |
 | 7 | Gate: a local LLM or a trained strategy model? | See below |
 
 - Judge steps 3–5 on their own numbers first, then confirm the group on one 100-run endless eval. An eval that size detects about +0.5 stage, not +0.25 (that needs about 363 runs per version).
