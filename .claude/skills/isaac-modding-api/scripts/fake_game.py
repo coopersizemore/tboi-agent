@@ -141,7 +141,8 @@ CAMO = 1   -- Camo Undies' camouflage: the mod must drop it once the agent shoot
 local fx = {HasNullEffect=function(_, id) return id == 48 and CAMO > 0 end,
             RemoveNullEffect=function(_, id) if id == 48 and CAMO > 0 then CAMO = CAMO - 1 end end}
 function PLAYER:GetEffects() return fx end
-function Game() return {Difficulty=0, GetFrameCount=function() return FRAME end, GetRoom=function() return room end, GetLevel=function() return level end,
+PAUSED = false
+function Game() return {Difficulty=0, IsPaused=function() return PAUSED end, Update=function() FRAME = FRAME + 1; REGISTERED[1]() end, GetFrameCount=function() return FRAME end, GetRoom=function() return room end, GetLevel=function() return level end,
   GetSeeds=function() return {GetStartSeedString=function() return "GGGG GGGG" end} end} end
 Seeds = {Seed2String=function(n) return "S" .. tostring(n) end}
 Isaac = {GetPlayer=function() return PLAYER end, GetFrameCount=function() return FRAME*2 end, RenderText=function(t) LAST_TEXT = t end,
@@ -231,6 +232,7 @@ def run_version(ver: str, tmp: str | None = None) -> list[str]:
     res = [m for m in sent if m.get("name") == "cmd_result" and "agent_seed" in m.get("command", "")]
     assert res and res[-1]["output"] == "ran seed S3000000000", f"agent_seed: {res}"
     _check_takeover(G, reg, br, inbox, sent)
+    _check_speed(G, reg, br, inbox, sent)
     log.close()
     obs = [m for m in sent if m["t"] == "obs"]
     d = load_session(f"{tmp}/s")
@@ -272,6 +274,41 @@ def _check_takeover(G, reg, br, inbox, sent) -> None:
         G.FRAME = f
         reg[1]()
     assert ask(UP) is not None, "the agent never got control back"
+
+
+def _check_speed(G, reg, br, inbox, sent) -> None:
+    """`agent_speed <n>` (mod 0.3.8): n updates per normal one, only while the agent plays."""
+    def command(text):
+        inbox.append(json.dumps({"v": S.SCHEMA_VERSION, "t": "cmd", "name": "exec",
+                                 "args": {"command": text}}))
+        reg[2]()
+
+    def frames(updates):
+        """Two renders per update, as in the game; how far the game got."""
+        first = G.FRAME
+        for _ in range(updates):
+            G.FRAME = G.FRAME + 1
+            reg[1]()
+            reg[2]()
+            reg[2]()
+        return G.FRAME - first
+
+    assert frames(10) == 10
+    command("agent_speed 2")
+    n = len([m for m in sent if m["t"] == "obs"])
+    G.FRAME = G.FRAME // 2 * 2                         # start on a decision frame
+    assert frames(10) == 20, "not twice as fast"
+    new = [m for m in sent if m["t"] == "obs"][n:]
+    assert len(new) == 10 and all(m["speed"] == 2 and not m["timeout"] for m in new), new
+    assert {b["frame"] - a["frame"] for a, b in zip(new, new[1:], strict=False)} == {2}, \
+        "a decision didn't get its two updates"
+    G.PAUSED = True
+    assert frames(5) == 5, "fast-forwarded while paused"
+    G.PAUSED = False
+    command("agent_speed 99")
+    assert frames(5) == 20, "not capped at 4"
+    command("agent_speed 1")
+    assert frames(5) == 5
 
 
 def main() -> int:

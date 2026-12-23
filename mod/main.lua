@@ -27,7 +27,7 @@ local extract = load_module("extract")
 local input = load_module("input")
 local catalog = load_module("catalog")
 
-local MOD_VERSION = "0.3.7"   -- 0.3.7: explosive tears, the points of bent beams; 0.3.6: takeover keys go straight to the game; 0.3.5: `agent_seed <n>` starts a run on seed n (random seeds for evals); 0.3.4: drop Camo Undies' camouflage when the agent shoots; 0.3.3: reconnect on the death screen/paused; 0.3.2: catalog dumps for the room eval; 0.3.1: input hook only in control, timing fields
+local MOD_VERSION = "0.3.8"   -- 0.3.8: `agent_speed <n>` (experimental fast-forward); 0.3.7: explosive tears, the points of bent beams; 0.3.6: takeover keys go straight to the game; 0.3.5: `agent_seed <n>` starts a run on seed n (random seeds for evals); 0.3.4: drop Camo Undies' camouflage when the agent shoots; 0.3.3: reconnect on the death screen/paused; 0.3.2: catalog dumps for the room eval; 0.3.1: input hook only in control, timing fields
 local SCHEMA_VERSION = 7       -- bridge/schema.py (the bridge also takes MOD_SCHEMA_OK)
 local DECISION_INTERVAL = 2    -- game updates per decision step
 local ACT_TIMEOUT = 1.0        -- seconds to wait for an action in control mode
@@ -45,6 +45,9 @@ local timed_out = false
 local last_wait_ms = 0
 local stale_acts = 0
 local pending_cmds = {}        -- console commands to run outside MC_POST_UPDATE
+local MAX_SPEED = 4
+local speed = 1                -- game updates per normal one (`agent_speed <n>`); 1 = off
+local speed_due = false        -- an update ran since the last render: fast-forward now
 local shown_text = ""          -- one status line from the bridge (cmd "show")
 
 -- Timing, reported with each obs (raw fields; the encoder ignores them):
@@ -210,8 +213,10 @@ end
 function mod:OnUpdate()
   if #load_errors > 0 then return end
   last_update_ms = bridge.now_ms()
+  speed_due = true
   local frame = frame_now()
   if not bridge.connected() then
+    speed = 1                    -- never leave a person at double speed
     set_override(false)
     if frame - last_connect_try >= RECONNECT_EVERY or frame < last_connect_try then
       last_connect_try = frame
@@ -237,6 +242,7 @@ function mod:OnUpdate()
   obs.send_ms = last_send_ms           -- previous obs: JSON encode + socket send
   obs.render_max_ms = render_max_ms
   obs.slow_frames = slow_frames
+  if speed > 1 then obs.speed = speed end
   obs.lua_ms = lua_ms                  -- our callbacks since the last obs (lockstep wait excluded)
   stale_acts = 0
   render_max_ms, slow_frames = 0, 0
@@ -303,11 +309,30 @@ end
 -- `agent_seed <n>`: the console's `seed` with Seeds.Seed2String(n), so the bridge can
 -- pick a random run without knowing the seed string's checksum. Anything else as is.
 local function run_command(cmd)
+  local s = cmd:match("^agent_speed (%d+)$")
+  if s then
+    speed = math.max(1, math.min(MAX_SPEED, math.floor(tonumber(s))))
+    return "speed " .. string.format("%d", speed)
+  end
   local n = cmd:match("^agent_seed (%d+)$")
   if n then
     cmd = "seed " .. Seeds.Seed2String(tonumber(n))
   end
   return Isaac.ExecuteCommand(cmd)
+end
+
+-- Extra game updates right after a normal one, only while the agent plays. Each runs
+-- MC_POST_UPDATE like any other, so the lockstep holds: every decision still gets its two
+-- updates. EXPERIMENTAL: Game:Update() is documented, but whether the game behaves the
+-- same when it's called from a render callback has to be measured (docs/TASKS.md V9).
+local function fast_forward()
+  if not speed_due then return end
+  speed_due = false
+  for _ = 2, speed do
+    if mode ~= "control" or not bridge.connected() or Game():IsPaused() then return end
+    Game():Update()
+  end
+  speed_due = false              -- set again by the updates just made
 end
 
 function mod:OnRender()
@@ -342,6 +367,14 @@ function mod:OnRender()
     local cmd = table.remove(pending_cmds, 1)
     local ok, out = pcall(run_command, cmd)
     event("cmd_result", { command = cmd, ok = ok, output = tostring(out) })
+  end
+
+  if speed > 1 then
+    local ok, err = pcall(fast_forward)
+    if not ok then
+      speed = 1
+      event("speed_failed", { error = tostring(err) })
+    end
   end
 
   local text
