@@ -319,7 +319,8 @@ Each decision step, classify the room into one mode. **Prefer direct API signals
 ### Handoff rules
 - Mid → low when the mode becomes `COMBAT`. Low → mid when there are no active enemies.
 - The controlling tier is always recorded (it's used for damage tagging, §13).
-- **Dodging without the fighter** (`agent/dodge.py`, 2026-12-22): in cleared rooms, and on the way to a plate, `Dodger` checks the scripted move against shots, bombs, bodies, fires and lasers 24 updates ahead. It keeps the move unless nothing safe can follow it. Off during timed spike crossings and in `approach`/`stuck` with enemies alive. After 45 dodged steps for one pickup it gives the pickup up; after 300 in a room it only dodges bombs. Logged as `dbg.dodge` = [wanted, played].
+- **Approach** (`agent/firing.py`, 2026-12-22): when the fighter stalls (4 s on one tile, or 15 s of hurting nothing), the controller walks to a reachable tile lined up with an enemy, in tear range and preferably 5+ tiles from all of them, and shoots from there until it is dead or 10 s pass. After 3 approaches in a row that hurt nothing it walks right up to the nearest enemy, dodging only bombs (never stuck). Enemies that can never be hurt are left alone.
+- **Dodging without the fighter** (`agent/dodge.py`, 2026-12-22): in cleared rooms, on the way to a plate, and in `approach` and `stuck`, `Dodger` checks the scripted move against shots, bombs, bodies, fires and lasers 24 updates ahead. It keeps the move unless nothing safe can follow it. Off during timed spike crossings. After 45 dodged steps for one pickup it gives the pickup up; after 300 in a room it only dodges bombs. Logged as `dbg.dodge` = [wanted, played].
 
 [VERIFY] with real data how often required paths actually need bombs; this sets the priority of `NEEDS_BOMB`.
 
@@ -560,6 +561,7 @@ tboi-agent/
 │   ├── room_controller.py
 │   ├── astar.py
 │   ├── spikes.py, dodge.py       # timed spike crossings; dodging while the fighter is off
+│   ├── firing.py                 # where APPROACH shoots from
 │   ├── damage.py
 │   ├── strategy/{base.py, scripted.py}
 │   ├── baseline_combat.py        # scripted combat bot (M2)

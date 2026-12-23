@@ -323,3 +323,28 @@ Task E1. `eval.aggregate --vs` now compares room suites room by room (`eval/pair
 | v22 -> v22 with shield, rooms-wide-train | -4.2 points | 0.065 (0.428) | -0.07 (-0.28 to +0.14) | 0.583 (0.820) |
 
 Same direction as before in every case, no adoption changes. v22 over v20 is now supported on hits when both suites are used, though that is one of several comparisons looked at here.
+
+## Approach mode (2026-12-22)
+
+From the endless evals of v22 (`20261222-014228`, 100 runs) and v24 (`20261222-175406`, 28 runs):
+
+| Mode, room | Stretches | Steps | Hits | Hits per 1,000 steps | Something got hurt |
+|---|---|---|---|---|---|
+| `approach`, normal enemies | 261 | 2,803 | 38 | 13.6 | 139 |
+| `approach`, only unhurtable ones | 42 | 1,185 | 40 | 33.8 | 2 |
+| `stuck`, normal enemies | 139 | 4,006 | 20 | 5.0 | 31 |
+| `stuck`, only unhurtable ones | 30 | 857 | 14 | 16.3 | 0 |
+
+- **Sources:** 17 of the 38 `approach` hits were shots with a Horf nearest; 10 of the 20 `stuck` hits came with a wall creep nearest.
+- **Horf (12):** 319 shots, 95% from under 192 units, aimed within 10 degrees, speed 10, at least 28 updates apart. Tears reach 260, so 5+ tiles away is safe.
+- **15 s of hurting nothing** with targets there happened 6 times in 669 rooms (v24), never against a boss.
+- **Firing spots and dodging (`agent/firing.py`), offline:** whole fights from the start in the 15 logged rooms with only Horfs or Blind Creeps, 3 random firing phases each. The enemies stand still and fire at the measured timing; the trained policy is the fighter.
+
+  | Fighter | Code | Cleared in 100 s | Hits per fight |
+  |---|---|---|---|
+  | v22 | old | 26 of 45 | 2.27 |
+  | v22 | new | 45 of 45 | 0.67 |
+  | v25 | old | 34 of 45 | 1.80 |
+  | v25 | new | 44 of 45 | 0.38 |
+
+  These rooms were picked because the bot stalled in them, so this isn't the gain for a whole run. Moving enemies aren't covered. A decision in `approach` takes 6.9 ms on average, 21 ms at most. Not yet confirmed in the game.

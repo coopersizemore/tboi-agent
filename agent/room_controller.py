@@ -15,7 +15,8 @@ nothing), it picks a mode each decision step:
     STUCK    no progress for a while: random moves for a short time
 
 Everything except COMBAT and WAIT is tier "mid" for damage attribution. In a cleared room,
-and on the way to a plate, the mode's move is steered around danger (agent/dodge.py).
+on the way to a plate, in APPROACH and in STUCK, the mode's move is steered around danger
+(agent/dodge.py).
 """
 
 from __future__ import annotations
@@ -32,7 +33,8 @@ import numpy as np
 
 from agent.astar import COST_SHOOTABLE, INF, distance_field, room_cost
 from agent.baseline_combat import BaselineCombat, walk_dist
-from agent.dodge import Dodger
+from agent.dodge import HARMLESS, Dodger
+from agent.firing import aimed_shot, firing_spot
 from agent.navigation import (
     Navigator,
     avoid_spikes,
@@ -69,7 +71,15 @@ CLEANUP_LIMIT = 450       # steps spent collecting pickups per room
 PUSH_LIMIT = 40           # steps pushing into a door before calling it failed
 WANDER_STEPS = 30         # length of a STUCK random walk
 COMBAT_STALL = 60         # steps (4 s) of combat without moving a tile or hurting anything
-APPROACH_STEPS = 150      # steps (10 s) at most walking the A* path to the nearest enemy
+COMBAT_DRY = 225          # steps (15 s) with targets and nothing hurt, however much he moves
+                          # (6 times in 669 logged rooms, never against a boss)
+APPROACH_STEPS = 150      # steps (10 s) at most walking to where the enemies can be shot
+APPROACH_TRIES = 3        # approaches in a row that hurt nothing before walking right up to them
+GUARDED_STANDOFF = 2.5    # tiles from an enemy that can't be hurt now (a Host opens up close by)
+SPOT_REACH = 6.0          # world units off the firing line that are close enough
+# EntityType: can never be hurt, so walking up to them gets nothing but hits (Poky, Eternal
+# Fly, Wall Hugger, Stoney, and the stone turrets).
+UNHURTABLE = HARMLESS | {44, 96, 218, 302}
 DODGE_LIMIT = 300         # steps (20 s) of dodging per room before walking on through (never stuck)
 DODGE_GIVE_UP = 45        # steps (3 s) of dodging on the way to one pickup before leaving it
 PICKUP_REACH = 24.0       # world units: close enough that the pickup was collected
@@ -201,8 +211,13 @@ class _RoomState:
     wander_until: int = -1
     wander_move: tuple[int, int] = (0, 0)
     stall: tuple[int, float, float, float] | None = None   # combat watchdog (step, x, y, hp)
+    dry_since: int | None = None        # last step something was hurt, or no targets were there
+    last_hp: float = 0.0
     approach_until: int = -1
     approach_hp: float = 0.0
+    approach_fails: int = 0             # approaches in a row that hurt nothing
+    approach_at: tuple[float, float] | None = None      # the enemy approached
+    approach_spot: tuple[float, float] | None = None    # where to shoot it from
     puzzle_fails: int = 0               # tries at reaching the plate that got nowhere
     ignored: set[tuple[int, int, int]] = field(default_factory=set)   # pickups (var, col, row)
     pickup: tuple[int, int, int] | None = None   # the one being walked to
@@ -246,7 +261,8 @@ class RoomController:
             self.dodger.reset()
         st.pickup = None
         out = self._decide(world, goal, step)
-        if out.tier == "mid" and (world.room_clear or out.mode == "puzzle"):
+        if (out.mode in ("puzzle", "approach", "stuck")
+                or (out.tier == "mid" and world.room_clear)):
             self._dodge(world, goal, out)
         return out
 
@@ -260,13 +276,16 @@ class RoomController:
         st = self.state
         if self.nav.crossing:
             return                               # timed to the update: stopping is worse
+        fight = out.mode in ("approach", "stuck") and not world.room_clear
+        # In a fight these modes are short already; what must not go on is failing.
+        done = st.approach_fails > APPROACH_TRIES if fight else st.dodges >= DODGE_LIMIT
         door = next((d.idx for d in world.doors if goal.kind == "door" and d.slot == goal.slot),
                     None)
-        move = self.dodger.steer(world, out.move, door, only_bombs=st.dodges >= DODGE_LIMIT)
+        move = self.dodger.steer(world, out.move, door, only_bombs=done)
         if move == out.move:
             return
         out.wanted, out.move = out.move, move
-        st.dodges += 1
+        st.dodges += not fight
         self.nav.last_progress += 1
         st.push_since += 1
         if st.pickup is not None:
@@ -318,35 +337,61 @@ class RoomController:
         winding route: in a room of 1-tile corridors every move hit a wall within
         that window and it stood still for 2300 steps; behind a poop-sealed
         pocket it stood still for 1800. When it neither moves a tile nor hurts
-        anything for COMBAT_STALL steps, APPROACH: follow the A* path (shooting
-        poop in the way) to the nearest enemy, ignoring danger, until something
-        takes damage or APPROACH_STEPS pass. A slow, hit-taking baseline is fine;
-        a stuck one isn't.
+        anything for COMBAT_STALL steps, or hurts nothing for COMBAT_DRY steps (a trained
+        policy drifts about in front of an enemy it won't go for), APPROACH: follow
+        the A* path (shooting poop in the way) to where an enemy can be shot from a
+        distance, dodging, until that enemy is dead or APPROACH_STEPS pass. After
+        APPROACH_TRIES that hurt nothing, right up to the nearest enemy whatever the danger: a slow,
+        hit-taking baseline is fine, a stuck one isn't.
         """
         st = self.state
         move, shoot = self.combat.act(world)
         p = world.player
         hp = sum(e.hp for e in world.threats)   # damage to anything, guarded or not
+        if st.dry_since is None or not world.targets or hp < st.last_hp - 0.5:
+            st.dry_since = step
+        st.last_hp = hp
         if step < st.approach_until:
             if hp < st.approach_hp - 0.5:
-                st.approach_until = -1               # hurting something again: done
-            else:
+                st.approach_fails, st.approach_hp = 0, hp         # it works: finish this one
+                if not self._still_there(world, st.approach_at):
+                    st.approach_until = -1
+            if step < st.approach_until:
                 return self._approach(world, step, move, shoot)
-        s = st.stall
+        s, stalled = st.stall, False
         if (s is None or math.hypot(p.x - s[1], p.y - s[2]) > S.TILE or hp < s[3] - 0.5):
+            if s is not None and hp < s[3] - 0.5:
+                st.approach_fails = 0
             st.stall = (step, p.x, p.y, hp)
-        elif step - s[0] > COMBAT_STALL:
+        elif step - s[0] > COMBAT_STALL and any(e.type not in UNHURTABLE for e in world.threats):
+            stalled = True
+        if step - st.dry_since > COMBAT_DRY:
+            stalled = True
+        if stalled:
             self.counts["combat_stall"] += 1
             st.stall = (step + APPROACH_STEPS, p.x, p.y, hp)
             st.approach_until, st.approach_hp = step + APPROACH_STEPS, hp
+            st.approach_fails += 1                    # until something gets hurt
+            st.approach_at = st.approach_spot = None
+            st.dry_since = step + APPROACH_STEPS
             return self._approach(world, step, move, shoot)
         return RoomOutput(move, shoot, "combat", "low")
 
     def _approach(self, world: World, step: int, move: int, shoot: int) -> RoomOutput:
-        grid, p = world.grid, world.player
+        grid, p, st = world.grid, world.player, self.state
         cost = self._cost(world)
         field = distance_field(avoid_spikes(grid, cost), grid.tile_of(p.x, p.y))
-        target = min(world.targets or world.threats, key=lambda e: walk_dist(grid, field, e))
+        enemies = world.targets or [e for e in world.threats if e.type not in UNHURTABLE]
+        if not enemies:
+            return RoomOutput(move, shoot, "combat", "low")
+        if st.approach_fails <= APPROACH_TRIES:
+            spot = firing_spot(world, field, enemies,
+                               **({} if world.targets else {"standoff": GUARDED_STANDOFF}),
+                               keep=st.approach_spot)
+            if spot is not None:
+                return self._to_spot(world, cost, spot, step, aimed_shot(world, enemies) or shoot)
+        target = min(enemies, key=lambda e: walk_dist(grid, field, e))
+        st.approach_at = (target.x, target.y)
         c, r = grid.tile_of(target.x, target.y)
         tile = (min(max(c, 0), grid.w - 1), min(max(r, 0), grid.h - 1))
         out = self._navigate(world, cost, tile, step, "approach", arrive=S.TILE)
@@ -357,6 +402,27 @@ class RoomController:
         if out.event == "no_path":
             self.state.wander_until = step + WANDER_STEPS     # nowhere to go: shake loose
         return RoomOutput(out.move, shoot, out.mode, "low", out.event)
+
+    def _to_spot(self, world: World, cost: np.ndarray, spot, step: int, shoot: int) -> RoomOutput:
+        """Walk to a firing spot; on its tile, line up exactly and stand."""
+        target, x, y = spot
+        p, st = world.player, self.state
+        st.approach_at, st.approach_spot = (target.x, target.y), (x, y)
+        tile = world.grid.tile_of(x, y)
+        if world.grid.tile_of(p.x, p.y) != tile:
+            out = self._navigate(world, cost, tile, step, "approach")
+            if out.mode == "blocked":
+                return RoomOutput(out.move, out.shoot, "approach", "low")
+            if out.event != "arrived":
+                return RoomOutput(out.move, shoot, out.mode, "low", out.event)
+        dx, dy = x - p.x, y - p.y
+        move = direction_to_move(dx if abs(dx) > SPOT_REACH else 0,
+                                 dy if abs(dy) > SPOT_REACH else 0)
+        return RoomOutput(move, shoot, "approach", "low")
+
+    @staticmethod
+    def _still_there(world: World, at: tuple[float, float] | None) -> bool:
+        return at is not None and any(math.dist(at, (e.x, e.y)) < S.TILE for e in world.threats)
 
     def _puzzle(self, world: World, cost: np.ndarray, step: int) -> RoomOutput | None:
         if world.room_clear:

@@ -18,7 +18,7 @@ Read before changing `agent/baseline_combat.py`, `agent/room_controller.py`, `ag
 - Combat plans with spikes impassable (`avoid_spikes`). A 25-per-tile A* spike cost still lost to the walk term, so the bot walked over spikes to a firing spot.
 - Judge a move's **walk term at the best point it passes through** (plus a quarter of the end point's). By end point alone, every move past the mouth of a 1-tile gap overshot it or hit the rock beside it, and standing still won: 3600 steps next to a Horf.
 - **Stall fallback**: 6 s of neither moving a tile nor lowering target HP bans the current firing spot for the room (`BaselineCombat.banned`).
-- **Combat watchdog (room controller)**: 4 s of combat without moving a tile or lowering target HP switches to `approach` mode for up to 10 s. It follows the A* path to the nearest enemy (shooting blockers) and ignores danger. The 10-update rollout can't follow winding routes: in a room of 1-tile corridors it stood still for 2300 steps, and behind a poop-sealed pocket for 1800. The user's priority for the baseline is **never stuck**, even at the cost of hits.
+- **Combat watchdog (room controller)**: 4 s of combat without moving a tile or lowering target HP switches to `approach` mode for up to 10 s. It followed the A* path to the nearest enemy (shooting blockers) and ignored danger (changed 2026-12-22, see "Approach" below). The 10-update rollout can't follow winding routes: in a room of 1-tile corridors it stood still for 2300 steps, and behind a poop-sealed pocket for 1800. The user's priority for the baseline is **never stuck**, even at the cost of hits.
 - The navigator's straight-line look-ahead checks the **hitbox corners**, not just the center line. Otherwise it steers along a corridor while the hitbox still overlaps the corner rock.
 
 **Room controller**
@@ -36,6 +36,7 @@ Read before changing `agent/baseline_combat.py`, `agent/room_controller.py`, `ag
 - **Retracting spikes** (`agent/spikes.py`): he slides ~29 units after a release, so braking starts before the last floor tile. Don't let a route double back on the spikes to pass time, or bolt when the next tile is due down within a few updates: both got him hit.
 - **Dodging with the fighter off** (`agent/dodge.py`): a safe *place* isn't enough, so score the time spent in danger too (he stood still beside a live bomb). An open door with a bomb in it is shut. Don't pause for a dodge on a timed spike crossing.
 - **Sticky nickels** (`skip_coins` in `items.toml`) can't be picked up; he pushed at one for 30 s.
+- **Approach goes to a firing spot, not to the enemy** (`agent/firing.py`): walking to 1 tile got him shot, mostly by Horfs, and enemies he can't walk to (wall creeps, across pits) gave only random walks. The "4 s on one tile" stall check misses a policy that drifts about, so 15 s of hurting nothing counts too. Keep the last resort (right up to the enemy after 3 fruitless tries): never stuck.
 
 **Strategy**
 - Stop exploring once both the treasure and boss rooms are known; go treasure → boss → trapdoor. Locked doors only count with a key.
@@ -45,7 +46,7 @@ Read before changing `agent/baseline_combat.py`, `agent/room_controller.py`, `ag
 
 ## Still open
 
-The scripted bot is the comparison baseline: `eval/baselines/rooms-scripted/` (room suite, 140/147 cleared, 0.92 hits per room) and `eval/baselines/m2-scripted/` (floors, recorded at `8752b8c`). (Both predate the 2026-12-22 plate, spike and dodge changes.) A behavior change to the scripted tiers invalidates the matching baseline: re-run its 3 evals after the fix, or leave the bug in.
+The scripted bot is the comparison baseline: `eval/baselines/rooms-scripted/` (room suite, 140/147 cleared, 0.92 hits per room) and `eval/baselines/m2-scripted/` (floors, recorded at `8752b8c`). (Both predate the 2026-12-22 plate, spike, dodge and approach changes.) A behavior change to the scripted tiers invalidates the matching baseline: re-run its 3 evals after the fix, or leave the bug in.
 
 The items below come from the M2 floor-eval audits (2026-12-16/17).
 
