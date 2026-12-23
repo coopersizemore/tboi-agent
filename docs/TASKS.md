@@ -77,15 +77,15 @@ One bet at a time, each judged on endless as well as rooms.
 
 | ID | What | Evidence | Judge by | Status | Who |
 |---|---|---|---|---|---|
-| T2 | Room sequences: health carries over 3-8 rooms, death ends the episode, higher gamma, time limit near the real 120 s (R) | The sim rewards hurry: 13.4% of fight steps within 1 tile of an enemy, against 8.4% for the user | Endless stage reached; hits per room | todo, the next bet after T1 | |
+| T2 | Room sequences: health carries over 3-8 rooms, death ends the episode, higher gamma, time limit near the real 120 s (R) | The sim rewards hurry: 13.4% of fight steps within 1 tile of an enemy, against 8.4% for the user | Endless stage reached; hits per room | doing | v25 session, 12-23 |
 | T3 | Boss signature moves: jump landing, long slide, dash, burrowed travel | 5 bosses (Dingle, Pin, Widow, Monstro, Famine) cause 72% of boss contact hits | Contact hits per fight with those bosses | todo | |
 | T4 | Keep-away shaping, or a hit budget (PID-Lagrangian) instead of a fixed penalty (R) | v23's fixed -2 didn't work | Close-range time, contact hits | todo, with or after T2 | |
 | T5 | Takeover data on `rooms-focus-train`, then a fine-tune | Bosses, lasers, creeps, exploders | Rooms-wide | todo (needs the user to play) | |
-| T6 | Schema bump, all at once: pending beams, time in current state, damaging vs slowing creep, spike timing, `explosive_tears` (R, E) | Hazard rows have no upgrade path, so each bump costs a retrain | – | todo, batch it | |
+| T6 | Schema bump, all at once: pending beams, time in current state, damaging vs slowing creep, spike timing, `explosive_tears` (R, E) | Hazard rows have no upgrade path, so each bump costs a retrain | – | doing | v25 session, 12-23 |
 | T7 | Fit sim timings and speeds to the logs (SimOpt), with replay rooms as a sim test (R) | Sim gains stopped carrying over | Sim ranking matches real ranking | todo | |
 | T8 | Curriculum over sim settings (PLR/ACCEL) (R) | Research only | Sim test set, then rooms-wide | todo, after T7 | |
-| T9 | Vis reflex: step off the line when the charge starts (R) | Still in line for 43% of 81 beams | Vis hits | todo: v25 didn't fix it (16 Vis hits, v22 18) | |
-| T10 | Large rooms with passive enemies (r029) | SPEC §16 M5 "Deferred, revisit"; partly covered by sim v1.4 | r029 time | todo | |
+| T9 | Vis reflex: step off the line when the charge starts (R) | Still in line for 43% of 81 beams | Vis hits | doing | v25 session, 12-23 |
+| T10 | Large rooms with passive enemies (r029) | SPEC §16 M5 "Deferred, revisit"; partly covered by sim v1.4 | r029 time | doing: checking what is left | v25 session, 12-23 |
 
 ## 4. Measuring
 
