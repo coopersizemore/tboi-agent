@@ -92,7 +92,6 @@ One bet at a time, each judged on endless as well as rooms.
 | ID | What | Why | Status | Who |
 |---|---|---|---|---|
 | E1 | Compare room evals room by room (paired tests) instead of pooled (R) | 177 trials have only about 25-30% power for a 5-point difference | todo | |
-| E2 | Automatic per-cause report for full runs (hits by mode, plate rooms, cleared rooms, bosses) | E's tables were made by hand; C6 needs them again | todo, before C6 | |
 
 ## Parked
 
@@ -109,3 +108,4 @@ One bet at a time, each judged on endless as well as rooms.
 | D2 | Idle in a Labyrinth floor's first boss room | Fixed in `0a8b258` (7 of the 12 stuck runs) |
 | D3 | Blocklist Ipecac and Fire Mind; exploders by variant | `35daf9e` |
 | D4 | Map knowledge (was S8) | **Fair** (user, 12-22): the bot may not use secret room locations from the mod. It has to work them out as a player would. Hidden data may be logged to score it, never used to decide. |
+| E2 | Automatic report for full runs | `python -m eval.run_report <results> [--vs <later>]`, also in the dashboard. Matches every damage bucket of E's hand-made table for v22. For C6: `--vs` against `20261222-014228-ppo-v22-200m`; its counts are per 100 rooms, since longer runs meet more of everything. |

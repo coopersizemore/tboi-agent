@@ -227,6 +227,18 @@ COMMANDS: list[Command] = [
         ],
         outputs="<first results dir>/triage.md"),
     Command(
+        "run_report", "Full-run report", "Data",
+        "What hurt, killed and stalled the bot in floor and endless evals: damage by area "
+        "(plate rooms, cleared rooms, approach, bosses, ...) and controller mode, bosses, stuck "
+        "runs, and the numbers docs/TASKS.md judges fixes by. Pick later runs under vs to "
+        "compare. Finds the eval session from the results' timestamp.",
+        module="eval.run_report",
+        params=[
+            Param("results", None, "multi", [], source="evals", required=True),
+            Param("vs", "--vs", "multi", [], source="evals", help="later runs to compare"),
+        ],
+        outputs="<first results dir, of vs if given>/run_report.md"),
+    Command(
         "ledger", "Checkpoint ledger", "Data",
         "Every policy (parent, data, sim eval) and its pooled real-game results per "
         "challenge set, with the sim/real ranking from the latest train.sim_eval.",

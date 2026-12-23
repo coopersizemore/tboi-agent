@@ -7,7 +7,7 @@ description: How to find out from the logs why the tboi-agent bot misbehaved in 
 
 The user reports a symptom in a sentence. The logs hold every raw observation, event and action, including the bot's mode and target (`dbg`). Work from the logs to a specific cause, prove it with a regression test, then fix. `docs/TASKS.md` lists known problems, their evidence and who is on them: check it first, and add what you find.
 
-**Which tool:** for a trained-policy run, start with `eval.triage` (each hit classed sim-missing / sim-partial / demo-coverage / policy). For stuck, pinned or mode questions on any run, use the audit below. With `--policy`, mode `combat` means the policy was in control.
+**Which tool:** for full runs (floor or endless evals), start with `python -m eval.run_report <results dir>`: damage by area and mode, plate rooms, bosses, stuck runs. For a trained-policy room eval, start with `eval.triage` (each hit classed sim-missing / sim-partial / demo-coverage / policy). For stuck, pinned or mode questions on any run, use the audit below. With `--policy`, mode `combat` means the policy was in control.
 
 ## 1. Audit first
 
