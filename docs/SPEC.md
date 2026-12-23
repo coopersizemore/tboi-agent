@@ -319,6 +319,7 @@ Each decision step, classify the room into one mode. **Prefer direct API signals
 ### Handoff rules
 - Mid → low when the mode becomes `COMBAT`. Low → mid when there are no active enemies.
 - The controlling tier is always recorded (it's used for damage tagging, §13).
+- **Dodging without the fighter** (`agent/dodge.py`, 2026-12-22): in cleared rooms, and on the way to a plate, `Dodger` checks the scripted move against shots, bombs, bodies, fires and lasers 24 updates ahead. It keeps the move unless nothing safe can follow it. Off during timed spike crossings and in `approach`/`stuck` with enemies alive. After 45 dodged steps for one pickup it gives the pickup up; after 300 in a room it only dodges bombs. Logged as `dbg.dodge` = [wanted, played].
 
 [VERIFY] with real data how often required paths actually need bombs; this sets the priority of `NEEDS_BOMB`.
 
@@ -530,6 +531,7 @@ tboi-agent/
 ├── CLAUDE.md
 ├── docs/SPEC.md                  # this file
 ├── docs/spikes.md                # M0 findings
+├── docs/TASKS.md                 # what to try next, with status
 ├── scripts/install_mod.ps1       # junction mod/ into the game's mods folder
 ├── mod/                          # Lua mod (copied or symlinked into the game's mods folder)
 │   ├── main.lua
@@ -549,6 +551,7 @@ tboi-agent/
 │   ├── policy_numpy.py           # NumPy inference for an exported policy.npz
 │   ├── room_controller.py
 │   ├── astar.py
+│   ├── spikes.py, dodge.py       # timed spike crossings; dodging while the fighter is off
 │   ├── damage.py
 │   ├── strategy/{base.py, scripted.py}
 │   ├── baseline_combat.py        # scripted combat bot (M2)

@@ -56,6 +56,8 @@ Details are in `references/enemies-and-damage.md`. In short:
 - **Stationary shooters** (Horf 12) need a lined-up firing spot; standing off-axis and shooting does nothing.
 - **Death explosions** (Boom Fly 25) and exploding projectiles (`ProjectileFlags` EXPLODE) hurt nearby. Identity and flags are in the raw data (mod 0.2).
 - Bosses that spawn **troll bombs** (Little Horn 404: `BOMB_TROLL` 3 / `BOMB_SUPERTROLL` 4) cost a full heart per blast. A bot cornered in a pocket takes them repeatedly.
+- **Troll bomb fuse:** explodes at age 49-79 updates (187 bombs), Big Horn's (411) from 45. **Wall Huggers** (218) follow walls and corners at about 7.5 units/update; **Eternal Flies** (96) move at 3.3 but report velocity 0 (measured 2026-12-22, `docs/spikes.md`).
+- **Cleared rooms aren't safe:** shots in the air, stone shooters, Wall Huggers, bombs and fires stay (87 hits in 100 runs).
 - **Pitfall** (291) is a big (size 30) enemy hole; the bot gets cornered by it.
 - Fireplaces hurt on contact (`DAMAGE_FIRE`), and red fires (variant 1) also shoot. Keep a tile away. Every fireplace variant has 5 HP (about 2 tears); put out, its collision class drops to 0.
 - Poop (`GRID_POOP` 14) takes 4 tear hits: grid State 0 → 250 → 500 → 750 → 1000, and at 1000 collision becomes 0 (gone). Spikes (8, and on/off 9) are collision class 0 and hit for 2 half-hearts (measured 2026-12-19). On/off spikes: State 0 up, 1 down, 60 updates each; down for good once the plate is pressed (measured 2026-12-22).
@@ -67,6 +69,7 @@ Details are in `references/enemies-and-damage.md`. In short:
 - `OptionsPickupIndex` ≠ 0: taking one item removes the rest of its group.
 - Shop items and devil deals have `Price ≠ 0` (devil deals negative). The bot never takes priced items.
 - The item blocklist lives in `agent/config/items.toml`: charge weapons, reticle/steered weapons (Epic Fetus, Marked, Ludovico), Tiny Planet, The Wiz (diagonal tears), Anti-Gravity, Isaac's Heart. Add an item when its mechanics break "hold a direction to shoot along an axis".
+- Sticky nickels (coin subtype 6) can't be picked up: skip them.
 - Red hearts only heal when below max; soul and black hearts are always worth taking. Rotten hearts spawn flies.
 
 ## Floors and rooms
@@ -74,6 +77,7 @@ Details are in `references/enemies-and-damage.md`. In short:
 - Stage numbers: Basement/Cellar/Burning Basement 1 = stage 1, 2 = stage 2, Caves 1 = stage 3. Curse of the Labyrinth (XL) merges two floors. `new_level` fires on each floor, including the first.
 - Every floor has a boss room; after the boss dies a trapdoor (`GRID_TRAPDOOR` 17) appears in it. From Basement 2 on, treasure rooms are usually **locked** (key needed).
 - Door info gives each neighbor's `ListIndex`, type, clear and visited flags even before entering, so the floor graph builds up from what the bot has seen.
+- **Secret rooms:** the mod's door list and `GetRooms()` reveal them, but the bot must find them as a player would (the user's rule; placement rules in `research_notes/Isaac agent combat and strategy roadmap/isaac_high_level_mechanics.md` Q1).
 - M2 scope: enter only normal, treasure and boss rooms; stop exploring once both treasure and boss rooms are known. The M2 bar is "leaves Basement 2", and the user wants deeper floors later.
 - Pressure plates: State 0 unpressed, 3 pressed. Some rooms don't count as clear until the plate is pressed.
 

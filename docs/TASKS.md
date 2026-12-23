@@ -1,0 +1,111 @@
+# Task list
+
+What to try next, and why. Shared by the user and every Claude session, so nothing gets lost between them.
+Goal: finish Isaac runs. The number that matters is **how far `eval/suites/endless.toml` runs get**; the room suites are a regression check.
+
+Sources (`reports/` and `research_notes/` are local only, not in git): `reports/Endless eval - why 100 runs died.md` (**E**), `reports/Isaac agent combat and strategy roadmap.md` (**R**), `reports/Agent strategy - options and recommendation.md` (**P**, the agreed strategy plan; its own S0-S6 are different numbers), `docs/spikes.md`, `eval/ledger.md`.
+
+## How to use this
+
+- **Starting a task:** set its status to `doing` and fill in *Who* (session topic and date) before touching code. If it's already `doing`, ask the user first.
+- **Finishing:** put the result in *Notes*, set the status, and move finished rows to "Done". Details go in SPEC or `docs/spikes.md`; keep one or two lines here.
+- **New idea:** add a row with its evidence and how it would be judged. IDs are never reused.
+- **Status:** `todo` · `doing` · `built` (coded and tested offline, not yet confirmed in the real game) · `measuring` · `done` · `dropped` (say why).
+
+Last full review: 2026-12-22.
+
+## Where things stand
+
+- Endless, v22 (100 runs, before the fixes below): 15 reached stage 4, 2 reached stage 6, none got past it. 88 died, 12 got stuck.
+- 23% of the damage and the last hit in 28 of 88 deaths came from the scripted controller, not the fighter.
+- More training on nearly the same sim has stopped paying: v24 (1.2B more steps) had about 16% fewer sim hits than v22 but tied it in the real game (148 vs 147 of 177 rooms).
+- Survival model (E; trust the order, not the odds), each line added to the ones above:
+
+  | | Reach stage 4 | Clear stage 6 |
+  |---|---|---|
+  | Before the fixes | 17% | 0.5% |
+  | + all controller fixes (C1-C5) | 32% | 4% |
+  | + exploding enemies (T1) | 42% | 9% |
+  | + 2 half hearts per floor (S1-S5) | 66% | 28% |
+  | + boss damage -30% (T3) | 78% | 40% |
+
+## Running now
+
+| ID | What | Status | Who | Notes |
+|---|---|---|---|---|
+| M1 | Endless eval of v24, 100 runs (`data/eval/20261222-175406`) | measuring | another session, 12-22 | Runs from a clean copy at `0879b4b`, so **without** C1-C4: use it as the "before" for the controller fixes. Its results folder is in that session's temp folder: copy it to `eval/results/` when it ends. |
+| T1 | v25: v24 + sim v1.14 (exploders, aligned beams, wall creeps, pit lakes), 1.2B steps | doing | another session, 12-22 | At 1,119M steps at 21:18. Judge: rooms-wide against v22, then endless; count hits from explosions, Vis beams, and rooms stuck on Wall Creeps. |
+
+## 1. Controller fixes (no training)
+
+| ID | What | Evidence | Judge by | Status | Who |
+|---|---|---|---|---|---|
+| C1 | Go to the plate before fighting unhurtable enemies | 8 deaths, 51 damage | Deaths in plate rooms | built (`5c7d1ae`) | |
+| C2 | Timed crossings of retracting spikes | 7 hits, 2 deaths; 16 rooms blocked | On/off spike hits | built (`5c7d1ae`) | |
+| C3 | Dodge in cleared rooms and on the way to plates (`agent/dodge.py`) | 87 hits, 114 damage, 9 deaths in cleared rooms | Hits in cleared rooms per run | built | dodge session, 12-22 |
+| C4 | Skip sticky nickels | About 30 s each in 7 rooms | None pushed at | built | dodge session, 12-22 |
+| C5 | `approach` respects danger; no random walk under fire (`stuck`). `Dodger.steer` may be reusable. | 59 damage, 10 deaths; 17.7 hits per 1,000 steps vs 2.1 in combat | Hits per 1,000 `approach`/`stuck` steps, and that rooms still finish | todo | |
+| C6 | Endless eval of C1-C5 and C9 together | 15% → 30% reaching stage 4 is detectable with 100 runs (about 72% power); 15% → 22% isn't (25%) | Stage reached, plus each fix's own count | todo, after C5 | |
+| C7 | Rerun the scripted baselines | `m2-scripted` and `rooms-scripted` predate C1-C4 and C9 | 3 runs each | todo, after C5 | |
+| C8 | Rooms where spawners outpace the bot: Baby Long Legs (runs 5, 50), Rag Man (run 25) | 3 of 12 stuck runs | Stuck runs | todo | |
+| C9 | Cross spikes only for an item of quality 2+, with 3+ hearts, red + soul (user's rule, 12-22; `[spikes]` in `items.toml`) | 7 of the 8 plain-spike hits in cleared rooms were such crossings, allowed for any item above 2 hearts | Spike hits in cleared rooms, and quality of what they bought | built | dodge session, 12-22 |
+| C10 | Tell red poop from normal poop | 3 hits in cleared rooms; the mod doesn't send the grid variant | Red poop hits | todo, with the next mod change | |
+
+## 2. Strategy: health and resources (no training)
+
+The biggest lever after the controller fixes. The bot can't press the bomb, active-item or card button today.
+The design is P and SPEC §10; the order of work is the M7 table in SPEC §16.
+
+| ID | What | Evidence | Judge by | Status | Who |
+|---|---|---|---|---|---|
+| S1 | Mod `press` command for bomb, active and card/pill (R) | Blocks S2-S4. [VERIFY] a 2-update press works in the game | In-game spike | todo | |
+| S2 | Rules for actives, cards and pills, starting with the D6 | Active fully charged at the end of 99% of floors, D6 still held on 69%, card or pill held on 48% | Uses per floor; stage reached | todo, after S1 | |
+| S3 | Bomb tinted rocks for soul hearts | 2 / 3.9 / 6.3 bombs unused after stages 1 / 2 / 3 | Soul hearts per floor | todo, after S1 | |
+| S4 | Bomb a way out when the only route is blocked | Run 67, holding 16 bombs | Stuck runs | todo, after S1 | |
+| S5 | Go back for hearts before the boss at 3 half hearts or less | Boss wins 63% at 3 or less, 89% above. But hearts left behind are only about 0.4 per floor | Health on boss entry | todo | |
+| S6 | Shops: buy hearts | Weak: only 1.7 / 4.2 coins after stages 1 / 2; 3+ coins and a known shop on 39% of floors | Health per floor | todo, after S2-S3 | |
+| S7 | `FloorDB`: remember pickups, shops and machines in rooms already left (R) | Needed for S5, S6 and secret rooms | – | todo | |
+| S9 | Secret rooms, found the way a player would (D4): score empty map cells by their known neighbors, check the wall is reachable, bomb it. Rules in `research_notes/Isaac agent combat and strategy roadmap/isaac_high_level_mechanics.md` Q1 | Many unused bombs | Found / existing | todo, after S1, S7 | |
+| S10 | Decision log and the option/planner interface, with today's rules as the first chooser (P) | Everything below plugs into it | Same choices as today in replayed logs | todo, first with S1 | |
+| S11 | Written item table: take, skip, reroll, swap (P) | D6 never used; 40 of 100 runs swapped it away, often for a quality-0 item | D6 kept, average quality of items taken | todo, after S10; the D6 part needs S1 | |
+| S12 | Run simulator to tune the planner's weights (P) | A basic version matched real survival, but no script for it was found | Tuned weights beat hand-set ones in the real game | todo, after S3-S6 | |
+| S13 | Hide what a player couldn't see under Curse of the Blind: the pedestal's real item id is in the logs [VERIFY] | Same principle as D4; matters once S11 picks by item | – | todo, with S11 | |
+
+## 3. Training and the sim
+
+One bet at a time, each judged on endless as well as rooms.
+
+| ID | What | Evidence | Judge by | Status | Who |
+|---|---|---|---|---|---|
+| T2 | Room sequences: health carries over 3-8 rooms, death ends the episode, higher gamma, time limit near the real 120 s (R) | The sim rewards hurry: 13.4% of fight steps within 1 tile of an enemy, against 8.4% for the user | Endless stage reached; hits per room | todo, the next bet after T1 | |
+| T3 | Boss signature moves: jump landing, long slide, dash, burrowed travel | 5 bosses (Dingle, Pin, Widow, Monstro, Famine) cause 72% of boss contact hits | Contact hits per fight with those bosses | todo | |
+| T4 | Keep-away shaping, or a hit budget (PID-Lagrangian) instead of a fixed penalty (R) | v23's fixed -2 didn't work | Close-range time, contact hits | todo, with or after T2 | |
+| T5 | Takeover data on `rooms-focus-train`, then a fine-tune | Bosses, lasers, creeps, exploders | Rooms-wide | todo (needs the user to play) | |
+| T6 | Schema bump, all at once: pending beams, time in current state, damaging vs slowing creep, spike timing, `explosive_tears` (R, E) | Hazard rows have no upgrade path, so each bump costs a retrain | – | todo, batch it | |
+| T7 | Fit sim timings and speeds to the logs (SimOpt), with replay rooms as a sim test (R) | Sim gains stopped carrying over | Sim ranking matches real ranking | todo | |
+| T8 | Curriculum over sim settings (PLR/ACCEL) (R) | Research only | Sim test set, then rooms-wide | todo, after T7 | |
+| T9 | Vis reflex: step off the line when the charge starts (R) | Still in line for 43% of 81 beams | Vis hits | todo, only if v25 doesn't fix it | |
+| T10 | Large rooms with passive enemies (r029) | SPEC §16 M5 "Deferred, revisit"; partly covered by sim v1.4 | r029 time | todo | |
+
+## 4. Measuring
+
+| ID | What | Why | Status | Who |
+|---|---|---|---|---|
+| E1 | Compare room evals room by room (paired tests) instead of pooled (R) | 177 trials have only about 25-30% power for a 5-point difference | todo | |
+| E2 | Automatic per-cause report for full runs (hits by mode, plate rooms, cleared rooms, bosses) | E's tables were made by hand; C6 needs them again | todo, before C6 | |
+
+## Parked
+
+- **A local LLM or trained strategy model during play:** only if the gate at the end of M7 (SPEC §16) shows the planner making mistakes a table can't fix (P).
+- **Late-boss practice** (It Lives!, Isaac, Satan: 4 wins in 26): hardly any run gets there.
+- **More steps on an unchanged sim, or a new network design:** see v24 above; no evidence that the network is the limit.
+- **Preferring damage items to lower hits:** R argues for it; E's logs don't show it (0.57 / 0.76 / 0.67 damage per fight at low / middle / high DPS).
+
+## Done
+
+| ID | What | Result |
+|---|---|---|
+| D1 | v24: v22 + 1.2B steps | Tied v22 in rooms-wide (148 vs 147 of 177); not adopted |
+| D2 | Idle in a Labyrinth floor's first boss room | Fixed in `0a8b258` (7 of the 12 stuck runs) |
+| D3 | Blocklist Ipecac and Fire Mind; exploders by variant | `35daf9e` |
+| D4 | Map knowledge (was S8) | **Fair** (user, 12-22): the bot may not use secret room locations from the mod. It has to work them out as a player would. Hidden data may be logged to score it, never used to decide. |

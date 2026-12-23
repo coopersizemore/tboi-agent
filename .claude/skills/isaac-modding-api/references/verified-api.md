@@ -43,5 +43,5 @@ Checked against IsaacDocs (rep) and the installed `enums.lua` on 2026-12-16 unle
 
 ## Still unverified
 
-- Bomb blast radius (`BOMB_BLAST_RADIUS = 75` in `schema.py` is a default) and troll bomb fuse. Log data was too noisy: kicked bombs look like explosions.
+- Bomb blast radius (`BOMB_BLAST_RADIUS = 75` in `schema.py` is a default). Log data was too noisy: kicked bombs look like explosions. (The troll bomb fuse is measured: `docs/spikes.md`, "Hits in cleared rooms".)
 - Creep `Size` as its radius.

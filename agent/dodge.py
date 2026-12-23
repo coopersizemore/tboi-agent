@@ -1,0 +1,348 @@
+"""Dodging while the room controller walks (cleared rooms, and on the way to a plate).
+
+The fighter is off then, and the navigator only knows tiles. Over 100 logged runs that
+cost 87 hits in cleared rooms (docs/spikes.md "Hits in cleared rooms"): shots still in the
+air or from stone shooters, Wall Huggers, troll bombs he walked into, fires, Eternal Flies.
+
+`Dodger.steer` keeps the wanted move if, after one decision step of it, some follow-up
+move avoids every predicted hit for HORIZON updates. Otherwise it plays the safe move
+closest in direction, and with no safe move the one that is hit last. It only steps in
+when it has to, so the walk goes on around the danger.
+
+Predicted, from the raw observation: shots (straight, stopped by rocks and walls), bodies
+(at the speed they were seen to move: some, like Eternal Flies, report velocity 0; Wall
+Huggers around the corners they follow), bomb blasts (from the shortest fuse seen on),
+fires, lasers already firing. Spikes and other
+rooms' doors are never dodged into. Not foreseen: shots not fired yet, other
+enemies' turns.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from agent import physics
+from agent.world import World
+from bridge import schema as S
+from bridge.encode import CH, ENTITY_FIREPLACE, GRID_DOOR
+
+HORIZON = 24                # game updates looked ahead: enough to walk out of a blast
+COMMIT = 2                  # updates the move is held for before a follow-up (one decision)
+FUSE_MIN = 48               # updates: troll bombs went off at age 49 to 77 (58 logged)
+SHOT_MARGIN = 4.0           # extra world units around each kind of danger
+BODY_MARGIN = 5.0
+FIRE_MARGIN = 3.0
+BLAST_MARGIN = 12.0         # hit from 86 units away; the blast radius is 75
+LASER_MARGIN = 5.0
+BOMB_FRICTION = 0.85        # rough: a pushed bomb slides to a stop; super troll bombs chase
+BOMB_SUPERTROLL = 4
+DOOR_JAM = 60.0             # world units: a bomb this close to a door's center blocks it
+IFRAMES_PER_UPDATE = 2      # GetDamageCooldown falls by 2 per game update
+HITBOX = 0.7                # of the player's radius: how close he gets to obstacles
+FRIENDLY = 1 << 29          # EntityFlag.FLAG_FRIENDLY
+
+WALL_HUGGER = 218           # EntityType: rolls along walls and rocks, never leaving them
+HUGGER_SPEEDS = (7.5, 4.5)  # world units per update: straight on, and slowed by corners
+
+# Entities that are "active" but don't hurt to touch (EntityType): the stone turrets (their
+# tile is already an obstacle), frozen enemies.
+HARMLESS = frozenset({42, 201, 202, 203, 235, 236, 804, 809, 963})
+
+_DIRS = np.array([physics.move_dir(m) for m in range(S.N_MOVE)], np.float64)
+_T = np.arange(1, HORIZON + 1, dtype=np.float64)
+_AXES = ((1, 0), (0, 1), (-1, 0), (0, -1))
+
+
+class Dodger:
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self._seen: dict[tuple, list[tuple[float, float]]] = {}   # (type, var, age) -> positions
+        self._frame = -1
+
+    # ------------------------------------------------------------------ main
+
+    def steer(self, world: World, move: int, door_idx: int | None = None,
+              only_bombs: bool = False) -> int:
+        """The move to play instead of `move` (the same one when it is safe).
+
+        `door_idx`: grid index of the door being walked to, the only one he may leave by.
+        `only_bombs`: ignore everything else (the way out of a standoff)."""
+        velocity = self._velocities(world)
+        threats = self._threats(world, velocity, only_bombs)
+        if not threats:
+            return move
+        paths, left = _paths(world, door_idx)                 # (9, 9, H, 2), (9, 9, H)
+        size = world.player.r
+        clear = np.full(paths.shape[:3], np.inf)              # distance to spare
+        for dist in threats:
+            clear = np.minimum(clear, dist(paths) - size)
+        clear[left] = np.inf                                  # out of the door: gone
+        immune = int(world.stats.get("iframes", 0)) / IFRAMES_PER_UPDATE
+        hit = (clear < 0) & (_T > immune)
+        if not hit[move].any(-1).all():
+            if not hit.any():
+                return move
+            # Safe as far as the threats go; look at the spikes only if he isn't crossing some.
+            spikes = _on_spikes(world, paths)
+            if spikes[move, :, :COMMIT].any() or (~hit[move].any(-1) & ~spikes[move].any(-1)).any():
+                return move
+        else:
+            spikes = _on_spikes(world, paths)
+        hit |= spikes
+        first = np.where(hit.any(-1), hit.argmax(-1), HORIZON)            # (9, 9)
+        best = first.max(1)
+        safe = np.flatnonzero(best >= HORIZON)
+        if len(safe):
+            want = _DIRS[move]
+            score = _DIRS[safe] @ want if want.any() else -np.hypot(*_DIRS[safe].T)
+            return int(safe[np.argmax(score)])
+        # Hit whatever he does: as late as possible, and for as short as possible (a live
+        # bomb: out of the blast by the quickest way), then with the most room at the end.
+        end = np.clip(clear[..., -1], -200.0, 50.0)
+        return int(np.argmax((first - 2.0 * hit.sum(-1) + end / 100.0).max(1)))
+
+    # ------------------------------------------------------------------ threats
+
+    def _velocities(self, world: World) -> list[tuple[float, float]]:
+        """Velocity per update of every NPC, from where it was in the last observation."""
+        frame, npcs = int(world.raw.get("frame", 0)), world.raw.get("npcs", [])
+        dt = frame - self._frame
+        out = []
+        for n in npcs:
+            v = (n["vx"], n["vy"])
+            if 0 < dt <= 4 and "age" in n:
+                old = self._seen.get((n["type"], n.get("var", 0), n["age"] - dt))
+                if old:
+                    ox, oy = min(old, key=lambda q: math.dist(q, (n["x"], n["y"])))
+                    d = (n["x"] - ox) / dt, (n["y"] - oy) / dt
+                    if math.hypot(*d) < 25:                   # not a teleport or another one
+                        v = d
+            out.append(v)
+        self._seen, self._frame = {}, frame
+        for n in npcs:
+            if "age" in n:
+                key = (n["type"], n.get("var", 0), n["age"])
+                self._seen.setdefault(key, []).append((n["x"], n["y"]))
+        return out
+
+    @staticmethod
+    def _threats(world: World, velocity, only_bombs: bool) -> list:
+        """Functions from paths (..., H, 2) to the distance to spare (..., H), before his size."""
+        raw, p = world.raw, world.player
+        reach = physics.MAX_VEL_PER_SPEED * physics.VEL_TO_DISP * HORIZON \
+            * max(0.1, float(world.stats.get("speed", 1.0)))
+        out = []
+
+        def near(x, y, vx, vy, r) -> bool:
+            return math.hypot(x - p.x, y - p.y) < reach + math.hypot(vx, vy) * HORIZON + r + p.r
+
+        blasts = []
+        for b in raw.get("bombs", []):
+            r = S.BOMB_BLAST_RADIUS * (b.get("radius_mult") or 1.0) + BLAST_MARGIN
+            if near(b["x"], b["y"], b["vx"], b["vy"], r):
+                slide = (_T if b.get("var") == BOMB_SUPERTROLL
+                         else (1 - BOMB_FRICTION ** _T) / (1 - BOMB_FRICTION))
+                track = np.stack([b["x"] + b["vx"] * slide, b["y"] + b["vy"] * slide], -1)
+                blasts.append((track, r, b.get("age", 0) + _T >= FUSE_MIN))
+        if blasts:
+            out.append(_discs(blasts))
+        if only_bombs:
+            return out
+
+        discs = []
+        always = np.ones(HORIZON, bool)
+        for q in raw.get("projectiles", []):
+            if near(q["x"], q["y"], q["vx"], q["vy"], q["size"]):
+                track = np.array([q["x"], q["y"]]) + _T[:, None] * np.array([q["vx"], q["vy"]])
+                discs.append((track, q["size"] + SHOT_MARGIN, _flying(world, q, track)))
+        for n, (vx, vy) in zip(raw.get("npcs", []), velocity, strict=True):
+            if n.get("coll", 1) == 0:
+                continue                                      # burrowed, put out, in the air
+            if n["type"] == ENTITY_FIREPLACE:
+                r, (vx, vy) = n["size"] + FIRE_MARGIN, (0.0, 0.0)
+            elif (not n.get("active") or n["type"] in HARMLESS
+                  or int(n.get("eflags", 0)) & FRIENDLY):
+                continue
+            else:
+                r = n["size"] + BODY_MARGIN
+            if near(n["x"], n["y"], vx, vy, r):
+                track = np.array([n["x"], n["y"]]) + _T[:, None] * np.array([vx, vy])
+                if n["type"] == WALL_HUGGER and math.hypot(vx, vy) > 1:
+                    discs += [(t, r, always) for t in _crawl(world, n["x"], n["y"], vx, vy)]
+                else:
+                    discs.append((track, r, always))
+        if discs:
+            out.append(_discs(discs))
+        beams = [z for z in raw.get("lasers", []) if not z.get("circle")]
+        if beams:
+            out.append(_beams(beams))
+        return out
+
+
+def _discs(discs: list):
+    track = np.stack([d[0] for d in discs], 1)                 # (H, N, 2)
+    radius = np.array([d[1] for d in discs])
+    live = np.stack([d[2] for d in discs], 1)                  # (H, N)
+
+    def spare(paths: np.ndarray) -> np.ndarray:
+        d = paths[..., None, :] - track
+        d = np.sqrt((d * d).sum(-1)) - radius
+        return np.where(live, d, np.inf).min(-1)
+    return spare
+
+
+def _beams(beams: list[dict]):
+    a = np.array([[z["x"], z["y"]] for z in beams], np.float64)
+    b = np.array([[z.get("ex", z["x"]), z.get("ey", z["y"])] for z in beams], np.float64)
+    half = np.array([z.get("size", 6.0) for z in beams]) / 2 + LASER_MARGIN
+    left = np.array([z["timeout"] if z.get("timeout", -1) >= 0 else HORIZON for z in beams])
+    live = _T[:, None] <= left
+    ab = b - a
+
+    def spare(paths: np.ndarray) -> np.ndarray:
+        ap = paths[..., None, :] - a
+        t = np.clip((ap * ab).sum(-1) / np.maximum((ab * ab).sum(-1), 1e-9), 0.0, 1.0)
+        d = ap - t[..., None] * ab
+        return np.where(live, np.sqrt((d * d).sum(-1)) - half, np.inf).min(-1)
+    return spare
+
+
+# --------------------------------------------------------------------------- the room
+
+def _tiles(world: World, xy: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(rows, cols) of world points (..., 2), clamped to the grid."""
+    g = world.grid
+    c = np.floor((xy[..., 0] - g.g0_x) / S.TILE + 0.5).astype(int)
+    r = np.floor((xy[..., 1] - g.g0_y) / S.TILE + 0.5).astype(int)
+    return np.clip(r, 0, g.h - 1), np.clip(c, 0, g.w - 1)
+
+
+def _flying(world: World, shot: dict, track: np.ndarray) -> np.ndarray:
+    """(H,) until when a shot flies: it stops at the first wall or rock it enters. (Stone
+    shooters fire from inside an obstacle.)"""
+    c = world.grid.classes
+    stops = (c[..., CH["wall"]] > 0) | (c[..., CH["rock"]] > 0) | (c[..., CH["door_closed"]] > 0)
+    solid = stops[_tiles(world, np.vstack([[shot["x"], shot["y"]], track]))]
+    return ~np.logical_or.accumulate(solid & ~np.logical_and.accumulate(solid))[1:]
+
+
+def _solid(world: World) -> np.ndarray:
+    """(h, w) tiles that stop somebody on foot; doors too."""
+    c = world.grid.classes
+    return ((c[..., CH["wall"]] > 0) | (c[..., CH["rock"]] > 0) | (c[..., CH["shootable"]] > 0)
+            | (c[..., CH["pit"]] > 0) | (world.grid.types == GRID_DOOR))
+
+
+def _crawl(world: World, x: float, y: float, vx: float, vy: float) -> list[np.ndarray]:
+    """Possible (H, 2) tracks of a Wall Hugger: along the obstacle at its side, around the
+    corners, at each of HUGGER_SPEEDS; for both sides when it can't be told which it follows.
+
+    On the logs the main track is within 16 units of the truth 16 updates ahead 71% of the
+    time, against 37% for a straight line (it covers three tiles in that time).
+    """
+    g, solid = world.grid, _solid(world)
+
+    def shut(c: int, r: int) -> bool:
+        return not g.inside(c, r) or bool(solid[r, c])
+
+    c0, r0 = g.tile_of(x, y)
+    d0 = max(range(4), key=lambda i: _AXES[i][0] * vx + _AXES[i][1] * vy)
+    ux, uy = _AXES[d0]
+    sides = []
+    for bc, br in ((c0, r0), (c0 - ux, r0 - uy)):              # beside it, or just passed
+        sides = sides or [k for k in (1, -1) if shut(bc + _AXES[(d0 + k) % 4][0],
+                                                     br + _AXES[(d0 + k) % 4][1])]
+    cx, cy = g.center(c0, r0)
+    ahead = (cx - x) * ux + (cy - y) * uy
+    out = []
+    for side in sides or (1, -1):
+        c, r, d = c0, r0, d0
+        pts, length = [(x, y)], [0.0]
+        past = ahead <= 0 and not shut(c + ux, r + uy)
+        if ahead > 0:
+            pts.append((cx, cy))
+            length.append(math.dist(*pts))
+        while length[-1] < HUGGER_SPEEDS[0] * HORIZON:
+            if not past:                                      # at a tile's center: turn?
+                turn = next((k for k in (side, 0, -side, 2)
+                             if not shut(c + _AXES[(d + k) % 4][0], r + _AXES[(d + k) % 4][1])),
+                            None)
+                if turn is None:
+                    break                                     # walled in
+                d = (d + turn) % 4
+            past = False
+            c, r = c + _AXES[d][0], r + _AXES[d][1]
+            pts.append(g.center(c, r))
+            length.append(length[-1] + math.dist(pts[-2], pts[-1]))
+        xy = np.array(pts)
+        out += [np.stack([np.interp(_T * v, length, xy[:, i]) for i in (0, 1)], -1)
+                for v in HUGGER_SPEEDS]
+    return out
+
+
+def _on_spikes(world: World, paths: np.ndarray) -> np.ndarray:
+    """(..., H) whether his hitbox is on spikes to keep off (retracting ones included)."""
+    spikes = world.grid.spikes
+    out = np.zeros(paths.shape[:-1], bool)
+    if world.stats.get("can_fly") or not spikes.any():
+        return out
+    k = HITBOX * world.player.r
+    for off in ((-k, -k), (k, -k), (-k, k), (k, k)):
+        out |= spikes[_tiles(world, paths + np.array(off))]
+    return out
+
+
+def _paths(world: World, door_idx: int | None) -> tuple[np.ndarray, np.ndarray]:
+    """Where he'd be over HORIZON updates with move a for COMMIT updates, then move b:
+    (9, 9, H, 2), and whether he has left through the door `door_idx` by then."""
+    g, p, stats = world.grid, world.player, world.stats
+    c = g.classes
+    solid = ((c[..., CH["wall"]] > 0) | (c[..., CH["rock"]] > 0) | (c[..., CH["shootable"]] > 0)
+             | (g.types == GRID_DOOR))
+    if not stats.get("can_fly"):
+        solid = solid | (c[..., CH["pit"]] > 0)
+    exits = np.zeros_like(solid)
+    if door_idx is not None:
+        r, col = divmod(door_idx, g.w)
+        # A bomb jammed in the doorway: he pushes at it instead of leaving.
+        jammed = any(math.dist(g.center(col, r), (b["x"], b["y"])) < DOOR_JAM
+                     for b in world.raw.get("bombs", []))
+        if c[r, col, CH["door_open"]] > 0 and not jammed:
+            solid[r, col], exits[r, col] = False, True
+
+    accel = (physics.MAX_VEL_PER_SPEED * max(float(stats.get("speed", 1.0)), 0.1)
+             * (1 - physics.FRICTION))
+    k = HITBOX * p.r
+    corners = np.array([(-k, -k), (k, -k), (-k, k), (k, k)])
+
+    def blocked(q: np.ndarray) -> np.ndarray:
+        return solid[_tiles(world, q[:, None] + corners)].any(1)
+
+    def roll(q, v, dirs, n):
+        path = np.empty((len(q), n, 2))
+        stuck = blocked(q)
+        for t in range(n):
+            v = v * physics.FRICTION + dirs * accel
+            for ax in (0, 1):
+                new = q.copy()
+                new[:, ax] += v[:, ax] * physics.VEL_TO_DISP
+                stop = blocked(new) & ~stuck                 # already overlapping: let him out
+                new[stop, ax] = q[stop, ax]
+                v[stop, ax] = 0.0
+                q = new
+            path[:, t] = q
+        return path, q, v
+
+    n = S.N_MOVE
+    q0, v0 = np.tile([p.x, p.y], (n, 1)), np.tile([p.vx, p.vy], (n, 1))
+    first, q1, v1 = roll(q0, v0, _DIRS, COMMIT)
+    rest, _, _ = roll(np.repeat(q1, n, 0), np.repeat(v1, n, 0), np.tile(_DIRS, (n, 1)),
+                      HORIZON - COMMIT)
+    paths = np.concatenate([np.repeat(first[:, None], n, 1),
+                            rest.reshape(n, n, HORIZON - COMMIT, 2)], 2)
+    left = np.logical_or.accumulate(exits[_tiles(world, paths)], -1)
+    return paths, left

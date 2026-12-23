@@ -508,9 +508,42 @@ def test_cleanup_skips_pickups_only_reachable_over_spikes():
     item = {**coin, "var": 100, "sub": 1}
     w = world_of(**clear_room(player=at(5, 4), pickups=[item], room={"clear": True, "grid": grid}))
     assert RoomController().act(w, Goal(), step=1).mode == "cleanup"
-    low = world_of(**clear_room(player={**at(5, 4), "hearts": 2, "soul": 0}, pickups=[item],
-                                room={"clear": True, "grid": grid}))
-    assert RoomController().act(low, Goal(), step=1).mode == "idle"
+
+
+@pytest.mark.parametrize("item, hearts, soul, crosses", [
+    (10, 6, 0, True),        # Halo of Flies, quality 2, three hearts
+    (10, 4, 2, True),        # soul hearts count
+    (10, 5, 0, False),       # under three hearts
+    (8, 12, 0, False),       # Brother Bobby, quality 1
+    (9999, 12, 0, False),    # unknown quality
+])
+def test_crosses_spikes_only_for_a_good_item_with_three_hearts(item, hearts, soul, crosses):
+    cx, cy = tile_center(10, 4)
+    grid = grid_1x1(_cells(spikes=_spike_ring((10, 4))))
+    pk = {"x": cx, "y": cy, "var": 100, "sub": item, "price": 0}
+    w = world_of(**clear_room(player={**at(5, 4), "hearts": hearts, "soul": soul}, pickups=[pk],
+                              room={"clear": True, "grid": grid}))
+    mode = RoomController().act(w, Goal(), step=1).mode
+    assert mode == ("cleanup" if crosses else "idle")
+
+
+def test_does_not_turn_back_once_the_spikes_have_hurt_him():
+    # The spikes' own damage takes him under the health limit halfway across.
+    cx, cy = tile_center(10, 4)
+    grid = grid_1x1(_cells(spikes=_spike_ring((10, 4))))
+    pk = {"x": cx, "y": cy, "var": 100, "sub": 10, "price": 0}
+    rc = RoomController()
+
+    def act(col, hearts, step):
+        w = world_of(**clear_room(player={**at(col, 4), "hearts": hearts, "soul": 0},
+                                  pickups=[pk], room={"clear": True, "grid": grid}))
+        return rc.act(w, Goal(), step=step)
+
+    assert act(8, 6, 1).mode == "cleanup"
+    for step, col in enumerate((8.6, 9.0, 9.4), start=2):
+        out = act(col, 4, step)
+        assert (out.mode, out.move) == ("cleanup", MOVE["E"])
+    assert act(8, 4, 9).mode == "idle"      # hurt by something else before reaching them
 
 
 def test_cleanup_does_not_cut_a_spike_corner_on_the_last_stretch():

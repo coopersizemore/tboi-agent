@@ -273,3 +273,13 @@ From the 100-run endless eval (`20261222-014228-ppo-v22-200m`):
 - **Cycle:** 60 updates up, 60 down. In most rooms all tiles flip together, first 28 updates after entry. In "wave" rooms neighbors flip about 12 updates apart; first flips are at most 58 updates after entry.
 - **They stop** (down) once the room's plate is pressed (13 of 13 visits). In cleared rooms without a plate they can go on cycling (12 of 34).
 - **Timed crossings** (`agent/spikes.py`), in a closed loop with the fitted player physics on the 20 blocked doors and plates of those runs: the old navigator was hit in 42 of 60 crossings (speeds 1.0, 1.3, 1.7), the new one in 0 of 200 (speeds 0.85-2.0; at 1.0 and 1.4 also with movement 10% off). Not yet confirmed in the game.
+
+## Hits in cleared rooms (2026-12-22)
+
+From the 100-run endless eval (`20261222-014228-ppo-v22-200m`): 87 hits, 114 half hearts, with nothing dodging because the fighter is off. Shots 23, Wall Huggers 17, troll bombs 13, fires 11, spikes 9, Eternal Flies 7, red poop 3, a few singles. Several of the shots were still in the air when the last enemy died; others came from stone shooters. 7 of the 8 plain-spike hits were deliberate crossings for an item.
+
+- **Troll bomb fuse:** last seen at age 49-79 updates before exploding (187 troll and super troll bombs, variants 3 and 4), usually 55-65. The exception is Big Horn's (411): 10 bombs, from 45. In cleared rooms the shortest was 49 (58 bombs), so `agent/dodge.py` treats a bomb as live from 48. In a fight, use 45 or less. He used to push bombs along, or wait beside one in a doorway.
+- **Wall Hugger (218):** about 7.4-7.5 units/update along the walls and around corners. Predicting the wall-following 16 updates ahead lands within 16 units 71% of the time, a straight line 37%.
+- **Eternal Fly (96):** about 3.3 units/update, but it reports velocity 0. Take speeds from positions.
+- **Sticky nickel** (coin subtype 6): can't be picked up; cost about 30 s or more in 7 rooms.
+- **`Dodger`, offline:** the controller walked through 3,864 logged cleared-room stretches (endless + deep) while the logged threats replayed. Before: 93 hits, 110 half hearts (the logs themselves: 96 hits). After: **26 hits, 39 half hearts**, with the same doors reached (3662 of 3665) and no extra time. Left over: spikes 13 (unchanged), Wall Huggers 10, three singles. The replayed threats don't react to him and bombs can't be pushed. Not yet confirmed in the game.

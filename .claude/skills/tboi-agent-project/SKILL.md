@@ -1,6 +1,6 @@
 ---
 name: tboi-agent-project
-description: Working practices for the tboi-agent repo that CLAUDE.md doesn't cover — the Controller interface, schema/mod version bumps, making bug-fix tests discriminate, handing changes to the user for in-game testing, and the git branch workflow. Use when changing the observation/action schema or the mod's raw fields, adding a Controller or wrapper, writing a regression test, giving the user steps to try in the game, or committing/branching.
+description: Working practices for the tboi-agent repo that CLAUDE.md doesn't cover — the Controller interface, schema/mod version bumps, making bug-fix tests discriminate, handing changes to the user for in-game testing, the shared task list (docs/TASKS.md), and the git branch workflow. Use when deciding or suggesting what to work on next, starting or finishing a task, changing the observation/action schema or the mod's raw fields, adding a Controller or wrapper, writing a regression test, giving the user steps to try in the game, or committing/branching.
 ---
 
 # Working on tboi-agent
@@ -37,6 +37,7 @@ Anything that drives the player implements:
 
 ## How work gets done
 
+0. **Shared task list: `docs/TASKS.md`.** Several sessions run at once. Before starting, find the task (or add a row), check nobody has it, and set `doing` with your session topic and date. When done, set `built` (offline only) or `done` with the result. Re-read the file right before editing it, and change only your rows. If another session's uncommitted edits share a file with yours, stage only your own hunks.
 1. **Check `docs/spikes.md`** for what's already measured before measuring again. Record new measurements there and in the `isaac-game-knowledge` skill; verified API in `isaac-modding-api`'s references.
 2. **Small, testable layers**, with unit tests built on `tests/fixtures.py` (`raw_obs`, `npc`, `projectile`, `grid_1x1`, `tile_center`; G0 = (60, 140), 15×9 room).
 3. **Make bug-fix tests discriminate**: confirm the new test **fails on the old code** (`git show HEAD:path > path`, run it, restore). Several tests here passed on both old and new code until they were rebuilt from the real logged situation.

@@ -14,11 +14,13 @@ nothing), it picks a mode each decision step:
     BLOCKED  poop / TNT / fireplace on the path: stand and shoot it
     STUCK    no progress for a while: random moves for a short time
 
-Everything except COMBAT and WAIT is tier "mid" for damage attribution.
+Everything except COMBAT and WAIT is tier "mid" for damage attribution. In a cleared room,
+and on the way to a plate, the mode's move is steered around danger (agent/dodge.py).
 """
 
 from __future__ import annotations
 
+import json
 import math
 import random
 import tomllib
@@ -30,6 +32,7 @@ import numpy as np
 
 from agent.astar import COST_SHOOTABLE, INF, distance_field, room_cost
 from agent.baseline_combat import BaselineCombat, walk_dist
+from agent.dodge import Dodger
 from agent.navigation import (
     Navigator,
     avoid_spikes,
@@ -42,6 +45,7 @@ from agent.navigation import (
 from agent.world import (
     GRID_PRESSURE_PLATE,
     GRID_TRAPDOOR,
+    PICKUP_COIN,
     PICKUP_COLLECTIBLE,
     PICKUP_HEART,
     PICKUP_LIL_BATTERY,
@@ -55,6 +59,7 @@ from agent.world import (
 from bridge import schema as S
 
 CONFIG = Path(__file__).parent / "config" / "items.toml"
+CATALOG = Path(__file__).parents[1] / "eval" / "catalog" / "catalog.json"   # item qualities
 
 WAIT_LIMIT = 450          # steps (30 s) waiting for something to shoot before moving on
 PUZZLE_TRIES = 3          # failed walks to a plate before fighting unhurtable enemies instead
@@ -65,14 +70,13 @@ PUSH_LIMIT = 40           # steps pushing into a door before calling it failed
 WANDER_STEPS = 30         # length of a STUCK random walk
 COMBAT_STALL = 60         # steps (4 s) of combat without moving a tile or hurting anything
 APPROACH_STEPS = 150      # steps (10 s) at most walking the A* path to the nearest enemy
+DODGE_LIMIT = 300         # steps (20 s) of dodging per room before walking on through (never stuck)
+DODGE_GIVE_UP = 45        # steps (3 s) of dodging on the way to one pickup before leaving it
 PICKUP_REACH = 24.0       # world units: close enough that the pickup was collected
 CHEST_OPENED = 0          # ChestSubType
 COLLECTIBLE_NULL = 0      # empty pedestal
 # Walking onto one of these while holding one swaps them: the held one drops.
 SWAPPABLE = frozenset({PICKUP_TRINKET, PICKUP_PILL, PICKUP_TAROTCARD})
-# Worth crossing spikes (a full heart) only for pedestal items, and only with
-# more than this much health (half hearts, red + soul) to spare.
-SPIKE_HEALTH = 4
 TRINKET_ID_MASK = 0x7FFF  # TrinketType: strips TRINKET_GOLDEN_FLAG (0x8000)
 FIRE_KEEP = 64.0          # world units to stay back from a fire being shot
 WANDER_LOOK = 48.0        # world units ahead a STUCK random move must keep off spikes
@@ -92,17 +96,32 @@ class ItemPolicy:
     skip_hearts: frozenset[int]
     blocklist: frozenset[int]
     trinket_blocklist: frozenset[int] = frozenset()
+    skip_coins: frozenset[int] = frozenset()
+    spike_health: int = 6              # half hearts (red + soul) needed to cross spikes for an item
+    spike_quality: int = 2             # ... and the lowest item quality worth it
+    quality: dict[int, int] = field(default_factory=dict)      # collectible id -> 0-4
 
     @classmethod
     def load(cls, path: Path | str = CONFIG) -> ItemPolicy:
         with open(path, "rb") as f:
             c = tomllib.load(f)
+        with open(CATALOG, encoding="utf-8") as f:
+            quality = {i["id"]: i["quality"] for i in json.load(f)["items"] if i["type"] != 2}
         return cls(allowed_rooms=frozenset(c["rooms"]["allowed"]),
                    take=frozenset(c["pickups"]["take"]),
                    red_hearts=frozenset(c["pickups"]["red_hearts"]),
                    skip_hearts=frozenset(c["pickups"]["skip_hearts"]),
                    blocklist=frozenset(c["collectibles"]["blocklist"]),
-                   trinket_blocklist=frozenset(c.get("trinkets", {}).get("blocklist", [])))
+                   trinket_blocklist=frozenset(c.get("trinkets", {}).get("blocklist", [])),
+                   skip_coins=frozenset(c["pickups"].get("skip_coins", [])),
+                   spike_health=c["spikes"]["min_health"],
+                   spike_quality=c["spikes"]["min_quality"],
+                   quality=quality)
+
+    def worth_spikes(self, pk: Pickup, player: dict) -> bool:
+        """Is it worth a full heart to walk over spikes for this? (The user's rule, 2026-12-22.)"""
+        return (pk.var == PICKUP_COLLECTIBLE and _health(player) >= self.spike_health
+                and self.quality.get(pk.sub, 0) >= self.spike_quality)
 
     def wants(self, pk: Pickup, player: dict) -> bool:
         if pk.price != 0:                       # shop items and devil deals
@@ -115,6 +134,8 @@ class ItemPolicy:
             if pk.sub in self.red_hearts:
                 return player.get("hearts", 0) < player.get("max_hearts", 0)
             return pk.sub not in self.skip_hearts
+        if pk.var == PICKUP_COIN and pk.sub in self.skip_coins:
+            return False
         if pk.var == 50 and pk.sub == CHEST_OPENED:
             return False
         if pk.var == PICKUP_LIL_BATTERY:
@@ -164,6 +185,7 @@ class RoomOutput:
     mode: str
     tier: str                    # "low" (combat) or "mid"
     event: str | None = None     # arrived | door_failed | no_path | stuck | wait_timeout | ...
+    wanted: int | None = None    # the move the mode asked for, when dodging replaced it
 
 
 @dataclass
@@ -183,6 +205,10 @@ class _RoomState:
     approach_hp: float = 0.0
     puzzle_fails: int = 0               # tries at reaching the plate that got nowhere
     ignored: set[tuple[int, int, int]] = field(default_factory=set)   # pickups (var, col, row)
+    pickup: tuple[int, int, int] | None = None   # the one being walked to
+    crossing: tuple[int, int, int] | None = None   # the one spikes are being crossed for
+    dodges: int = 0                     # steps dodged in this room
+    pickup_dodges: Counter = field(default_factory=Counter)   # ... on the way to each pickup
 
 
 class RoomController:
@@ -193,6 +219,7 @@ class RoomController:
         self.policy = policy or ItemPolicy.load()
         self.combat = combat if combat is not None else BaselineCombat()
         self.nav = Navigator()
+        self.dodger = Dodger()
         self.rng = random.Random(seed)
         self.counts: Counter = Counter()     # stuck, door_failed, wait_timeout, ...
         self.touched_items: set[int] = set()  # collectibles touched this run (active swaps)
@@ -216,7 +243,39 @@ class RoomController:
             st = self.state = _RoomState(world.room_id, step)
             self.nav.reset()
             self.combat.reset()
+            self.dodger.reset()
+        st.pickup = None
+        out = self._decide(world, goal, step)
+        if out.tier == "mid" and (world.room_clear or out.mode == "puzzle"):
+            self._dodge(world, goal, out)
+        return out
 
+    def _dodge(self, world: World, goal: Goal, out: RoomOutput) -> None:
+        """Steer around what would hit him: the fighter is off, and the modes only see tiles.
+
+        A dodged step doesn't count against the clocks that call a walk stuck or a door
+        failed: waiting for a bomb in the doorway isn't either. DODGE_LIMIT keeps that
+        from going on forever; after it only bombs, which don't last, are dodged.
+        """
+        st = self.state
+        if self.nav.crossing:
+            return                               # timed to the update: stopping is worse
+        door = next((d.idx for d in world.doors if goal.kind == "door" and d.slot == goal.slot),
+                    None)
+        move = self.dodger.steer(world, out.move, door, only_bombs=st.dodges >= DODGE_LIMIT)
+        if move == out.move:
+            return
+        out.wanted, out.move = out.move, move
+        st.dodges += 1
+        self.nav.last_progress += 1
+        st.push_since += 1
+        if st.pickup is not None:
+            st.pickup_dodges[st.pickup] += 1
+            if st.pickup_dodges[st.pickup] > DODGE_GIVE_UP:
+                st.ignored.add(st.pickup)        # e.g. a coin against a fire
+
+    def _decide(self, world: World, goal: Goal, step: int) -> RoomOutput:
+        st = self.state
         if step < st.wander_until:
             # Re-pick every 6 steps, or now if the current move heads onto spikes
             # (a random walk in a spike maze killed the bot at one heart).
@@ -341,13 +400,17 @@ class RoomController:
                     and timed[row, col] < INF and not world.spike_clock.mask[row, col]
                     and (col, row) not in self.nav.timed_failed):
                 on_foot = True
-            if not on_foot and not (pk.var == PICKUP_COLLECTIBLE and _health(stats) > SPIKE_HEALTH):
+            # Already on the spikes for it: the heart is paid, so don't turn back.
+            paid = st.crossing == (pk.var, col, row) and self._on_spikes(world)
+            if not on_foot and not paid and not self.policy.worth_spikes(pk, stats):
                 continue                         # only reachable over spikes: not worth a heart
             wanted.append((p.dist(pk.x, pk.y), pk, (col, row), not on_foot))
         if not wanted:
             return None
         st.cleanup += 1
         dist, pk, tile, over_spikes = min(wanted, key=lambda w: w[0])
+        st.pickup = (pk.var, *tile)
+        st.crossing = st.pickup if over_spikes else None
         if dist < PICKUP_REACH and pk.var in SWAPPABLE:
             self.touched_swaps.add((pk.var, pk.sub))
         if dist < PICKUP_REACH and pk.var == PICKUP_COLLECTIBLE:
@@ -367,6 +430,12 @@ class RoomController:
         if out.event in ("no_path", "stuck"):
             st.ignored.add((pk.var, *tile))
         return out
+
+    @staticmethod
+    def _on_spikes(world: World) -> bool:
+        p, k = world.player, 0.7 * world.player.r
+        return any(world.grid.has(*world.grid.tile_of(p.x + dx, p.y + dy), "spikes")
+                   for dx in (-k, k) for dy in (-k, k))
 
     def _goal(self, world: World, cost: np.ndarray, goal: Goal, step: int) -> RoomOutput:
         if goal.kind == "door":

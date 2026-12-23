@@ -25,7 +25,7 @@ Read before changing `agent/baseline_combat.py`, `agent/room_controller.py`, `ag
 - A fresh pedestal has `Wait > 0`: stand on it. Mark a collectible "touched" (the guard against active-item swap loops) only when it was actually pickable.
 - Door traversal: walk to the tile inside the door, then push toward the door center. Give up after about 40 steps → `door_failed` → the strategy blacklists that door.
 - `WAIT` (room not clear, nothing to shoot) times out after 30 s, so a stuck spawn can't hold the bot forever.
-- Paths avoid spike tiles outright when another route exists. Pickups reachable only over spikes are skipped, except pedestal items with more than 2 hearts of health. A short direct approach must not cut a spike's corner.
+- Paths avoid spike tiles outright when another route exists. Pickups reachable only over spikes are skipped, except pedestal items of quality 2+ with 3+ hearts (`ItemPolicy.worth_spikes`, the user's rule). Once on the spikes he finishes the crossing: their damage takes him under the limit, and turning back would waste it. A short direct approach must not cut a spike's corner.
 - Trinkets, pills and cards **swap** with the held one. Take them only into a free slot (mod 0.3+ reports `trinket0/1`, `max_trinkets`, `card`, `pill`). Older logs fall back to a touched set. Lil batteries only when the active item isn't full.
 - `items.toml` `[trinkets] blocklist` (matched without the golden flag): Cursed Penny teleports on every coin, which pulled the bot out of the boss room four times.
 - Navigator progress is measured **along the A* path**, not straight-line. A detour that first leads away (spike maze) used to trip "stuck" after 3 s.
@@ -34,6 +34,8 @@ Read before changing `agent/baseline_combat.py`, `agent/room_controller.py`, `ag
 - A trapdoor is **shut (state 0) while the player is near** and opens at about 90-130 units. On a shut one, walk 140+ units away first (the bot hovered on one for 150 frames).
 - **Plates before unhurtable enemies**: with only `vuln=False` enemies left and an unpressed plate, go to the plate (PUZZLE). Fighting them for `GUARDED_LIMIT` (90 s) first killed 8 of 100 endless runs. After `PUZZLE_TRIES` failed walks it fights again (a Host may guard the way).
 - **Retracting spikes** (`agent/spikes.py`): he slides ~29 units after a release, so braking starts before the last floor tile. Don't let a route double back on the spikes to pass time, or bolt when the next tile is due down within a few updates: both got him hit.
+- **Dodging with the fighter off** (`agent/dodge.py`): a safe *place* isn't enough, so score the time spent in danger too (he stood still beside a live bomb). An open door with a bomb in it is shut. Don't pause for a dodge on a timed spike crossing.
+- **Sticky nickels** (`skip_coins` in `items.toml`) can't be picked up; he pushed at one for 30 s.
 
 **Strategy**
 - Stop exploring once both the treasure and boss rooms are known; go treasure → boss → trapdoor. Locked doors only count with a key.
@@ -43,7 +45,7 @@ Read before changing `agent/baseline_combat.py`, `agent/room_controller.py`, `ag
 
 ## Still open
 
-The scripted bot is the comparison baseline: `eval/baselines/rooms-scripted/` (room suite, 140/147 cleared, 0.92 hits per room) and `eval/baselines/m2-scripted/` (floors, recorded at `8752b8c`). (Both predate the 2026-12-22 plate and spike fixes.) A behavior change to the scripted tiers invalidates the matching baseline: re-run its 3 evals after the fix, or leave the bug in.
+The scripted bot is the comparison baseline: `eval/baselines/rooms-scripted/` (room suite, 140/147 cleared, 0.92 hits per room) and `eval/baselines/m2-scripted/` (floors, recorded at `8752b8c`). (Both predate the 2026-12-22 plate, spike and dodge changes.) A behavior change to the scripted tiers invalidates the matching baseline: re-run its 3 evals after the fix, or leave the bug in.
 
 The items below come from the M2 floor-eval audits (2026-12-16/17).
 
@@ -52,5 +54,5 @@ The items below come from the M2 floor-eval audits (2026-12-16/17).
 - **Contact hits while moving** are most hits (only about 3 of 26 came while pinned). The scripted dodge is weak against chasers. That's the baseline M3+ policies must beat; don't over-tune it blind without in-game feedback.
 - **Dead-end pockets**: chased into a 1-tile pocket in the top row by fatties and killed (2026-12-16, ep 8), and again on 2026-12-17 (a 1-tile notch between pots, exit closed by a Fatty and an invulnerable Stoney that ate every tear, about 1000 frames). Firing spots don't account for escape routes.
 - **Camo Undies**: the camouflage (NullItemID.ID_CAMO_BOOST, +0.5 speed) drops on a fire *button* press, which the game does not read through MC_INPUT_ACTION: in the 2026-12-21 rooms-wide-train evals (mod 0.3.2) speed stayed 1.5 for whole rooms of shooting (r012 d.10, r081 d.434; r119 has Libra, which masks the speed). Mod 0.3.4 removes the null effect itself when the agent shoots and sends a `camo_dropped` event; confirm in game that the event fires and speed falls to 1.0. Older note: the scripted bot also once never picked it up: the only Camo Undies pedestal in the suite (CDYY, treasure room) was never picked up. The bot reached about 15–20 units from it, `PICKUP_REACH` (24) marked it touched, and it left. Every other pedestal was taken from that distance. Check it by hand.
-- The troll bomb fuse and the blast radius are unmeasured (see `isaac-game-knowledge`).
+- The troll bomb blast radius is unmeasured (the fuse: see `isaac-game-knowledge`).
 

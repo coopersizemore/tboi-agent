@@ -17,6 +17,16 @@ red_hearts = [1, 2, 5, 9]
 # Other hearts (soul, black, eternal, golden, bone, ...) are always taken,
 # except these: ROTTEN 12 (spawns flies, harmless but pointless).
 skip_hearts = [12]
+# CoinSubType: STICKYNICKEL 6 is glued to the floor until bombed; the bot pushed at one for
+# 30 s in 7 of 100 runs.
+skip_coins = [6]
+
+[spikes]
+# Walking over spikes costs a full heart. Only for a pedestal item that can't be reached
+# otherwise, of at least this quality (0-4, from eval/catalog/catalog.json), with at least this
+# much health in half hearts, red + soul (the user's rule, 2026-12-22).
+min_quality = 2
+min_health = 6
 
 [collectibles]
 # Pedestal items (PickupVariant 100) are taken unless listed here. These change

@@ -46,6 +46,7 @@ class AgentController(Controller):
         self.rooms_entered = 0
         self.mode = "idle"
         self.tier = "mid"
+        self.dodged: list[int] | None = None       # [wanted, played] when a walk was steered
         self.goal = Goal()
         self._walk_tile: tuple[int, int] | None = None
 
@@ -64,6 +65,7 @@ class AgentController(Controller):
             if out.event in ("arrived", "no_path") and self.task == "walk":
                 self._walk_tile = None
         self.mode, self.tier = out.mode, out.tier
+        self.dodged = None if out.wanted is None else [out.wanted, out.move]
         return out.move, out.shoot
 
     def observe(self, msg: dict) -> None:
@@ -120,6 +122,8 @@ class AgentController(Controller):
              "room": self.world.room_id}
         if self.goal.kind == "door":
             d["slot"], d["to"] = self.goal.slot, self.goal.target_room
+        if self.dodged is not None:
+            d["dodge"] = self.dodged
         cd = self.room.combat.debug
         if self.low_level != "scripted":
             d["low"] = self.low_level
