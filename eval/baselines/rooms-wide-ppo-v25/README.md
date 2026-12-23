@@ -1,4 +1,4 @@
-# Room-eval result on `rooms-wide`: ppo-v25-1200m (not adopted yet)
+# Room-eval result on `rooms-wide`: ppo-v25-1200m (the default since 2026-12-23; not clearly better than v22)
 
 `runs/ppo-v25-1200m/best.npz` (v24's best + 1.2B steps on sim v1.14, lr 1e-4) as the fighter:
 `python -m eval.run_rooms --suite eval/suites/rooms-wide.toml --repeat 3 --policy runs/ppo-v25-1200m/best.npz`,
