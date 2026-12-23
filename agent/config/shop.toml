@@ -1,0 +1,56 @@
+# What things with a price are worth, and what paying for them costs (SPEC 10.1.4, TASKS S6).
+# Read by agent/shopping.py. Points are those of item_values.toml (0-10), where items get theirs.
+# The limits marked "user" are the user's decisions of 2026-12-23; the rest are first guesses.
+
+[enter]                 # going to a shop nobody has looked into yet
+coins = 5               # user: worth it, and worth a key, with this many coins ...
+coins_hurt = 3          # user: ... or this many when missing red health
+trip_from = 1.5         # going back to a seen shop or deal: only if it gains this many points
+
+[deal]                  # paying with health; half hearts, soul hearts included
+left = 4                # user: at least this much must be left
+left_deep = 6           # user: ... from stage `deep` (Depths) on
+deep = 5
+left_best = 2           # user: ... for an item worth `best` or more, before that
+best = 9
+item_from = 5           # hearts are gone for good: never for an item worth less than this
+
+[first]                 # what comes before everything else
+item_from = 6           # user: the best item worth this, if he has more than `low` half hearts
+low = 4                 # user: at this or less, hearts first, until he is above it
+
+[points]
+coin = 0.15             # what a coin is worth kept: little, there is little else to spend it on
+coin_saving = 0.6       # ... while saving up for a good item he can nearly pay
+save_within = 5         # "nearly": this many coins short, and still exploring
+# The first full heart of health, the second, ...; the last number goes for all after it.
+hearts = [8.0, 4.0, 2.5, 2.0, 1.5, 1.0]
+soul_heart = 1.0        # on top: it needs no empty container, and leaves room for red ones
+container = 1.0         # on top for each container paid: it is gone for good
+# The value of one more, when he has 0, 1, 2 ... (the last number: that many or more).
+keys = [3.0, 1.5, 0.5]
+bombs = [2.5, 1.5, 1.0, 0.5]
+key_wanted = 6.0        # none left, and a locked treasure room or planetarium is known
+bomb_wanted = 4.0       # none left, and a tinted rock or a likely secret room is known
+battery = 3.0           # the active is empty; less the fuller it is
+grab_bag = 2.0
+pill = 1.5
+card = 1.5
+trinket = 2.0
+other_heart = 2.0       # eternal, golden, bone
+
+[donation]              # bombing the donation machine: 6-14 coins [wiki], once per run
+low = 3                 # user: when health is very low (half hearts) ...
+heart_short = 6         # ... and a heart here costs at most this many coins more than he has
+item_from = 8           # user: or for a very good item, worth this ...
+item_short = 8          # ... and at most this many coins out of reach
+
+[look]
+last_stage = 6          # user: find the shop before leaving a floor. None after Depths [wiki]
+
+[reroll]
+# The D6 gives a new item at its own price (user), so he must be able to pay the usual ones.
+prices = [15]
+health_prices = [-2, -3]          # either will do: which it is depends on his containers
+from_phase = ["boss", "leave"]    # while exploring, the D6 is kept for the treasure room
+not_with = [477, 706]             # Void and Abyss swallow items: not tried on priced ones

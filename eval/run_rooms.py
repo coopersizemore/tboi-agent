@@ -111,7 +111,7 @@ class RoomEvalController(Controller):
         self.new_out_dir = new_out_dir
         self.out_dirs: list[Path] = [out_dir] if out_dir else []
         self.player = player
-        self.agent = agent or AgentController("fight")
+        self.agent = agent or AgentController("fight", abilities=False)
         self.HOTKEYS = {"F8": "skip"} | ({"F7": "retry"} if player == "human" else {})
         self.results: list[dict] = []
         self.index = 0
@@ -162,6 +162,12 @@ class RoomEvalController(Controller):
         if self.state == "running":
             return self.agent.act(msg, step)
         return 0, 0
+
+    def presses(self) -> list[str]:
+        return self.agent.presses() if self.state == "running" and self.trapdoor is None else []
+
+    def decisions(self) -> list[dict]:
+        return self.agent.decisions()
 
     def observe(self, msg: dict) -> None:
         self._on_obs(msg, control=False)     # first: a room start resets the agent
@@ -563,7 +569,7 @@ def main(argv: list[str] | None = None) -> None:
     args.mode = "record" if args.human else "control"
     args.out = "data/demos" if args.human else ("data/takeover" if args.takeover else "data/eval")
     args.delay_ms = 0.0
-    agent = AgentController("fight", combat=combat)
+    agent = AgentController("fight", combat=combat, abilities=False)
     serve(args, RoomEvalController(suite, out_dir, player, agent=agent, repeat=args.repeat,
                                    new_out_dir=lambda: new_results_dir(suffix)))
 

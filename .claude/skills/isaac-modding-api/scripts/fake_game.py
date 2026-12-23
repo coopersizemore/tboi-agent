@@ -57,6 +57,15 @@ end
 ModCallbacks = {MC_POST_UPDATE=1,MC_POST_RENDER=2,MC_ENTITY_TAKE_DMG=11,MC_INPUT_ACTION=13,MC_POST_GAME_STARTED=15,MC_POST_GAME_END=16,MC_PRE_GAME_EXIT=17,MC_POST_NEW_LEVEL=18,MC_POST_NEW_ROOM=19,MC_PRE_MOD_UNLOAD=73}
 InputHook = {IS_ACTION_PRESSED=0, IS_ACTION_TRIGGERED=1, GET_ACTION_VALUE=2}
 EntityType = {ENTITY_PLAYER=1, ENTITY_TEAR=2, ENTITY_FAMILIAR=3, ENTITY_BOMB=4, ENTITY_PICKUP=5, ENTITY_LASER=7, ENTITY_PROJECTILE=9, ENTITY_EFFECT=1000, ENTITY_SLOT=6}
+PickupVariant = {PICKUP_PILL=70, PICKUP_COLLECTIBLE=100}
+function Vector(x, y) return {X=x, Y=y} end
+-- Sprites here have one color: 7 is the question mark.
+local function sprite(color)
+  return {Load=function() end, ReplaceSpritesheet=function() end, LoadGraphics=function() end, SetFrame=function() end,
+    GetAnimation=function() return "Walk" end, GetFrame=function() return 3 end,
+    GetTexel=function() return {Red=color, Green=0, Blue=0} end}
+end
+function Sprite() return sprite(7) end
 ButtonAction = {ACTION_BOMB=8, ACTION_ITEM=9, ACTION_PILLCARD=10, ACTION_DROP=11}
 EffectVariant = {CREEP_RED=22, CREEP_GREEN=23, PLAYER_CREEP_RED=46, BOMB_EXPLOSION=1, TARGET=30, SHOCKWAVE=61}
 local BS = {}
@@ -75,7 +84,7 @@ local function ent(t, x, y, extra)
   local e = {Type=t, Variant=0, SubType=0, Position=V(x,y), Velocity=V(1.5,-0.25), Size=13, HitPoints=8, MaxHitPoints=10,
     SpawnerType=0, EntityCollisionClass=4, Visible=true, State=4, StateFrame=2, PositionOffset=V(0,-5), ProjectileCooldown=10, FrameCount=5}
   for k,v in pairs(extra or {}) do e[k]=v end
-  function e:GetSprite() return {GetAnimation=function() return "Walk" end, GetFrame=function() return 3 end} end
+  function e:GetSprite() return sprite(self.color or 0) end
   function e:GetChampionColorIdx() return -1 end
   function e:GetEntityFlags() return 1 << 29 end
   function e:ToNPC() if self.Type >= 10 and self.Type < 1000 then return self end end
@@ -83,7 +92,7 @@ local function ent(t, x, y, extra)
   function e:ToTear() return {Height=-20, FallingSpeed=0} end
   function e:ToLaser() return {AngleDegrees=90, Timeout=10, Radius=0, IsCircleLaser=function() return false end, GetEndPoint=function() return V(x, y+200) end} end
   function e:ToEffect() return {Scale=1, Timeout=40, State=0, Rotation=0} end
-  function e:ToPickup() return {Price=0, OptionsPickupIndex=0, Wait=0, IsShopItem=function() return false end} end
+  function e:ToPickup() return {Price=0, Touched=false, OptionsPickupIndex=0, Wait=0, IsShopItem=function() return false end} end
   function e:IsActiveEnemy() return self.Type >= 10 and self.Type ~= 33 end
   function e:IsVulnerableEnemy() return true end
   function e:IsBoss() return false end
@@ -92,7 +101,7 @@ local function ent(t, x, y, extra)
   return e
 end
 ENTS = { ent(4, 360, 300, {Variant=3, SpawnerType=404, FrameCount=30, ToBomb=function() return {RadiusMultiplier=1} end}), ent(10, 400, 300), ent(33, 200, 220), ent(9, 500, 300), ent(2, 340, 280, {SpawnerType=1}),
-         ent(7, 100, 100), ent(1000, 300, 340, {Variant=22}), ent(1000, 300, 340, {Variant=46}), ent(5, 120, 180, {Variant=20}), ent(1000, 250, 250, {Variant=61, SpawnerType=10}), ent(1000, 260, 250, {Variant=30, SpawnerType=1}), ent(6, 420, 200, {Variant=2}) }
+         ent(7, 100, 100), ent(1000, 300, 340, {Variant=22}), ent(1000, 300, 340, {Variant=46}), ent(5, 120, 180, {Variant=20}), ent(5, 140, 180, {Variant=70, SubType=4}), ent(5, 160, 180, {Variant=100, SubType=1}), ent(5, 180, 180, {Variant=100, SubType=2, color=7}), ent(1000, 250, 250, {Variant=61, SpawnerType=10}), ent(1000, 260, 250, {Variant=30, SpawnerType=1}), ent(6, 420, 200, {Variant=2}) }
 local types, colls = {}, {}
 for i = 0, 134 do local r, c = i // 15, i %% 15; local border = r == 0 or r == 8 or c == 0 or c == 14
   types[i] = border and 15 or 0; colls[i] = border and 4 or 0 end
@@ -106,7 +115,7 @@ local room = {
   GetGridCollision=function(_, i) return colls[i] end,
   GetDoor=function(_, slot) if slot == 1 then return {TargetRoomType=1, TargetRoomIndex=60, GetGridIndex=function() return 7 end, IsOpen=function() return false end, IsLocked=function() return false end} end end,
 }
-local level = {GetStage=function() return 1 end, GetStageType=function() return 0 end, GetCurrentRoomIndex=function() return 84 end, GetCurrentRoomDesc=function() return {ListIndex=3, Data={Variant=1012, Subtype=0}} end, GetCurses=function() return 2 end, GetRoomByIdx=function(self, i) return {ListIndex=i, Clear=false, VisitedCount=0, Data={}} end,
+local level = {GetStage=function() return 1 end, GetStageType=function() return 0 end, GetCurrentRoomIndex=function() return 84 end, GetCurrentRoomDesc=function() return {ListIndex=3, GridIndex=84, Data={Variant=1012, Subtype=0}} end, GetCurses=function() return 2 end, GetRoomByIdx=function(self, i) return {ListIndex=i, Clear=false, VisitedCount=0, Data={}} end,
   GetRooms=function() return {Size=2, Get=function(_, i)
     local spawns = {Size=2, Get=function(_, j) return {PickEntry=function(_, r) return {Type=(j == 0) and 10 or 1000, Variant=0, Subtype=0} end} end}
     return {Data={Type=(i == 0) and 1 or 5, Variant=100 + i, Subtype=0, Shape=1, StageID=1, Difficulty=5, Name="room " .. i, Spawns=spawns}} end} end}
@@ -124,8 +133,12 @@ function PLAYER:GetActiveCharge() return 0 end
 function PLAYER:GetTrinket(i) return 0 end
 function PLAYER:GetMaxTrinkets() return 1 end
 function PLAYER:GetCard(slot) return 0 end
-function PLAYER:GetPill(slot) return 0 end
+function PLAYER:GetPill(slot) return 3 end
+function PLAYER:CanPickRedHearts() return false end
+function PLAYER:CanPickSoulHearts() return true end
 function PLAYER:GetNumKeys() return 1 end
+function PLAYER:HasGoldenKey() return true end
+function PLAYER:HasGoldenBomb() return false end
 function PLAYER:GetNumBombs() return 1 end
 function PLAYER:GetNumCoins() return 5 end
 function PLAYER:HasWeaponType(w) return w == 1 end
@@ -142,6 +155,7 @@ local fx = {HasNullEffect=function(_, id) return id == 48 and CAMO > 0 end,
             RemoveNullEffect=function(_, id) if id == 48 and CAMO > 0 then CAMO = CAMO - 1 end end}
 function PLAYER:GetEffects() return fx end
 function Game() return {Difficulty=0, GetFrameCount=function() return FRAME end, GetRoom=function() return room end, GetLevel=function() return level end,
+  GetItemPool=function() return {IsPillIdentified=function(_, c) return c == 3 end, GetPillEffect=function(_, c, p) return 5 end} end,
   GetSeeds=function() return {GetStartSeedString=function() return "GGGG GGGG" end} end} end
 Seeds = {Seed2String=function(n) return "S" .. tostring(n) end}
 Isaac = {GetPlayer=function() return PLAYER end, GetFrameCount=function() return FRAME*2 end, RenderText=function(t) LAST_TEXT = t end,
@@ -230,6 +244,7 @@ def run_version(ver: str, tmp: str | None = None) -> list[str]:
     reg[2]()
     res = [m for m in sent if m.get("name") == "cmd_result" and "agent_seed" in m.get("command", "")]
     assert res and res[-1]["output"] == "ran seed S3000000000", f"agent_seed: {res}"
+    _check_press(G, reg, br, inbox)
     _check_takeover(G, reg, br, inbox, sent)
     log.close()
     obs = [m for m in sent if m["t"] == "obs"]
@@ -239,10 +254,42 @@ def run_version(ver: str, tmp: str | None = None) -> list[str]:
     assert G.CAMO == 0 and any(m.get("name") == "camo_dropped" for m in sent), "camouflage kept while shooting"
     assert any("grid" in m["room"] for m in obs), "grid never sent"
     assert len(d["meta/frame"]) == len(obs), "logged steps != observations"
+    last = obs[-1]
+    assert last["player"]["pill_effect"] == 5 and last["player"]["can_red"] is False
+    assert last["player"]["golden_key"] is True and last["player"]["golden_bomb"] is False
+    assert last["room"]["grid_idx"] == 84
+    pills = [p for p in last["pickups"] if p["var"] == 70]
+    assert pills and "pill_effect" not in pills[0], "an unidentified pill's effect was sent"
+    assert [(p["sub"], p["blind"], p["touched"]) for p in last["pickups"] if p["var"] == 100] == [
+        (1, False, False), (2, True, False)], "question marks not recognised"
     assert all("lua_ms" in m and "render_max_ms" in m for m in obs[1:]), "timing fields missing"
     return [f"{ver}: OK  obs {len(obs)}  events {[m.get('name') for m in sent if m['t'] == 'event']}",
             f"  lists { {k: len(v) for k, v in obs[-1].items() if isinstance(v, list)} }",
             f"  status text: {G.LAST_TEXT}"]
+
+
+def _check_press(G, reg, br, inbox) -> None:
+    """`press` in an act (mod 0.4): held for the act, "triggered" for one game update only."""
+    PRESSED, TRIGGERED, VALUE = 0, 1, 2                # InputHook, as in enums.lua
+    BOMB, ITEM, DROP = 8, 9, 11
+    ask = lambda hook, a: reg[13](G.PLAYER, hook, a)   # noqa: E731
+    br.mode = "control"
+    inbox.append(json.dumps({"v": S.SCHEMA_VERSION, "t": "cmd", "name": "mode",
+                             "args": {"mode": "control"}}))
+    reg[2]()
+    br.controller.presses = lambda: ["bomb", "drop", "nonsense"]
+    G.FRAME = 60
+    reg[1]()
+    br.controller.presses = lambda: []
+    assert ask(TRIGGERED, BOMB) is True and ask(PRESSED, BOMB) is True and ask(VALUE, BOMB) == 1.0
+    assert ask(TRIGGERED, ITEM) is False and ask(PRESSED, DROP) is False, "pressed the wrong button"
+    G.FRAME = 61
+    reg[1]()
+    assert ask(TRIGGERED, BOMB) is False, "one press would drop two bombs"
+    assert ask(PRESSED, BOMB) is True
+    G.FRAME = 62
+    reg[1]()
+    assert ask(PRESSED, BOMB) is False, "the button is still held on the next act"
 
 
 def _check_takeover(G, reg, br, inbox, sent) -> None:

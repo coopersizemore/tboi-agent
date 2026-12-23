@@ -1,0 +1,191 @@
+"""Special rooms: which are worth going into, and what that takes (SPEC §10.1.4, TASKS S14).
+
+`Rooms.visit` says for one known room whether to go now. Only what a player knows goes in: the
+door's kind, his health and pockets, the red hearts lying about on the floor. Numbers and the
+user's rules: config/rooms.toml. The machines inside are agent/machines.py; shops and deals are
+agent/shopping.py.
+
+Not entered on purpose: dice rooms, the alt path's doors, ultra secret rooms, crawl spaces.
+"""
+
+from __future__ import annotations
+
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+from agent.secrets import Wall, wall_of
+from agent.shopping import is_locked
+from agent.use_items import UseRules, health, red_missing
+from agent.world import (
+    BEDROOMS,
+    DOOR_DIRS,
+    ROOM_ARCADE,
+    ROOM_BEDROOM,
+    ROOM_BOSSRUSH,
+    ROOM_CHALLENGE,
+    ROOM_CURSE,
+    ROOM_DEVIL,
+    ROOM_DICE,
+    ROOM_DIRTY_BEDROOM,
+    ROOM_LIBRARY,
+    ROOM_PLANETARIUM,
+    ROOM_SACRIFICE,
+    ROOM_SHOP,
+    ROOM_TREASURE,
+    ROOM_VAULT,
+    SECRET_TYPES,
+    World,
+    bombs_held,
+    keys_held,
+)
+
+CONFIG = Path(__file__).parent / "config" / "rooms.toml"
+# Rooms that are errands. All are dead ends: no way leads through one, least of all a curse room.
+SPECIAL = frozenset({ROOM_ARCADE, ROOM_CURSE, ROOM_CHALLENGE, ROOM_LIBRARY, ROOM_SACRIFICE,
+                     ROOM_BOSSRUSH, ROOM_BEDROOM, ROOM_DIRTY_BEDROOM, ROOM_VAULT})
+KEYS = {ROOM_VAULT: 2, ROOM_DICE: 2}       # keys a locked door takes; the others 1
+
+
+@dataclass(frozen=True)
+class Visit:
+    wanted: bool
+    cost: dict[str, int]
+    why: str = ""
+
+
+class Rooms:
+    def __init__(self, conf: dict | None = None, use: UseRules | None = None) -> None:
+        self.conf, self.use = conf or load_config(), use or UseRules.load()
+
+    # ------------------------------------------------------------------ going in
+
+    def visit(self, world: World, room: int, spare: int, around: int, used: int = 0,
+              by_wall: bool = False) -> Visit:
+        """`spare`: keys not needed elsewhere. `around`: half hearts of red health lying on the
+        floor. `used`: times he used the spikes there. `by_wall`: the way in is through a
+        secret room's wall."""
+        mem, s, c = world.floor.rooms[room], world.stats, self.conf
+        kind, now, locked = mem.type, health(s), is_locked(world, room)
+        keys = KEYS.get(kind, 1) if locked and kind != ROOM_ARCADE else 0
+        lock = {"keys": keys} if keys else {}
+        if kind == ROOM_SACRIFICE:                   # the only one worth coming back to
+            n = self.sacrifices(s, around, used)
+            return Visit(keys <= spare and n > 0 and now - c["sacrifice"]["use"]
+                         >= c["sacrifice"]["left"], lock, f"{n} uses")
+        if mem.visited:
+            return Visit(False, {})
+        if kind == ROOM_CURSE:
+            fee = 0 if by_wall else self.curse_fee(world)
+            low, end = after(s, fee, around)
+            return Visit(low >= c["curse"]["left"] and end >= c["curse"]["left_healed"]
+                         or fee == 0, {"health": fee} if fee else {})
+        if kind == ROOM_CHALLENGE:
+            return Visit(keys <= spare and self._challenge(world, by_wall), lock)
+        if kind == ROOM_BOSSRUSH:
+            return Visit(self.use.can_escape(s), lock, "can get out")
+        if kind == ROOM_ARCADE:
+            a, coins = c["arcade"], int(s.get("coins", 0))
+            enough = a["coins_deep"] if world.stage >= a["deep"] else a["coins"]
+            return Visit(coins >= 1 and (coins >= enough or bombs_held(s) >= a["bombs"]),
+                         {"coins": 1} if locked else {})
+        if kind in BEDROOMS:
+            return Visit(not locked and self.tired(s), {})
+        return Visit(keys <= spare, lock)            # library, vault
+
+    def curse_fee(self, world: World) -> int:
+        c = self.conf["curse"]
+        door = c["door_deep"] if world.stage >= c["deep"] else c["door"]
+        return door if world.stats.get("can_fly") else 2 * door
+
+    def _challenge(self, world: World, by_wall: bool) -> bool:
+        s, c = world.stats, self.conf["challenge"]
+        now, out = health(s), self.use.can_escape(s)
+        if boss_challenge(world):
+            return out and (by_wall or now <= self.conf["boss_challenge"]["health_most"])
+        if now < int(s.get("max_hearts", 0)) and not by_wall:
+            return False                             # the door stays shut
+        needy = min(keys_held(s), bombs_held(s)) == 0
+        return now >= (c["health_needy"] if needy or out else c["health"])
+
+    def tired(self, s: dict) -> bool:
+        """Would a bed do him good? Without red containers it gives three soul hearts."""
+        return int(s.get("max_hearts", 0)) == 0 or red_missing(s) >= self.conf["bedroom"]["missing"]
+
+    def sacrifices(self, s: dict, around: int, used: int) -> int:
+        """Uses of the spikes still ahead, all in all, hearts picked up in between; 0 if that
+        doesn't make it worth it."""
+        c = self.conf["sacrifice"]
+        left = max(0, c["uses"] - used)
+        # What is lost of the soul hearts doesn't come back; what is lost of the red does.
+        n = 0
+        while n < left and after(s, c["use"] * (n + 1), around)[1] >= c["left"]:
+            n += 1
+        return n if used + n >= c["least"] else 0
+
+    # ------------------------------------------------------------------ bombs
+
+    def bedroom_door(self, world: World, bombs: int) -> bool:
+        """Bomb the boards off a bedroom's door?"""
+        return bombs >= self.conf["bedroom"]["bombs"] and self.tired(world.stats)
+
+    def by_wall(self, world: World, room: int, around: int) -> bool:
+        """Worth a bomb from inside a secret room, to get in without paying at the door?"""
+        mem = world.floor.rooms[room]
+        if mem.visited:
+            return False
+        if mem.type == ROOM_CURSE:
+            return True
+        if mem.type == ROOM_CHALLENGE:
+            return self._challenge(world, True)
+        return (mem.type in (ROOM_TREASURE, ROOM_SHOP, ROOM_LIBRARY, ROOM_VAULT, ROOM_PLANETARIUM)
+                and is_locked(world, room) and keys_held(world.stats) < KEYS.get(mem.type, 1))
+
+    def explore_all(self, s: dict) -> bool:
+        return health(s) >= self.conf["floor"]["explore_from"]
+
+
+def after(s: dict, cost: int, around: int) -> tuple[int, int]:
+    """(health right after losing `cost`, health once the red hearts lying around are used).
+    Soul hearts go first, and don't come back."""
+    now = health(s) - cost
+    lost = max(0, cost - int(s.get("soul", 0)))
+    return now, now + min(around, red_missing(s) + lost)
+
+
+def boss_challenge(world: World) -> bool:
+    """On the second floor of a chapter the challenge room is a boss one; its door shows it."""
+    return world.stage % 2 == 0
+
+
+def can_pay_door(kind: int, s: dict) -> bool:
+    """Can he open a locked door to this kind of room by walking into it?"""
+    if kind in BEDROOMS:
+        return False                                 # boarded up: two bombs
+    if kind == ROOM_ARCADE:
+        return int(s.get("coins", 0)) >= 1
+    return keys_held(s) >= KEYS.get(kind, 1)
+
+
+def walls_to(world: World, secret: int) -> list[tuple[int, Wall]]:
+    """[(room, Wall)]: the known rooms next to this secret room that he hasn't been in and that
+    it has no way to yet, with the wall between."""
+    mem = world.floor.rooms[secret]
+    if mem.type not in SECRET_TYPES or mem.origin is None or mem.view is None:
+        return []
+    out, open_to = [], {to for to, _ in mem.doors.values()}
+    for r, other in world.floor.rooms.items():
+        if other.visited or r in open_to or other.type == ROOM_DEVIL:
+            continue
+        for cell in mem.cells:
+            for i, (dx, dy) in enumerate(DOOR_DIRS):
+                if (cell[0] + dx, cell[1] + dy) in other.cells:
+                    wall = wall_of(mem, cell, i)
+                    if wall is not None:
+                        out.append((r, wall))
+    return out
+
+
+def load_config(path: Path | str = CONFIG) -> dict:
+    with open(path, "rb") as f:
+        return tomllib.load(f)

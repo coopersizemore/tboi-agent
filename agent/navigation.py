@@ -12,6 +12,7 @@ from agent.physics import FRICTION, VEL_TO_DISP, predict
 from agent.spikes import MARGINS, SpikeClock, timed_path, way_off
 from agent.world import World
 from bridge import schema as S
+from bridge.encode import GRID_TNT
 
 ARRIVE_DIST = 12.0          # world units from the goal tile's center
 STUCK_STEPS = 45            # decision steps (3 s) without getting closer
@@ -140,6 +141,10 @@ class Navigator:
             far = path[2]
             if cost[far[1], far[0]] == COST_SHOOTABLE and fire_at(world, far):
                 return NavResult(0, "blocked", far)
+        # A TNT barrel earlier still, once it is straight ahead: it is shot from 3 tiles away.
+        for i in (2, 3):
+            if len(path) > i and tnt_at(world, path[i]) and _in_line(path[:i + 1]):
+                return NavResult(0, "blocked", path[i])
         # Look ahead to the furthest of the next 3 tiles reachable in a straight line.
         wp = nxt
         for cand in path[2:4]:
@@ -349,6 +354,15 @@ def fire_at(world: World, tile: tuple[int, int]) -> bool:
     """Is there a fireplace (an entity, not a grid tile) on `tile`?"""
     g = world.grid
     return any(g.tile_of(f.x, f.y) == tile for f in world.fires)
+
+
+def tnt_at(world: World, tile: tuple[int, int]) -> bool:
+    g = world.grid
+    return g.has(*tile, "shootable") and int(g.types[tile[1], tile[0]]) == GRID_TNT
+
+
+def _in_line(tiles: list[tuple[int, int]]) -> bool:
+    return len({c for c, _ in tiles}) == 1 or len({r for _, r in tiles}) == 1
 
 
 def avoid_spikes(grid, cost: np.ndarray) -> np.ndarray:

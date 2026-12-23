@@ -94,6 +94,8 @@ COMMANDS: list[Command] = [
                   help="DAgger: any move/shoot key you press overrides the agent "
                        "(logged as corrections to data/takeover)"),
             Param("seed", "--seed", "int", 0),
+            Param("no_abilities", "--no-abilities", "flag", False,
+                  help="play as before mod 0.4: no bombs, actives, cards, pills or errands"),
             Param("no_log", "--no-log", "flag", False),
         ],
         quick=[["task walk", "task walk"], ["task fight", "task fight"],
@@ -131,6 +133,8 @@ COMMANDS: list[Command] = [
             Param("seeds", "--seeds", "int", 0, help="only the first N seeds (0 = all)"),
             Param("harvest", "--harvest", "int", 0, help="harvest N seeds into the suite"),
             *POLICY,
+            Param("no_abilities", "--no-abilities", "flag", False,
+                  help="play as before mod 0.4: no bombs, actives, cards, pills or errands"),
             Param("no_log", "--no-log", "flag", False),
         ],
         quick=GAME_QUICK,
@@ -197,6 +201,35 @@ COMMANDS: list[Command] = [
             Param("steps", "--steps", "int", 0, help="max steps (0 = all)"),
         ],
         outputs="<session>/replay.html"),
+    Command(
+        "decisions", "Strategic decisions", "Data",
+        "What the agent decided (route, pedestals, item use), how often and why. Older "
+        "sessions have no decision log: tick 'replay' to run today's agent over them.",
+        module="tools.decisions",
+        params=[
+            Param("session", None, "str", None, source="sessions", required=True),
+            Param("check", "--check", "flag", False,
+                  help="where would today's rules choose differently?"),
+            Param("review", "--review", "int", 0,
+                  help="write N random decisions for blind review, plus a key"),
+            Param("replay", "--replay", "flag", False),
+            Param("runs", "--runs", "int", 0, help="with replay: stop after N game starts"),
+        ],
+        outputs="printed (review: <session>/review.md, review_key.md)"),
+    Command(
+        "danger", "Learn what enemies cost", "Data",
+        "How well logged fights predict damage per enemy type. 'write' updates "
+        "agent/config/danger.toml, which decides when a fight is tough enough for an item.",
+        module="tools.danger",
+        params=[Param("sessions", None, "multi", [], source="sessions", required=True),
+                Param("write", "--write", "flag", False)],
+        outputs="printed (agent/config/danger.toml with write)"),
+    Command(
+        "secret_eval", "Score secret-room guesses", "Data",
+        "How often the agent's guesses at secret rooms are right, on logged floors.",
+        module="tools.secret_eval",
+        params=[Param("sessions", None, "multi", [], source="sessions", required=True)],
+        outputs="printed"),
     Command(
         "perf", "Game speed (perf)", "Data",
         "fps per minute, render frame times and mod Lua cost for sessions.",

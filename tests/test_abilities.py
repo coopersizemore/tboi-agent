@@ -1,0 +1,660 @@
+"""Bombs, item use, saved hearts, errands and secret rooms (TASKS S1-S5, S7, S9)."""
+
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from agent import bombing
+from agent.astar import room_cost
+from agent.controller import AgentController
+from agent.physics import FRICTION, MAX_VEL_PER_SPEED, VEL_TO_DISP, move_dir
+from agent.room_controller import Goal, ItemPolicy, RoomController
+from agent.secrets import candidates
+from agent.use_items import ItemUser
+from agent.world import World
+from bridge import schema as S
+from bridge.server import Bridge, Controller
+from tests.fixtures import G0, grid_1x1, npc, raw_obs, tile_center
+
+ROCK, TINTED, TNT, PIT = (2, 1, 3), (4, 1, 3), (12, 0, 2), (7, 0, 1)
+SHOOT = {n: i for i, n in enumerate(S.SHOOT)}
+POLICY = ItemPolicy.load()
+
+
+def door(slot, target, type_=1, open_=True, locked=False, cell=-1):
+    idx = {0: 60, 1: 7, 2: 74, 3: 127}[slot]
+    return {"slot": slot, "idx": idx, "open": open_, "locked": locked, "target_type": type_,
+            "target_idx": cell, "target_list": target, "target_clear": False,
+            "target_visited": 0}
+
+
+def obs(player=None, cells=None, doors=(), room=1, clear=True, stage=2, cell=84, **over):
+    doors = list(doors)
+    p = {"can_red": True, "can_soul": True, "bombs": 0, "keys": 0, "coins": 0, "card": 0,
+         "pill": 0, "trinket0": 0, "trinket1": 0, "max_trinkets": 1, "holding": False,
+         "vx": 0.0, "vy": 0.0, "soul": 0, **(player or {})}
+    r = {"clear": clear, "stage": stage, "list_idx": room, "idx": cell, "grid_idx": cell,
+         "doors": doors, "grid": grid_1x1(cells, doors), "curses": 0, **over.pop("room_", {})}
+    return raw_obs(player=p, room=r, **over)
+
+
+def pickup(col, row, var, sub, **over):
+    x, y = tile_center(col, row)
+    return {"x": x, "y": y, "var": var, "sub": sub, "price": 0, "wait": 0, **over}
+
+
+class Sim:
+    """A one-room game: walking (stopped by solid tiles), the player's bombs, TNT."""
+
+    FUSE = 45
+
+    def __init__(self, msg, cells, player_tile):
+        self.msg, self.cells, self.frame = msg, dict(cells), 100
+        self.x, self.y = tile_center(*player_tile)
+        self.vx = self.vy = 0.0
+        self.bomb = None
+        self.blast_dist: list[float] = []
+        self.shots = 0
+
+    def solid(self, x, y):
+        c, r = round((x - G0[0]) / 40), round((y - G0[1]) / 40)
+        kind = self.cells.get((c, r), (0, 0, 0))
+        return not (0 < c < 14 and 0 < r < 8) or kind[2] in (1, 2, 3)
+
+    def blow(self, x, y):
+        self.blast_dist.append(math.dist((x, y), (self.x, self.y)))
+        for t in list(self.cells):
+            if t in self.cells and math.dist(tile_center(*t), (x, y)) <= 75:
+                kind = self.cells[t][0]
+                if kind in bombing.BREAKABLE or kind == 12:
+                    del self.cells[t]
+                    if kind == 12:
+                        self.blow(*tile_center(*t))
+
+    def obs(self):
+        m, d = self.msg, self.msg["room"]["doors"]
+        m["frame"] = self.frame
+        m["player"].update(x=self.x, y=self.y, vx=self.vx, vy=self.vy)
+        m["room"]["grid"] = grid_1x1(self.cells, d)
+        m["bombs"] = [] if self.bomb is None else [
+            {"x": self.bomb[0], "y": self.bomb[1], "vx": 0, "vy": 0, "size": 13, "var": 0,
+             "spawner": 1, "age": self.frame - self.bomb[2], "radius_mult": 1.0}]
+        return m
+
+    def step(self, move, shoot, presses):
+        if "bomb" in presses and self.bomb is None and self.msg["player"]["bombs"] > 0:
+            self.bomb = (self.x, self.y, self.frame)
+            self.msg["player"]["bombs"] -= 1
+        if shoot:
+            dx, dy = {1: (0, -1), 2: (1, 0), 3: (0, 1), 4: (-1, 0)}[shoot]
+            for n in range(1, 7):
+                t = (round((self.x - G0[0]) / 40) + n * dx, round((self.y - G0[1]) / 40) + n * dy)
+                kind = self.cells.get(t, (0, 0, 0))
+                if kind[0] == 12:
+                    self.shots += 1
+                    if self.shots >= 8:
+                        del self.cells[t]
+                        self.blow(*tile_center(*t))
+                if kind[2] in (2, 3):
+                    break
+        ax, ay = move_dir(move)
+        for _ in range(2):
+            a = MAX_VEL_PER_SPEED * (1 - FRICTION)
+            self.vx, self.vy = self.vx * FRICTION + ax * a, self.vy * FRICTION + ay * a
+            nx, ny = self.x + self.vx * VEL_TO_DISP, self.y + self.vy * VEL_TO_DISP
+            if self.solid(nx + math.copysign(8, self.vx), self.y):
+                nx, self.vx = self.x, 0.0
+            if self.solid(nx, ny + math.copysign(8, self.vy)):
+                ny, self.vy = self.y, 0.0
+            self.x, self.y = nx, ny
+            self.frame += 1
+            if self.bomb and self.frame - self.bomb[2] >= self.FUSE:
+                x, y, _ = self.bomb
+                self.bomb = None
+                self.blow(x, y)
+
+
+def play(sim, act, steps, until=lambda: False):
+    for step in range(1, steps):
+        if until():
+            return step
+        sim.step(*act(sim.obs(), step))
+    return steps
+
+
+def agent_act(agent):
+    def act(msg, step):
+        move, shoot = agent.act(msg, step)
+        return move, shoot, agent.presses()
+    return act
+
+
+# ------------------------------------------------------------------ S1: the press
+
+def test_press_goes_out_with_the_act_and_not_in_a_takeover():
+    class C(Controller):
+        def presses(self):
+            return ["bomb"]
+    br = Bridge(mode="control", controller=C())
+    replies, _ = br.handle(obs(mode="control"))
+    assert next(r for r in replies if r["t"] == "act")["press"] == ["bomb"]
+    br.set_takeover(True)
+    replies, _ = br.handle(obs(mode="control", human=1))
+    assert "press" not in next(r for r in replies if r["t"] == "act")
+
+
+def test_wrappers_forward_presses():
+    from eval.run_eval import EvalController, Suite
+    ev = EvalController(Suite.load("eval/suites/basement.toml"), None)
+    ev.agent._press = "item"
+    assert ev.presses() == []              # setting up a seed
+    ev.state = "running"
+    assert ev.presses() == ["item"]
+
+
+def test_room_eval_agent_uses_no_abilities():
+    from eval.run_rooms import RoomEvalController, RoomSuite
+    ev = RoomEvalController(RoomSuite.load("eval/suites/rooms.toml"), None)
+    assert ev.agent.room.use is None and ev.agent.strategy.policy is None
+
+
+# ------------------------------------------------------------------ S2: item use
+
+def _user(**kw):
+    m = obs(**kw)
+    w = World()
+    w.update(m)
+    return ItemUser(), w
+
+
+def _press(u, w, fighting=False, step=1):
+    """The button the room controller presses, by today's rules."""
+    rc = RoomController(use=u)
+    return rc._button(w, Goal(), step, fighting, rc._pedestals(w, step)[1])
+
+
+D6 = {"active": 105, "active_charge": 6, "active_max": 6}
+
+
+def test_d6_rerolls_bad_pedestals_only():
+    bad, good = 9, 1                                                       # Skatole, Sad Onion
+    u, w = _user(player=D6, pickups=[pickup(5, 4, 100, bad)])
+    assert _press(u, w) == "item"
+    for kw in ({"pickups": [pickup(5, 4, 100, good)]},
+               {"pickups": [pickup(5, 4, 100, 22)]},                       # Lunch: health
+               {"pickups": [pickup(5, 4, 100, bad, price=15)]},
+               {"pickups": [pickup(5, 4, 100, bad)], "room_": {"curses": 64}},   # Blind
+               {"pickups": [pickup(5, 4, 100, bad)], "clear": False}):
+        u, w = _user(player=D6, **kw)
+        assert _press(u, w) is None, kw
+    u, w = _user(player={**D6, "active_charge": 5}, pickups=[pickup(5, 4, 100, bad)])
+    assert _press(u, w) is None
+
+
+def test_reroll_comes_before_picking_the_item_up():
+    rc = RoomController(use=ItemUser())
+    m = obs(player=D6, pickups=[pickup(5, 4, 100, 36)])                    # The Poop
+    w = World()
+    w.update(m)
+    out = rc.act(w, Goal(), 1)
+    assert out.mode == "use" and out.press == "item" and out.move == 0
+    m["player"]["active_charge"] = 0                                        # it worked
+    m["pickups"][0]["sub"] = 1                                              # Sad Onion
+    w.update(m)
+    assert rc.act(w, Goal(), 3).mode == "cleanup"
+
+
+def test_the_d6_is_not_swapped_for_a_worse_active():
+    held = {"active": 105, "active_max": 6}
+    from agent.world import Pickup
+    assert not POLICY.wants(Pickup(0, 0, 100, 36, 0), held)
+    assert POLICY.wants(Pickup(0, 0, 100, 105, 0), {"active": 36})
+    assert POLICY.wants(Pickup(0, 0, 100, 36, 0), {"active": 0})
+    assert POLICY.wants(Pickup(0, 0, 100, 1, 0), held)                      # a passive
+
+
+def test_a_press_that_does_nothing_is_given_up():
+    u, w = _user(player={"card": 6})
+    pressed = [s for s in range(200) if _press(u, w, step=s)]
+    assert pressed == [0, 10, 20]
+
+
+@pytest.mark.parametrize("player,fighting,expect", [
+    ({"card": 6}, False, True),                              # Hierophant: soul hearts
+    ({"card": 46}, False, False),                            # Suicide King: never
+    ({"card": 17}, True, False),                             # Tower: never
+    ({"card": 14}, True, True),                              # Death, against a boss
+    ({"card": 14}, False, False),
+    ({"card": 20}, False, False),                            # Sun, at full health
+    ({"card": 20, "hearts": 1}, True, True),
+    ({"pill": 4}, False, True),                              # unidentified, healthy
+    ({"pill": 4, "hearts": 2}, False, False),                # ... hurt: Bad Trip costs a heart
+    ({"pill": 4}, True, False),
+    ({"pill": 4, "pill_effect": 6}, False, False),           # known Health Down
+    ({"pill": 4, "pill_effect": 7}, False, True),            # known Health Up
+    ({"active": 35, "active_charge": 4, "active_max": 4}, True, True),      # Necronomicon
+    ({"active": 40, "active_charge": 1, "active_max": 0}, True, False),     # Kamikaze: never
+])
+def test_when_items_are_used(player, fighting, expect):
+    npcs = [npc(3, 3, type=20, boss=True, hp=250, max_hp=250)] if fighting else []   # Monstro
+    u, w = _user(player=player, npcs=npcs, clear=not fighting)
+    assert bool(_press(u, w, fighting)) is expect
+
+
+def test_old_mods_get_no_presses():
+    u, w = _user(player={"card": 6})
+    del w.raw["player"]["can_red"]
+    assert _press(u, w) is None
+
+
+# ------------------------------------------------------------------ S5: which hearts
+
+FULL, HALF, DOUBLE = 1, 2, 5
+
+
+@pytest.mark.parametrize("sub,hearts,max_hearts,soul,phase,take", [
+    (FULL, 5, 6, 0, "save", False),       # half a heart down: a full one is wasted
+    (DOUBLE, 5, 6, 0, "save", False),
+    (HALF, 5, 6, 0, "save", True),
+    (FULL, 4, 6, 0, "save", True),
+    (DOUBLE, 4, 6, 0, "save", False),     # half of it wasted
+    (DOUBLE, 4, 6, 0, "boss", True),      # two hearts left and the boss is next
+    (DOUBLE, 3, 6, 0, "save", True),
+    (FULL, 5, 6, 0, "boss", False),       # still there after the boss
+    (FULL, 5, 6, 0, "leave", True),       # last chance on this floor
+    (FULL, 6, 6, 0, "leave", False),
+    (DOUBLE, 1, 2, 0, "save", True),
+    (FULL, 1, 2, 4, "save", False),       # one container but soul hearts: can wait
+    (DOUBLE, 0, 2, 6, "save", True),      # can never use more than one heart of it
+    (DOUBLE, 1, 4, 3, "save", True),      # heals 3 of the 4 he could ever use
+])
+def test_red_hearts_are_not_wasted(sub, hearts, max_hearts, soul, phase, take):
+    p = {"hearts": hearts, "max_hearts": max_hearts, "soul": soul}
+    assert POLICY.red_heart(sub, p, phase) is take
+
+
+def test_takes_the_heart_that_fits_best_first():
+    rc = RoomController()
+    m = obs(player={"hearts": 4}, pickups=[pickup(6, 4, 10, HALF), pickup(10, 4, 10, FULL)])
+    w = World()
+    w.update(m)
+    assert S.MOVE[rc.act(w, Goal(hearts="save"), 1).move] == "E"     # past the nearer half heart
+
+
+def two_rooms(hearts, pickups, cells=None, soul=0, boss_clear=False):
+    """An agent in room 2 (next to the boss, room 3) that left `pickups` in room 1."""
+    agent = AgentController("play")
+    a = obs(player={"hearts": hearts, "soul": soul}, room=1, cell=84, cells=cells,
+            doors=[door(2, 2, cell=85)], pickups=pickups)
+    a["player"]["x"], a["player"]["y"] = tile_center(12, 4)
+    agent.world.update(a)
+    agent.strategy.stage = 2
+    treasure = door(1, 4, type_=4, locked=True, cell=72)
+    b = obs(player={"hearts": hearts, "soul": soul}, room=2, cell=85,
+            doors=[door(0, 1, cell=84), door(2, 3, type_=5, cell=86), treasure])
+    if boss_clear:
+        for d in b["room"]["doors"]:
+            d["target_clear"] = d["target_list"] == 3
+        agent.world.floor.note_room(3, 5, True, [])
+    agent.act(b, 1)
+    return agent
+
+
+def test_goes_back_for_hearts_before_the_boss():
+    g = two_rooms(3, [pickup(5, 4, 10, FULL)]).goal
+    assert (g.why, g.slot, g.target_room, g.hearts) == ("hearts", 0, 1, "boss")
+
+
+def test_leaves_hearts_that_are_out_of_reach_or_not_needed():
+    walled = {(c, r): ROCK for c in (4, 5, 6) for r in (3, 4, 5) if (c, r) != (5, 4)}
+    assert two_rooms(3, [pickup(5, 4, 10, FULL)], walled).goal.target_room == 3
+    assert two_rooms(6, [pickup(5, 4, 10, FULL)]).goal.target_room == 3
+    assert two_rooms(5, [pickup(5, 4, 10, FULL)]).goal.target_room == 3       # saved for after
+    assert two_rooms(5, [pickup(5, 4, 10, FULL)], boss_clear=True).goal.why == "hearts"
+    assert two_rooms(3, [pickup(5, 4, 10, FULL, price=3)]).goal.target_room == 3
+
+
+# ------------------------------------------------------------------ S3, S4: bombs
+
+def test_bombs_a_tinted_rock_and_gets_clear():
+    cells = {(3, 3): TINTED}
+    sim = Sim(obs(player={"bombs": 2}, doors=[door(2, 2, cell=85)]), cells, (9, 5))
+    agent = AgentController("play")
+    play(sim, agent_act(agent), 300, until=lambda: not sim.cells and sim.bomb is None)
+    assert not sim.cells and sim.msg["player"]["bombs"] == 1
+    assert sim.blast_dist[0] > 87, "he was in the blast"
+    agent.act(sim.obs(), 301)
+    for step in range(302, 320):
+        agent.act(sim.obs(), step)
+    assert agent.goal.kind == "door"
+
+
+def test_no_bomb_where_he_cannot_get_away():
+    pocket = {(c, r): ROCK for c in range(1, 6) for r in range(1, 6)}
+    del pocket[(2, 2)], pocket[(2, 3)]
+    pocket[(3, 2)] = TINTED
+    w = World()
+    m = obs(player={"bombs": 3}, cells=pocket)
+    m["player"]["x"], m["player"]["y"] = tile_center(2, 3)
+    w.update(m)
+    assert bombing.bomb_spot(w, RoomController._cost(w), (3, 2)) is None
+
+
+WALL = {(9, r): ROCK for r in range(1, 8)}
+
+
+def breach_agent():
+    """In front of the last door left, which failed before because of the rocks."""
+    agent = AgentController("play")
+    agent.strategy.stage = 2
+    agent.strategy.blacklist.add((1, 2))
+    return agent
+
+
+def test_bombs_its_way_through_rocks():
+    sim = Sim(obs(player={"bombs": 2}, doors=[door(2, 2, cell=85)]), WALL, (4, 4))
+    play(sim, agent_act(breach_agent()), 400, until=lambda: sim.x > tile_center(12, 4)[0])
+    assert sim.x > tile_center(12, 4)[0], "still behind the rocks"
+    assert sim.msg["player"]["bombs"] == 1 and min(sim.blast_dist) > 87
+
+
+PINCHED = {(13, 3): ROCK, (12, 4): ROCK, (13, 5): ROCK}      # the door's tile: corners only
+
+
+def test_bombs_rocks_that_touch_only_at_a_corner():
+    sim = Sim(obs(player={"bombs": 2}, doors=[door(2, 2, cell=85)]), PINCHED, (4, 4))
+    play(sim, agent_act(breach_agent()), 500, until=lambda: sim.x > tile_center(13, 4)[0])
+    assert sim.x > tile_center(13, 4)[0], "still behind the rocks"
+    assert sim.msg["player"]["bombs"] == 1 and min(sim.blast_dist) > 87
+
+
+@pytest.mark.parametrize("cells,goal", [
+    ({(2, 1): ROCK, (1, 2): ROCK}, (1, 1)),
+    (PINCHED, (13, 4)),
+    ({(c, 8 - c): ROCK for c in range(1, 8)}, (1, 1)),        # a diagonal wall
+    ({(2, 1): TINTED, (1, 2): PIT}, (1, 1)),
+])
+def test_a_plan_for_every_corner_the_rocks_shut_off(cells, goal):
+    world = World()
+    world.update(obs(cells=cells))
+    plan = bombing.plan_breach(world, room_cost(world), goal, 1)
+    assert plan is not None and plan.kind == "bomb" and plan.target in cells
+
+
+def test_shoots_a_barrel_instead_of_spending_a_bomb():
+    cells = {**WALL, (8, 4): TNT}
+    for bombs in (0, 2):
+        sim = Sim(obs(player={"bombs": bombs}, doors=[door(2, 2, cell=85)]), cells, (7, 6))
+        play(sim, agent_act(breach_agent()), 500, until=lambda s=sim: s.x > tile_center(12, 4)[0])
+        assert sim.x > tile_center(12, 4)[0], "still behind the rocks"
+        assert sim.msg["player"]["bombs"] == bombs and min(sim.blast_dist) > 87
+
+
+def test_gives_up_when_nothing_can_open_the_way():
+    metal = {(9, r): (3, 1, 3) for r in range(1, 8)}
+    sim = Sim(obs(player={"bombs": 5}, doors=[door(2, 2, cell=85)]), metal, (4, 4))
+    agent = breach_agent()
+    play(sim, agent_act(agent), 60)
+    assert agent.goal.kind == "idle" and sim.msg["player"]["bombs"] == 5
+
+
+# ------------------------------------------------------------------ S7, S9: the map
+
+def plus_shape(hidden_type=7, cells=None, bombs=2):
+    """Rooms 1, 2, 3 around an empty map cell (6, 6): left (5, 6), above (6, 5), and right
+    (7, 6), joined through rooms the bot has seen. The secret room is really there."""
+    agent = AgentController("play")
+    agent.strategy.stage = 2
+    secret = lambda s: door(s, 99, type_=hidden_type, open_=False, cell=6 * 13 + 6)  # noqa: E731
+    at = lambda x, y: y * 13 + x                                                     # noqa: E731
+    seq = [(2, at(6, 5), [door(0, 5, cell=at(5, 5)), door(2, 6, cell=at(7, 5)), secret(3)]),
+           (6, at(7, 5), [door(0, 2, cell=at(6, 5)), door(3, 3, cell=at(7, 6))]),
+           (3, at(7, 6), [door(1, 6, cell=at(7, 5)), door(2, 8, type_=5, cell=at(8, 6)),
+                          door(3, 9, type_=4, locked=True, cell=at(7, 7)), secret(0)]),
+           (6, at(7, 5), [door(0, 2, cell=at(6, 5)), door(3, 3, cell=at(7, 6))]),
+           (2, at(6, 5), [door(0, 5, cell=at(5, 5)), door(2, 6, cell=at(7, 5)), secret(3)]),
+           (5, at(5, 5), [door(2, 2, cell=at(6, 5)), door(3, 1, cell=at(5, 6))]),
+           (1, at(5, 6), [door(1, 5, cell=at(5, 5)), secret(2)])]
+    for room, cell, doors in seq:
+        m = obs(player={"bombs": bombs}, room=room, cell=cell, doors=doors,
+                cells=cells if room == 1 else None)
+        agent.world.update(m)
+    return agent, m
+
+
+def test_hidden_secret_rooms_never_reach_the_map():
+    agent, _ = plus_shape()
+    assert 99 not in agent.world.floor.rooms
+    a, b = plus_shape(hidden_type=7)[0], plus_shape(hidden_type=8)[0]
+    assert candidates(a.world.floor) == candidates(b.world.floor)
+
+
+def test_guesses_the_cell_touching_most_rooms():
+    agent, _ = plus_shape()
+    best = candidates(agent.world.floor)[0]
+    assert best.cell == (6, 6) and best.touching == 3
+    # Something in front of the wall: there can't be a door there.
+    agent, _ = plus_shape(cells={(13, 4): ROCK})
+    assert (6, 6) not in {c.cell for c in candidates(agent.world.floor)}
+
+
+def test_bombs_the_secret_wall_and_goes_in():
+    agent, m = plus_shape()
+    sim = Sim(m, {}, (7, 4))
+    step = play(sim, agent_act(agent), 300, until=lambda: bool(sim.blast_dist))
+    assert sim.blast_dist and sim.blast_dist[0] > 87 and agent.goal.why == "secret"
+    m["room"]["doors"][1]["open"] = True                    # the wall came down
+    for s in range(step, step + 20):
+        sim.step(*agent_act(agent)(sim.obs(), s))
+    assert agent.goal.kind == "door" and agent.goal.target_room == 99
+
+
+def test_a_wrong_wall_is_not_bombed_twice_and_one_bomb_is_kept():
+    agent, m = plus_shape(bombs=5)
+    sim = Sim(m, {}, (7, 4))
+    play(sim, agent_act(agent), 500)
+    assert len(sim.blast_dist) == 1 and (6, 6) in agent.strategy.walls
+    agent, m = plus_shape(bombs=1)
+    sim = Sim(m, {}, (7, 4))
+    play(sim, agent_act(agent), 100)
+    assert not sim.blast_dist
+
+
+def test_big_rooms_find_their_place_without_the_mods_help():
+    """Before mod 0.4 the origin comes from the doors."""
+    w = World()
+    m = obs(room=1, cell=85)
+    del m["room"]["grid_idx"]
+    wide = 28
+    m["room"].update(shape=6, w=wide, h=9, doors=[
+        {**door(0, 2, cell=83), "idx": 4 * wide}, {**door(2, 3, cell=86), "idx": 4 * wide + 27}])
+    border = [15 if r in (0, 8) or c in (0, 27) else 0 for r in range(9) for c in range(wide)]
+    m["room"]["grid"] = {"types": ",".join(map(str, border)), "states": ",".join("0" * wide * 9),
+                         "colls": ",".join("4" if t else "0" for t in border)}
+    w.update(m)
+    assert w.floor.rooms[1].cells == [(6, 6), (7, 6)]
+    assert w.floor.rooms[3].cells == [(8, 6)]
+
+
+
+def test_two_buttons_due_at_once_dont_reset_each_others_tries():
+    """Each press used to wipe the other's count: presses that did nothing went on forever."""
+    use = ItemUser()
+    w = World()
+    w.update(obs({"active": 97, "active_charge": 4, "active_max": 4, "card": 6}))
+    pressed = [_press(use, w, step=step) for step in range(200)]
+    assert pressed.count("item") == pressed.count("pillcard") == 3
+
+
+# ------------------------------------------------------------------ what is worth a card
+
+FLY = 13
+
+
+def _foes(*kinds, hp=10.0, max_hp=10.0):
+    return [npc(3 + i, 3, type=t, var=v, hp=hp, max_hp=max_hp) for i, (t, v) in enumerate(kinds)]
+
+
+def _due(player, **kw):
+    u, w = _user(player=player, **kw)
+    return bool(_press(u, w, kw.get("clear") is False))
+
+
+NECRONOMICON = {"active": 35, "active_charge": 4, "active_max": 4}
+
+
+def test_a_tough_fight_is_about_who_is_there_not_how_many():
+    from agent.danger import Danger
+    d = Danger.load()
+    hard = next(k for k, x in sorted(d.table.items()) if 0.9 < x < 1.2)
+    assert not _due(NECRONOMICON, npcs=_foes(*[(FLY, 0)] * 6), clear=False)
+    assert _due(NECRONOMICON, npcs=_foes(hard), clear=False)
+    assert not _due(NECRONOMICON, npcs=_foes(hard, hp=1.0), clear=False)         # nearly dead
+
+
+def test_a_fight_is_tough_sooner_when_he_is_hurt_but_flies_still_are_not():
+    from agent.danger import Danger
+    d = Danger.load()
+    some = next(k for k, x in sorted(d.table.items()) if 0.35 < x < 0.5)
+    for hearts, due in ((6, False), (2, True)):
+        assert _due({**NECRONOMICON, "hearts": hearts}, npcs=_foes(some), clear=False) is due
+    assert not _due({**NECRONOMICON, "hearts": 2}, npcs=_foes(*[(FLY, 0)] * 4), clear=False)
+
+
+def test_enemies_never_seen_go_by_their_health():
+    from agent.danger import Danger
+    d = Danger.load()
+    assert d.value(9999, 0, 500) > 1 > d.value(9999, 0, 5)
+
+
+@pytest.mark.parametrize("held", [{"card": 6}, {"card": 61}, {"pill": 4, "pill_effect": 2},
+                                  {"pill": 4, "pill_effect": 7}])
+def test_health_is_kept_until_it_fits(held):
+    full = {"max_hearts": 6, "hearts": 6}
+    assert _due({**held, **full, "soul": 4})
+    assert not _due({**held, **full, "soul": 18})
+    assert not _due({**held, **full, "soul": 4, "can_soul": False})
+
+
+def test_lovers_waits_for_missing_red_hearts():
+    assert not _due({"card": 7, "max_hearts": 6, "hearts": 6})
+    assert _due({"card": 7, "max_hearts": 6, "hearts": 2})
+
+
+def test_dagaz_is_kept_for_a_curse():
+    assert not _due({"card": 35})
+    assert _due({"card": 35}, room_={"curses": 1})
+    assert not _due({"card": 35}, room_={"curses": 2})           # Labyrinth: nothing to undo
+
+
+def test_dagaz_is_used_rather_than_leave_another_card():
+    assert _due({"card": 35}, pickups=[pickup(5, 4, 300, 6)])
+    assert not _due({"card": 35}, pickups=[pickup(5, 4, 300, 6, price=5)])
+    assert not _due({"card": 35}, pickups=[pickup(5, 4, 70, 3, pill_effect=6)])    # Health Down
+    walled = {(c, r): PIT for c, r in ((4, 3), (5, 3), (6, 3), (4, 4), (6, 4), (4, 5), (5, 5),
+                                       (6, 5))}
+    assert not _due({"card": 35}, pickups=[pickup(5, 4, 300, 6)], cells=walled)
+    assert not _due({"card": 20}, pickups=[pickup(5, 4, 300, 6)])                  # the Sun
+
+
+def test_hagalaz_breaks_tinted_rocks():
+    assert not _due({"card": 32}, cells={(5, 4): ROCK})
+    assert _due({"card": 32}, cells={(5, 4): TINTED})
+    ring = [(c, r) for c in (4, 5, 6) for r in (3, 4, 5) if (c, r) != (5, 4)]
+    assert _due({"card": 32}, cells={(5, 4): TINTED, **dict.fromkeys(ring, ROCK)})
+    assert not _due({"card": 32}, cells={(5, 4): TINTED, **dict.fromkeys(ring, PIT)})
+
+
+def _tinted_next_door(player):
+    """In room 1, with a tinted rock left in room 2 and the boss next."""
+    agent = AgentController("play")
+    boss = door(2, 9, 5)
+    agent.act(obs(player=player, room=2, cells={(5, 4): TINTED}, doors=[door(2, 1)],
+                  cell=83, clear=True) | {"step": 0}, 0)
+    agent.act(obs(player=player, room=1, doors=[door(0, 2), boss]), 1)
+    return agent
+
+
+def test_goes_back_for_tinted_rocks_with_hagalaz_but_not_forever():
+    agent = _tinted_next_door({"card": 32})
+    assert agent.goal.why == "tinted" and agent.goal.target_room == 2
+    back = obs(player={"card": 32}, room=2, cells={(5, 4): TINTED}, doors=[door(2, 1)], cell=83)
+    agent.act(back, 2)
+    assert agent.presses() == ["pillcard"]
+    for step in range(3, 60):                                    # the presses do nothing
+        agent.act(back, step)
+    here = obs(player={"card": 32}, room=1, doors=[door(0, 2), door(2, 9, 5)])
+    agent.act(here, 60)
+    agent.act(back, 61)
+    agent.act(here, 62)
+    assert agent.goal.why == "" and agent.goal.target_room == 9
+    assert _tinted_next_door({}).goal.why == ""
+
+
+def test_no_bomb_goes_where_hagalaz_already_broke_the_rock():
+    agent = AgentController("play")
+    p = {"card": 32, "bombs": 3}
+    doors = [door(2, 9, 5)]
+    agent.act(obs(player=p, cells={(5, 4): TINTED}, doors=doors), 1)
+    assert agent.presses() == ["pillcard"]
+    agent.act(obs(player={"bombs": 3}, doors=doors), 2)
+    assert agent.goal.kind == "door" and agent.presses() == []
+
+
+BOOM_FLY = (25, 0)
+
+
+@pytest.mark.parametrize("player,hp,distance,due", [
+    (NECRONOMICON, 30.0, 2, False),                       # it would blow up next to him
+    (NECRONOMICON, 30.0, 5, True),                        # start of the room: far away
+    (NECRONOMICON, 60.0, 2, True),                        # survives 40 damage
+    ({"card": 14}, 30.0, 2, False),                       # Death
+    ({"active": 171, "active_charge": 1, "active_max": 1}, 30.0, 2, True),     # Spider Butt: 10
+    ({"active": 58, "active_charge": 1, "active_max": 1}, 30.0, 2, True),      # Book of Shadows
+    ({"active": 39, "active_charge": 1, "active_max": 1}, 30.0, 2, True),      # Mom's Bra
+])
+def test_damage_items_wait_while_an_exploding_enemy_is_near(player, hp, distance, due):
+    x, y = tile_center(4, 4)
+    boss = npc(12, 1, type=20, boss=True, hp=250, max_hp=250)
+    near = npc(4 + distance, 4, type=BOOM_FLY[0], var=BOOM_FLY[1], hp=hp, max_hp=60.0)
+    assert _due({**player, "x": x, "y": y}, npcs=[boss, near], clear=False) is due
+
+
+def test_enemies_that_dont_explode_are_not_waited_for():
+    x, y = tile_center(4, 4)
+    boss = npc(12, 1, type=20, boss=True, hp=250, max_hp=250)
+    assert _due({**NECRONOMICON, "x": x, "y": y}, npcs=[boss, npc(5, 4, type=61)], clear=False)
+
+
+@pytest.mark.parametrize("player", [{"active": 545, "active_charge": 1, "active_max": 1},
+                                    {"card": 69}])
+def test_book_of_the_dead_waits_for_kills_in_this_room(player):
+    boss = npc(12, 1, type=20, boss=True, hp=250, max_hp=250)
+    w, u = World(), ItemUser()
+
+    def due(flies, room=1):
+        w.update(obs(player=player, npcs=[boss] + [npc(3, 3, type=FLY)] * flies, clear=False,
+                     room=room))
+        return bool(_press(u, w, fighting=True))
+
+    assert [due(n) for n in (4, 3, 2, 1)] == [False, False, False, True]
+    assert w.kills == 3
+    assert not due(1, room=2) and w.kills == 0                 # they died in another room
+    assert not due(4, room=2) and not due(3, room=2)           # newcomers don't count
+
+
+def test_flush_is_for_normal_enemies_and_the_straw_for_any_fight():
+    flush = {"active": 291, "active_charge": 4, "active_max": 4}
+    straw = {"active": 507, "active_charge": 1, "active_max": 1}
+    boss = npc(12, 1, type=20, boss=True, hp=250, max_hp=250)
+    assert not _due(flush, npcs=[boss], clear=False)
+    assert _due(flush, npcs=[boss, *_foes((9999, 0), hp=300.0, max_hp=300.0)], clear=False)
+    assert _due(straw, npcs=_foes((FLY, 0)), clear=False)
+    assert not _due(straw, npcs=[])
+
+
+def test_edens_soul_is_used_once_charged():
+    assert not _due({"active": 490, "active_charge": 11, "active_max": 12})
+    assert _due({"active": 490, "active_charge": 12, "active_max": 12})

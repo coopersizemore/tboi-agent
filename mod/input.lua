@@ -11,7 +11,7 @@ local SHOOT_DIRS = {
   [0] = {}, {6}, {5}, {7}, {4},
 }  -- none, N, E, S, W
 
--- In control mode the agent owns these too, so the human can't fire them by accident.
+-- In control mode the agent owns these, so the human can't fire them by accident.
 local BLOCKED_IN_CONTROL = {
   [ButtonAction.ACTION_BOMB] = true,
   [ButtonAction.ACTION_ITEM] = true,
@@ -19,7 +19,18 @@ local BLOCKED_IN_CONTROL = {
   [ButtonAction.ACTION_DROP] = true,
 }
 
+-- One-shot buttons the bridge may press (`press` in an act): name -> ButtonAction. Anything
+-- it doesn't press stays blocked.
+local PRESSABLE = {
+  bomb = ButtonAction.ACTION_BOMB,
+  item = ButtonAction.ACTION_ITEM,
+  pillcard = ButtonAction.ACTION_PILLCARD,
+}
+
 local pressed, newly = {}, {}
+-- Buttons held for this act, and those whose press is still new. "Triggered" is answered
+-- only until the next game update, or one act (2 updates) could drop two bombs.
+local held_buttons, new_buttons = {}, {}
 M.override = false     -- set by main.lua: true while the agent is in control
 -- Takeover (0.3.6): `armed` = a key press overrides the agent, `owned` = the bridge says
 -- the human has control now. While either a key is down or `owned`, movement and shooting
@@ -31,17 +42,31 @@ local reading_human = false   -- true inside human_bits: let the real input thro
 
 function M.clear()
   for a = 0, 7 do pressed[a] = false; newly[a] = false end
+  held_buttons, new_buttons = {}, {}
   M.armed, M.owned = false, false
   held, tapped = 0, 0
 end
 M.clear()
 
-function M.set_action(move, shoot)
+-- `press`: list of button names (PRESSABLE) to press once, or nil.
+function M.set_action(move, shoot, press)
   local prev = {}
   for a = 0, 7 do prev[a] = pressed[a]; pressed[a] = false end
   for _, a in ipairs(MOVE_DIRS[move] or {}) do pressed[a] = true end
   for _, a in ipairs(SHOOT_DIRS[shoot] or {}) do pressed[a] = true end
   for a = 0, 7 do newly[a] = pressed[a] and not prev[a] end
+  held_buttons, new_buttons = {}, {}
+  if type(press) == "table" then
+    for _, name in ipairs(press) do
+      local a = PRESSABLE[name]
+      if a then held_buttons[a] = true; new_buttons[a] = true end
+    end
+  end
+end
+
+-- Once per game update, before any new action is set.
+function M.tick()
+  if next(new_buttons) then new_buttons = {} end
 end
 
 -- Bitmask of movement/shoot actions the human is pressing (bit i = ButtonAction i).
@@ -110,8 +135,10 @@ function M.on_input_action(entity, hook, action)
     return nil
   end
   if BLOCKED_IN_CONTROL[action] then
-    if hook == InputHook.GET_ACTION_VALUE then return 0.0 end
-    return false
+    local on = held_buttons[action] == true
+    if hook == InputHook.GET_ACTION_VALUE then return on and 1.0 or 0.0 end
+    if hook == InputHook.IS_ACTION_TRIGGERED then return new_buttons[action] == true end
+    return on
   end
   if action > 7 or M.human_live() then return nil end
   if hook == InputHook.GET_ACTION_VALUE then

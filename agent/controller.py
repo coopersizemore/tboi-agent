@@ -13,7 +13,10 @@ from collections import Counter
 
 from agent.damage import DamageLog
 from agent.room_controller import Goal, ItemPolicy, RoomController
+from agent.strategy.options import Chooser, Decider
+from agent.strategy.rules import RulesChooser, ValueChooser
 from agent.strategy.scripted import ScriptedStrategy
+from agent.use_items import ItemUser
 from agent.world import World
 from bridge.server import Controller
 
@@ -24,23 +27,31 @@ class AgentController(Controller):
     HOTKEYS = {"F6": "task walk", "F7": "task fight", "F8": "task play"}
 
     def __init__(self, task: str = "play", policy: ItemPolicy | None = None, seed: int = 0,
-                 combat=None):
+                 combat=None, abilities: bool = True, chooser: Chooser | None = None):
         """`combat`: the low level (default: the scripted BaselineCombat; a trained
-        policy is `agent.policy_combat.PolicyCombat`)."""
+        policy is `agent.policy_combat.PolicyCombat`).
+        `abilities`: use bombs, active items, cards and pills, and run errands for hearts,
+        tinted rocks and secret rooms. Off in room evals, which measure the fighter.
+        `chooser`: who makes the strategic choices (default: today's rules)."""
         if task not in TASKS:
             raise ValueError(task)
         self.task = task
         self.policy = policy or ItemPolicy.load()
         self.rng = random.Random(seed)
         self.world = World()
-        self.room = RoomController(self.policy, seed, combat=combat)
-        self.strategy = ScriptedStrategy(self.policy.allowed_rooms)
+        use = ItemUser() if abilities else None
+        self.decider = Decider(chooser or (ValueChooser() if use else RulesChooser()))
+        self.room = RoomController(self.policy, seed, combat=combat, use=use,
+                                   decider=self.decider)
+        self.strategy = ScriptedStrategy(self.policy.allowed_rooms,
+                                         self.policy if abilities else None, self.decider)
         self.reset()
 
     def reset(self) -> None:
         self.world.reset()
         self.room.reset_run()
         self.strategy.reset()
+        self.decider.reset()
         self.damage = DamageLog()
         self.events: Counter = Counter()
         self.rooms_entered = 0
@@ -49,12 +60,14 @@ class AgentController(Controller):
         self.dodged: list[int] | None = None       # [wanted, played] when a walk was steered
         self.goal = Goal()
         self._walk_tile: tuple[int, int] | None = None
+        self._press: str | None = None
 
     # ------------------------------------------------------------------ Controller
 
     def act(self, msg: dict, step: int) -> tuple[int, int]:
         w = self.world
         w.update(msg)
+        self._press = None
         if not w.grid_ok:
             return 0, 0
         self.goal = self._goal(step)
@@ -64,9 +77,15 @@ class AgentController(Controller):
             self.strategy.report(out.event, w, self.goal)
             if out.event in ("arrived", "no_path") and self.task == "walk":
                 self._walk_tile = None
-        self.mode, self.tier = out.mode, out.tier
+        self.mode, self.tier, self._press = out.mode, out.tier, out.press
         self.dodged = None if out.wanted is None else [out.wanted, out.move]
         return out.move, out.shoot
+
+    def presses(self) -> list[str]:
+        return [self._press] if self._press else []
+
+    def decisions(self) -> list[dict]:
+        return self.decider.drain()
 
     def observe(self, msg: dict) -> None:
         """Record mode (the human plays): keep watching, so F5 can hand over mid-room.
@@ -112,6 +131,8 @@ class AgentController(Controller):
             s += f" -> door {self.goal.slot} (room {self.goal.target_room})"
         elif self.goal.kind != "idle":
             s += f" -> {self.goal.kind}"
+        if self.goal.why:
+            s += f" for {self.goal.why}"
         notable = {k: v for k, v in self.room.counts.items() if v}
         if notable:
             s += " | " + ",".join(f"{k}:{v}" for k, v in sorted(notable.items()))
@@ -122,6 +143,10 @@ class AgentController(Controller):
              "room": self.world.room_id}
         if self.goal.kind == "door":
             d["slot"], d["to"] = self.goal.slot, self.goal.target_room
+        if self.goal.why:
+            d["why"] = self.goal.why
+        if self.goal.aim is not None:
+            d["aim"] = list(self.goal.aim)
         if self.dodged is not None:
             d["dodge"] = self.dodged
         cd = self.room.combat.debug

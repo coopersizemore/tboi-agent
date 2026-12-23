@@ -26,6 +26,7 @@ Anything that drives the player implements:
 - `on_encoded(obs)`: encoded obs, just before `act`/`observe`
 - `on_event(msg)` · `take_commands() -> [console cmds]` · `user_command(line) -> bool`
 - `status() -> str` (on-screen/terminal status line) · `debug() -> dict` (logged as `dbg` each act)
+- `presses() -> [buttons]`, `decisions() -> [log lines]`: wrapper controllers must forward both, like `on_encoded`
 - `HOTKEYS = {"F6": "<terminal command>", ...}`; F5 always toggles record/control. Existing: `agent.run` F6 walk / F7 fight / F8 play; evals F8 skip seed/challenge, F7 retry (human room eval).
 
 ## Versioning

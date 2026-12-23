@@ -43,13 +43,16 @@ def main(argv: list[str] | None = None) -> None:
                         "steps are logged as corrections (also `takeover on|off` in the terminal)")
     p.add_argument("--no-log", action="store_true")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--no-abilities", action="store_true",
+                   help="no bombs, active items, cards, pills or errands")
     add_policy_args(p)
     args = p.parse_args(argv)
     args.delay_ms = 0.0
     if args.out is None:
         args.out = "data/takeover" if args.takeover else "data/agent"
     serve(args, AgentController(args.task, seed=args.seed,
-                                combat=combat_from_args(args, args.seed)),
+                                combat=combat_from_args(args, args.seed),
+                                abilities=not args.no_abilities),
           guard_seeds=eval_seeds() if args.takeover else None)
 
 

@@ -1,0 +1,411 @@
+"""Special rooms, machines and beggars (TASKS S14)."""
+
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from agent.controller import AgentController
+from agent.machines import Machines
+from agent.room_controller import ItemPolicy
+from agent.rooms import Rooms, after, walls_to
+from agent.shopping import Shopping
+from agent.strategy.scripted import ScriptedStrategy
+from agent.world import World
+from tests.fixtures import G0, npc, tile_center
+from tests.test_abilities import Sim, agent_act, door, obs, pickup, play
+
+HEARTS = {"hearts": 6, "max_hearts": 6}
+POLICY = ItemPolicy.load()
+SPIKES = {(7, 4): (8, 0, 0)}
+CURSE, CHALLENGE, LIBRARY, SACRIFICE, SECRET = 10, 11, 12, 13, 7
+CELL = 84                       # map cell of the room he is in; +1 is the one to the right
+
+
+def slot(col, row, var, **over):
+    x, y = tile_center(col, row)
+    return {"x": x, "y": y, "vx": 0, "vy": 0, "size": 13, "var": var, "sub": 0, "coll": 4, **over}
+
+
+def ask(player=None, steps=1, strategy=None, **kw):
+    """The goal in one room of a floor whose boss room is at slot 0 and is all he knows."""
+    s = strategy or ScriptedStrategy(POLICY.allowed_rooms, POLICY)
+    w = World()
+    w.update(obs(player={**HEARTS, **(player or {})}, **kw))
+    for r in (51, 52):                                       # treasure room and shop: been there
+        if r in w.floor.rooms:
+            w.floor.rooms[r].visited = True
+    return s.goal(w, steps), s, w
+
+
+def with_boss(*doors):
+    return [door(0, 50, 5, cell=CELL - 1), *doors]
+
+
+def known_floor(*doors):
+    """Boss, treasure and shop known: phase "boss"."""
+    return with_boss(door(1, 51, 4, cell=CELL - 13), *doors)
+
+
+# ------------------------------------------------------------------ what he can know
+
+def test_a_miniboss_door_looks_like_any_other():
+    w = World()
+    w.update(obs(doors=[door(2, 7, 6)]))
+    assert w.doors[0].target_type == 1 and w.floor.rooms[7].type == 1
+    w.update(obs(doors=[door(2, 7, 6) | {"target_visited": 1}]))
+    assert w.doors[0].target_type == 6
+
+
+def test_the_miniboss_room_is_explored_like_a_normal_one():
+    goal, *_ = ask(doors=[door(2, 7, 6)])
+    assert (goal.kind, goal.slot) == ("door", 2)
+
+
+def test_from_a_secret_room_the_walls_are_just_walls():
+    w = World()
+    shut = door(2, 7, LIBRARY, open_=False, locked=False)
+    w.update(obs(room_={"type": SECRET}, doors=[door(0, 5), shut]))
+    assert set(w.floor.rooms) == {1, 5}
+    w.update(obs(room_={"type": SECRET}, doors=[door(0, 5), shut | {"open": True}]))
+    assert w.floor.rooms[7].type == LIBRARY
+
+
+def test_a_challenge_room_is_not_clear_while_waves_come():
+    w = World()
+    w.update(obs(room_={"type": CHALLENGE, "ambush": True}))
+    assert not w.room_clear
+
+
+# ------------------------------------------------------------------ going in
+
+def _visit(kind, player=None, around=0, spare=0, stage=3, locked=False, **kw):
+    w = World()
+    w.update(obs(player={**HEARTS, **(player or {})}, stage=stage,
+                 doors=[door(2, 7, kind, open_=not locked, locked=locked)]))
+    return Rooms().visit(w, 7, spare, around, **kw)
+
+
+def test_after_counts_soul_hearts_first_and_as_gone():
+    s = {"hearts": 6, "max_hearts": 6, "soul": 2}
+    assert after(s, 2, 9) == (6, 6)
+    assert after(s, 4, 9) == (4, 6)
+    assert after(s, 4, 1) == (4, 5)
+
+
+@pytest.mark.parametrize("hearts, around, fly, wanted", [
+    (6, 0, False, False),       # 4 left and nothing to heal with
+    (6, 2, False, True),        # ... but a heart lies around
+    (8, 0, False, True),
+    (4, 9, False, False),
+    (7, 0, True, True),         # flying in costs nothing
+])
+def test_curse_room(hearts, around, fly, wanted):
+    v = _visit(CURSE, {"hearts": hearts, "max_hearts": hearts, "can_fly": fly}, around)
+    assert v.wanted is wanted and v.cost == {"health": 1 if fly else 2}
+
+
+def test_curse_room_through_a_wall_is_free():
+    assert _visit(CURSE, {"hearts": 2}, by_wall=True).wanted
+
+
+@pytest.mark.parametrize("player, stage, wanted", [
+    ({"hearts": 8, "max_hearts": 8, "bombs": 1, "keys": 1}, 3, True),
+    ({"hearts": 7, "max_hearts": 8, "soul": 0, "bombs": 1, "keys": 1}, 3, False),   # door shut
+    ({"bombs": 1, "keys": 1}, 3, False),
+    ({"bombs": 0, "keys": 1}, 3, True),                      # needs what may be in the chests
+    ({"hearts": 8, "max_hearts": 8}, 4, False),              # a boss one
+    ({"hearts": 2, "card": 31}, 4, True),                    # ... but he can teleport out
+    ({"hearts": 6, "card": 31}, 4, False),
+])
+def test_challenge_room(player, stage, wanted):
+    assert _visit(CHALLENGE, player, stage=stage).wanted is wanted
+
+
+def test_locked_rooms_take_spare_keys():
+    assert _visit(LIBRARY, spare=1, locked=True).wanted
+    assert not _visit(LIBRARY, spare=0, locked=True).wanted
+    assert _visit(20, spare=2, locked=True).cost == {"keys": 2}
+    assert not _visit(20, spare=1, locked=True).wanted
+
+
+def test_boss_rush_only_with_a_way_out():
+    assert not _visit(17, {"hearts": 6}).wanted
+    assert _visit(17, {"active": 44, "active_charge": 2, "active_max": 2}).wanted
+    assert not _visit(17, {"active": 44, "active_charge": 1, "active_max": 2}).wanted
+
+
+def test_sacrifices_need_health_for_six():
+    s = {"hearts": 12, "max_hearts": 12, "soul": 4}
+    assert Rooms().sacrifices(s, 0, 0) == 6
+    assert Rooms().sacrifices(s, 2, 0) == 7                  # and never an eighth
+    assert Rooms().sacrifices(s, 0, 7) == 0
+    assert Rooms().sacrifices({"hearts": 6, "max_hearts": 6}, 0, 0) == 0
+    assert Rooms().sacrifices({"hearts": 6, "max_hearts": 6}, 0, 5) == 1
+
+
+def test_the_room_errand_comes_before_the_boss():
+    doors = known_floor(door(2, 7, CURSE, cell=CELL + 1))
+    strong = {"hearts": 10, "max_hearts": 10}
+    goal, *_ = ask(strong, stage=3, doors=[*doors, door(3, 52, 2)], coins=0)
+    assert (goal.kind, goal.slot, goal.why) == ("door", 2, "room")
+    goal, *_ = ask({"hearts": 4}, stage=3, doors=[*doors, door(3, 52, 2)])
+    assert goal.slot == 0                                    # too weak: the boss
+
+
+def test_no_way_leads_through_a_curse_room():
+    s, w = ScriptedStrategy(POLICY.allowed_rooms, POLICY), World()
+    w.update(obs(room=7, room_={"type": CURSE}, cell=CELL + 1, doors=[door(0, 1), door(2, 8)]))
+    w.update(obs(room=1, doors=[door(2, 7, CURSE)]))
+    first_hop, _ = s._bfs(w)
+    assert 7 in first_hop and 8 not in first_hop
+
+
+def test_without_abilities_no_special_rooms():
+    s = ScriptedStrategy(POLICY.allowed_rooms)
+    goal, *_ = ask({"hearts": 12, "max_hearts": 12}, strategy=s, doors=[door(2, 7, CURSE)])
+    assert goal.kind == "idle"
+
+
+def test_a_planetarium_is_visited_with_a_key():
+    d = door(2, 7, 24, open_=False, locked=True)
+    assert ask({"keys": 1}, doors=[d])[0].slot == 2
+    assert ask({"keys": 0}, doors=[d])[0].kind == "idle"
+
+
+def test_the_whole_floor_is_seen_first_when_healthy():
+    doors = [*known_floor(door(2, 9)), door(3, 52, 2)]
+    assert ask(doors=doors)[0].slot == 2
+    assert ask({"hearts": 4}, doors=doors)[0].slot == 0
+
+
+# ------------------------------------------------------------------ bombs
+
+def test_a_bedroom_door_takes_two_bombs():
+    s = ScriptedStrategy(POLICY.allowed_rooms, POLICY)
+    kw = {"strategy": s, "stage": 3,
+          "doors": [*known_floor(door(2, 7, 18, open_=False, locked=True)), door(3, 52, 2)]}
+    hurt = {"hearts": 2, "max_hearts": 6}
+    assert ask({**hurt, "bombs": 2}, **kw)[0].why != "bedroom"
+    goal, _, w = ask({**hurt, "bombs": 3}, **kw)
+    assert (goal.kind, goal.why, goal.tile) == ("bomb", "bedroom", (13, 4))
+    s.report("bombed", w, goal)
+    goal, _, w = ask({**hurt, "bombs": 2}, **kw)
+    assert goal.why == "bedroom"
+    s.report("bombed", w, goal)
+    assert ask({**hurt, "bombs": 1}, **kw)[0].why != "bedroom"
+
+
+def test_a_curse_room_is_bombed_into_from_the_secret_room():
+    s, w = ScriptedStrategy(POLICY.allowed_rooms, POLICY), World()
+    p = {**HEARTS, "bombs": 3}
+    # The curse room (cell 72) was seen from its left neighbor and lies above the secret one.
+    w.update(obs(player=p, room=1, cell=71, doors=[door(2, 7, CURSE, cell=72)]))
+    w.update(obs(player=p, room=5, cell=85, room_={"type": SECRET}, doors=[
+        door(0, 1, cell=84), door(1, 7, CURSE, open_=False, cell=72)]))
+    assert [r for r, _ in walls_to(w, 5)] == [7]
+    first_hop, dist = s._bfs(w)
+    (o,) = s._ways_in(w, [5], first_hop, dist, 3, 0)
+    assert (o.plan.kind, o.plan.tile, o.plan.aim) == ("bomb", (7, 1), (7, 0))
+    # Once it is open, that is the way in.
+    w.update(obs(player=p, room=5, cell=85, room_={"type": SECRET}, doors=[
+        door(0, 1, cell=84), door(1, 7, CURSE, cell=72)]))
+    assert s._bfs(w)[0][7] == 1
+    assert not s._ways_in(w, [5], first_hop, dist, 3, 0)
+
+
+# ------------------------------------------------------------------ machines and beggars
+
+def _plays(var, player=None, phase="boss", around=0, stage=3, given=None, **kw):
+    w = World()
+    w.update(obs(player={**HEARTS, **(player or {})}, stage=stage, slots=[slot(7, 2, var)], **kw))
+    m = Machines(Shopping(POLICY), Rooms().conf)
+    return [(p.what, p.spend) for p in m.plays(w, w, phase, around, given)]
+
+
+@pytest.mark.parametrize("var, player, kw, plays", [
+    (4, {"coins": 20}, {}, []),                              # five to spare: no payout in sight
+    (4, {"coins": 21}, {}, [("coins", 6)]),
+    (4, {"coins": 16}, {"given": {(7, 2): 6}}, [("coins", 1)]),
+    (4, {"coins": 8}, {"stage": 7}, [("coins", 8)]),         # nothing left to save for
+    (13, {"coins": 30}, {}, []),                             # no active to charge
+    (13, {"coins": 30, "active": 105, "active_max": 6}, {}, [("coins", 10)]),
+    (3, {"coins": 20}, {}, []),
+    (3, {"coins": 30}, {}, [("coins", 10)]),
+    (3, {"coins": 7, "hearts": 2}, {}, [("coins", 7)]),      # desperate for a soul heart
+    (2, {}, {}, []),                                         # not just because
+    (2, {}, {"around": 2}, [("hearts", 2)]),                 # hearts that would go to waste
+    (2, {"hearts": 4}, {"around": 2}, []),
+    (2, {}, {"around": 9, "stage": 7}, [("hearts", 2)]),     # a full heart at a time down there
+    (5, {}, {"around": 9}, []),                              # he can't see it through
+    (5, {"hearts": 10, "max_hearts": 10}, {"around": 7}, [("hearts", 6)]),
+    (5, {"hearts": 10, "max_hearts": 10}, {"around": 2, "given": {(7, 2): 6}}, [("hearts", 2)]),
+    (7, {"keys": 5}, {"phase": "leave"}, []),
+    (7, {"golden_key": True}, {"phase": "leave"}, [("keys", 1)]),
+    (7, {"golden_key": True}, {}, []),                       # the last thing on a floor
+    (9, {"golden_bomb": True}, {"phase": "leave"}, [("bombs", 1)]),
+    (1, {"coins": 99}, {}, []), (6, {"coins": 99}, {}, []), (15, {}, {"around": 9}, []),
+    (16, {"coins": 99}, {}, []), (8, {"coins": 99}, {}, []),
+    (10, {"coins": 30}, {}, []),                             # nothing here to reroll
+    (10, {"coins": 30}, {"pickups": [pickup(5, 5, 100, 258)]}, [("coins", 10)]),   # blocklisted
+])
+def test_what_to_give(var, player, kw, plays):
+    assert _plays(var, player, **kw) == plays
+
+
+def test_blood_for_an_item_he_can_nearly_pay():
+    w = World()
+    rich = {"hearts": 10, "max_hearts": 10, "coins": 11}
+    w.update(obs(player=rich, room=2, room_={"type": 2}, stage=3, pickups=[
+        pickup(7, 4, 100, 4, price=15)]))                    # Cricket's Head
+    w.update(obs(player=rich, room=1, stage=3, slots=[slot(7, 2, 2)]))
+    m = Machines(Shopping(POLICY), Rooms().conf)
+    assert [(p.spend, p.why) for p in m.plays(w, w, "boss", 0)] == [(3, "to buy")]
+
+
+class SlotSim(Sim):
+    """A machine that takes one of `what` per bump, and spikes that hurt."""
+
+    def __init__(self, msg, cells, tile, what="coins", stock=99):
+        super().__init__(msg, cells, tile)
+        self.what, self.stock, self.next, self.taken, self.hurt = what, stock, 0, 0, 0
+
+    def solid(self, x, y):
+        for m in self.msg["slots"]:
+            if math.dist((m["x"], m["y"]), (x, y)) < 24:
+                p = self.msg["player"]
+                if self.frame >= self.next and p[self.what] > 0 and self.stock:
+                    p[self.what] -= 1
+                    self.next, self.taken, self.stock = self.frame + 30, self.taken + 1, (
+                        self.stock - 1)
+                    if not self.stock:
+                        self.msg["slots"].remove(m)
+                return True
+        return super().solid(x, y)
+
+    def step(self, *a):
+        super().step(*a)
+        t = round((self.x - G0[0]) / 40), round((self.y - G0[1]) / 40)
+        if self.cells.get(t, (0,))[0] == 8 and self.frame >= self.next:
+            self.msg["player"]["hearts"] -= 2
+            self.next, self.hurt = self.frame + 60, self.hurt + 1
+
+
+def _run(sim, steps=900):
+    agent = AgentController("play")
+    left = play(sim, agent_act(agent), steps, lambda: sim.x > G0[0] + 13.2 * 40)
+    return agent, left < steps
+
+
+BOSS_DOOR = [door(2, 50, 5)]
+
+
+def test_he_gives_a_beggar_what_he_can_spare_and_goes_on():
+    sim = SlotSim(obs(player={**HEARTS, "coins": 23}, doors=BOSS_DOOR, stage=3,
+                      slots=[slot(4, 4, 4)]), {}, (7, 5))
+    _, out = _run(sim)
+    assert out and sim.taken == 8 and sim.msg["player"]["coins"] == 15
+
+
+def test_a_beggar_that_leaves_is_done():
+    sim = SlotSim(obs(player={**HEARTS, "coins": 40}, doors=BOSS_DOOR, stage=3,
+                      slots=[slot(4, 4, 4)]), {}, (7, 5), stock=3)
+    _, out = _run(sim)
+    assert out and sim.taken == 3
+
+
+def test_a_machine_that_takes_nothing_does_not_hold_him_up():
+    sim = SlotSim(obs(player={**HEARTS, "coins": 40}, doors=BOSS_DOOR, stage=3,
+                      slots=[slot(4, 4, 4)]), {}, (7, 5), stock=0)
+    agent, out = _run(sim)
+    assert out and agent.room.counts["play_failed"] <= 1
+
+
+def test_seven_sacrifices_and_no_more():
+    sim = SlotSim(obs(player={"hearts": 20, "max_hearts": 20}, room_={"type": SACRIFICE},
+                      doors=BOSS_DOOR, stage=3, slots=[]), SPIKES, (4, 5))
+    agent, out = _run(sim, 1500)
+    assert out and sim.hurt == 7 and agent.strategy.taps[1] == 7
+
+
+def test_no_sacrifice_without_the_health():
+    sim = SlotSim(obs(player=HEARTS, room_={"type": SACRIFICE}, doors=BOSS_DOOR, stage=3,
+                      slots=[]), SPIKES, (4, 5))
+    _, out = _run(sim)
+    assert out and sim.hurt == 0
+
+
+# ------------------------------------------------------------------ books, beds, ways out
+
+class BookSim(Sim):
+    """Pedestals that swap actives."""
+    seen: list = None
+
+    def step(self, *a):
+        super().step(*a)
+        self.seen, p = self.seen or [], self.msg["player"]
+        self.lag = getattr(self, "lag", 0) - 1
+        p["holding"] = self.lag > 0
+        for pk in self.msg["pickups"]:
+            if math.dist((pk["x"], pk["y"]), (self.x, self.y)) < 20 and pk["sub"] and self.lag < 0:
+                pk["sub"], p["active"] = p["active"], pk["sub"]
+                pk["touched"], self.lag = True, 15
+                p["active_charge"], p["active_max"] = 0, 6
+                self.seen.append(p["active"])
+
+
+def test_three_books_and_his_own_active_back():
+    sim = BookSim(obs(player={**HEARTS, "active": 105, "active_max": 6}, stage=3,
+                      room_={"type": LIBRARY}, doors=BOSS_DOOR, pickups=[
+                          pickup(4, 2, 100, 65), pickup(7, 2, 100, 33), pickup(10, 2, 100, 287),
+                          pickup(10, 6, 100, 282)]), {}, (3, 6))
+    _, out = _run(sim)
+    assert out and len(set(sim.seen) & {65, 33, 287, 282}) == 3
+    assert sim.msg["player"]["active"] == 105
+
+
+def test_he_sleeps_once():
+    bed = pickup(5, 4, 380, 0)
+    sim = Sim(obs(player={"hearts": 1, "max_hearts": 8}, room_={"type": 18}, doors=BOSS_DOOR,
+                  stage=3, pickups=[bed]), {}, (9, 5))
+    agent, out = _run(sim)
+    assert out and agent.room.beds == {(3, 1)}
+
+
+@pytest.mark.parametrize("kind", [3, 22])
+def test_the_trapdoor_is_the_way_out_of_an_error_room(kind):
+    goal, *_ = ask(cells={(7, 2): (17, 1, 0)}, room_={"type": kind})
+    assert goal.kind == "trapdoor"
+
+
+def test_out_of_a_crawl_space_the_way_he_came():
+    sim = Sim(obs(player=HEARTS, room_={"type": 16}), {}, (2, 1))
+    agent = AgentController("play")
+    act = agent_act(agent)
+    act(sim.obs(), 0)
+    sim.x, sim.y = tile_center(9, 7)
+    left = play(sim, act, 200, lambda: abs(sim.x - tile_center(2, 1)[0]) < 12
+                and sim.y < tile_center(2, 1)[1] + 5)
+    assert left < 200
+
+
+def test_he_keeps_off_a_hatch():
+    cells = {(7, r): (18, 1, 0) for r in range(1, 8) if r != 1}
+    sim = Sim(obs(player=HEARTS, doors=BOSS_DOOR, stage=3), cells, (4, 5))
+    agent, on = AgentController("play"), []
+    act = agent_act(agent)
+
+    def out():
+        on.append((round((sim.x - G0[0]) / 40), round((sim.y - G0[1]) / 40)) in cells)
+        return sim.x > G0[0] + 13.2 * 40
+    assert play(sim, act, 500, out) < 500 and not any(on)
+
+
+@pytest.mark.parametrize("kind, stage, hearts, press", [
+    (CHALLENGE, 4, 6, True), (CHALLENGE, 3, 6, False), (CHALLENGE, 3, 3, True), (17, 6, 6, True)])
+def test_he_teleports_out_of_the_waves(kind, stage, hearts, press):
+    agent = AgentController("play")
+    agent.act(obs(player={**HEARTS, "hearts": hearts, "card": 31}, stage=stage,
+                  room_={"type": kind, "ambush": True}, clear=False, npcs=[npc(3, 3)]), 1)
+    assert (agent.presses() == ["pillcard"]) is press

@@ -132,6 +132,12 @@ class EvalController(Controller):
             self._finish("stuck")
         return move, shoot
 
+    def presses(self) -> list[str]:
+        return self.agent.presses() if self.state == "running" else []
+
+    def decisions(self) -> list[dict]:
+        return self.agent.decisions()
+
     def on_event(self, msg: dict) -> None:
         name = msg.get("name")
         if name == "game_started" and not msg.get("continued"):
@@ -314,6 +320,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--seeds", type=int, default=0, help="evaluate only the first N seeds")
     p.add_argument("--port", type=int, default=S.DEFAULT_PORT)
     p.add_argument("--no-log", action="store_true", help="don't log the session to data/eval")
+    p.add_argument("--no-abilities", action="store_true",
+                   help="no bombs, active items, cards, pills or errands (the bot before S1-S9)")
     add_policy_args(p)
     args = p.parse_args(argv)
     combat = combat_from_args(args)
@@ -334,7 +342,7 @@ def main(argv: list[str] | None = None) -> None:
 
     args.mode, args.out, args.delay_ms = "control", "data/eval", 0.0
     args.no_log = args.no_log or bool(args.harvest)
-    agent = AgentController("play", combat=combat)
+    agent = AgentController("play", combat=combat, abilities=not args.no_abilities)
     serve(args, EvalController(suite, out_dir, harvest=args.harvest, agent=agent))
 
 

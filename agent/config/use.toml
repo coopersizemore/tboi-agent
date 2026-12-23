@@ -1,0 +1,183 @@
+# When the bot presses the active item and card/pill buttons (agent/use_items.py).
+# Anything not listed is never used. Ids are CollectibleType / Card / PillEffect values from
+# the game's enums.lua; what they do was read from the installed descriptions mod.
+
+[limits]
+low_health = 4        # half hearts, all kinds: "hurt"
+# A fight is tough when the rest of it is likely to cost this many half hearts, going by
+# which enemies are left (danger.toml, learned from the logs by tools/danger.py). In 2,266
+# fights of full runs, 0.75 picks 19% of the normal rooms, with 53% of the damage taken in
+# them, and 64% of the boss fights.
+tough_cost = 0.75
+tough_share = 0.15    # ... or this share of the health he has left (at 2 half hearts: 0.3)
+blast_range = 120     # world units (3 tiles) to an enemy that explodes when it dies, see [hurts]
+unknown_pill = 5      # half hearts needed to try an unidentified pill (Bad Trip costs 2)
+
+[actives]
+# Pedestal rerolls, and what turns pedestals into something else: used when a cleared room
+# only offers bad items (item_values.toml), after the good ones were taken.
+reroll = [
+  105,  # THE_D6
+  609,  # ETERNAL_D6: deletes the item one time in four, no loss for one not worth having
+  477,  # VOID: two stat boosts per passive item it swallows (see [pedestals])
+  706,  # ABYSS: a locust per item
+]
+# Room-wide effects that need no aiming: in tough fights.
+fight = [
+  34,   # BOOK_OF_BELIAL: +damage
+  35,   # NECRONOMICON: 40 damage to all
+  38,   # TAMMYS_HEAD: ring of tears
+  39,   # MOMS_BRA: petrify
+  41,   # MOMS_PAD: fear
+  58,   # BOOK_OF_SHADOWS: 10 s invincible
+  66,   # THE_HOURGLASS: slow
+  83,   # THE_NAIL: half a black heart, +2 damage
+  145,  # GUPPYS_HEAD: blue flies
+  160,  # CRACK_THE_SKY
+  171,  # SPIDER_BUTT: 10 damage to all, slow
+  192,  # TELEPATHY_FOR_DUMMIES: homing
+  288,  # BOX_OF_SPIDERS
+  291,  # FLUSH: normal enemies become poop (see [not_bosses])
+  293,  # HEAD_OF_KRAMPUS: 4-way beam
+  323,  # ISAACS_TEARS: ring of tears
+  351,  # MEGA_BEAN: petrify, poison
+  357,  # BOX_OF_FRIENDS
+  434,  # JAR_OF_FLIES
+  441,  # MEGA_BLAST
+  504,  # BROWN_NUGGET
+  516,  # SPRINKLER
+  545,  # BOOK_OF_THE_DEAD: see [min_kills]
+  611,  # LARYNX
+  625,  # MEGA_MUSH
+  728,  # GELLO
+]
+# Invincible for a few seconds, but no shooting: only when hurt in a tough fight.
+emergency = [77, 93, 298]     # MY_LITTLE_UNICORN, THE_GAMEKID, UNICORN_STUMP
+# Recharges in seconds, so in any fight: nothing to save it for.
+any_fight = [507]             # SHARP_STRAW: his damage + 10% of their health to all, may drop hearts
+# Gone after one use, so picking one up costs no active: he swaps, uses it on the spot and takes
+# the old one back. [once_rooms] limits where, [min_health] when.
+once = [
+  297,  # PANDORAS_BOX: hearts, items or pickups by floor
+  483,  # MAMA_MEGA: breaks every obstacle and opens every secret room on the floor
+  515,  # MYSTERY_GIFT: an item from this room's pool
+]
+# As soon as charged, in a cleared room.
+clear = [
+  97,   # BOOK_OF_SIN: a random pickup
+  123,  # MONSTER_MANUAL: a familiar for the floor
+  146,  # PRAYER_CARD: an eternal heart
+  158,  # CRYSTAL_BALL: soul heart, rune or card
+  349,  # WOODEN_NICKEL
+  490,  # EDENS_SOUL: two items, once, after 12 rooms
+  557,  # FORTUNE_COOKIE
+  685,  # JAR_OF_WISPS
+  712,  # LEMEGETON
+]
+# Out of a boss challenge room or boss rush once he has the item, or out of any challenge room
+# when hurt (rooms.toml says when he goes in with one of these).
+escape = [44, 419]            # TELEPORT, TELEPORT_2
+pocket = [85, 102]            # DECK_OF_CARDS, MOMS_BOTTLE_OF_PILLS: only into a free slot
+heal = [45]                   # YUM_HEART: heals 2
+# Soul/black hearts, but they change the floor's boss or its reward: once it is dead.
+after_boss = [78, 292]        # BOOK_OF_REVELATIONS, SATANIC_BIBLE
+
+[cards]
+reroll = [37, 49]             # Perthro, Dice Shard
+fight = [
+  2, 3, 4,      # Magician, High Priestess (stomps Isaac if the room is empty), Empress
+  8, 12, 13,    # Chariot, Strength, Hanged Man
+  14, 16,       # Death, Devil
+  38, 39, 41,   # Berkano, Algiz, Black Rune
+  50, 51, 52,   # Emergency Contact, Holy Card, Huge Growth
+  54, 57, 59,   # Era Walk, Magician?, Empress?
+  67, 68, 69,   # Strength?, Hanged Man?, Death? (see [min_kills])
+  82, 86, 88,   # Soul of Magdalene, Eve, Azazel
+]
+clear = [
+  6, 9, 61,         # Hierophant (2 soul hearts), Justice, Hierophant? (2 bone hearts)
+  23, 24, 25,       # 2 of Clubs, Diamonds, Spades
+  36, 22,           # Ansuz, World
+  44, 53,           # Rules (frees the slot), Ancient Recall
+  92, 93, 94, 96,   # Soul of Lilith, Keeper, Apollyon, Bethany
+]
+heal = [7, 20, 79]            # Lovers (2 red hearts), Sun (full health), Queen of Hearts
+# Dagaz: removes the floor's curses, +1 soul heart. Held until there is a curse, or until he
+# wants another card or pill that lies here and would have to leave one of the two.
+curse = [35]
+# Hagalaz: breaks every rock in the room. When rocks block the way, or for a tinted rock he
+# could then walk to (saves the bomb, and gets the ones no bomb reaches).
+rocks = [32]
+escape = [1, 5, 10, 18, 19, 31]   # Fool, Emperor, Hermit, Stars, Moon, Joker (see [actives])
+boss = [5]                    # Emperor: teleports to the boss room, when that is where he's going
+
+[pills]
+# Identified ones only; an unidentified pill is tried in a cleared room (unknown_pill).
+clear = [2, 3, 7, 8, 9, 10, 12, 14, 16, 18, 20, 23, 26, 28, 33, 34, 35, 38, 43, 48]
+# BALLS_OF_STEEL, BOMBS_ARE_KEYS, HEALTH_UP, I_FOUND_PILLS, PUBERTY, PRETTY_FLY, RANGE_UP,
+# SPEED_UP, TEARS_UP, LUCK_UP, 48HOUR_ENERGY, SEE_FOREVER, LEMON_PARTY, PERCS, SMALLER,
+# INFESTED! and ?, FRIENDS_TILL_THE_END, GULP, SHOT_SPEED_UP
+heal = [5]                    # FULL_HEALTH
+escape = [19]                 # TELEPILLS (see [actives])
+fight = [36, 45]              # POWER, SUNSHINE
+
+# Items that hurt enemies all over the room, and by how much (999: enough for anything small).
+# They wait while an enemy that would die of it and explode (Boom Fly, Mulliboom, Ticking
+# Spider, some Leeches) is within blast_range: he is hit by half of the explosions less than
+# 2 tiles away, 14% at 2-3 tiles, 3% beyond. So they go off at the start of a room, or in the
+# next safe moment. Enemies that burst into shots are not waited for: 1-6% of those hit him.
+# Not listed: what only stuns, slows or protects, and flies, spiders and ordinary tears.
+[hurts.actives]
+35 = 40                       # NECRONOMICON
+38 = 30                       # TAMMYS_HEAD: his damage + 25 per tear
+160 = 999                     # CRACK_THE_SKY
+171 = 10                      # SPIDER_BUTT
+507 = 10                      # SHARP_STRAW: 3.5 at the start, + 10% of their health
+293 = 999                     # HEAD_OF_KRAMPUS
+351 = 40                      # MEGA_BEAN: 5, and poison [a guess]
+441 = 999                     # MEGA_BLAST
+611 = 40                      # LARYNX: more the longer it was charged [a guess]
+[hurts.cards]
+3 = 999                       # High Priestess: Mom's Foot on one enemy
+14 = 40                       # Death
+41 = 40                       # Black Rune
+88 = 999                      # Soul of Azazel: Mega Blast
+
+# RoomTypes where a `once` item may be used, best first. In a later one it waits if a better
+# room is known and not visited yet, unless he left his old active here for it.
+[once_rooms]
+515 = [7, 8, 14, 15, 4]       # MYSTERY_GIFT: secret, super secret, devil, angel, treasure
+
+# Used in a library whatever the rule elsewhere says: he leaves the book there (the user's rule).
+[library]
+actives = [78]                # BOOK_OF_REVELATIONS: a soul heart
+
+[min_health]
+483 = 3                       # MAMA_MEGA: half hearts, in case a blast reaches him [VERIFY]
+
+# Only normal enemies count towards a tough fight for these: they do nothing to bosses.
+[not_bosses]
+actives = [291]               # FLUSH
+
+# Void also swallows actives, and then sets all of them off at every use (Kamikaze, Plan C). So
+# it waits while one lies here, or an item he can't see.
+[pedestals]
+no_actives = [477]            # VOID
+
+# These summon a helper for every enemy already killed in the room (up to 8), so nothing at the
+# start of a fight. They wait for this many kills, and the rest must still be a tough fight:
+# after 3 kills that is so in 39% of 1,877 logged tough fights, with 19 s left to fight
+# (median); after 1 kill in 66%, after 5 in 27%.
+[min_kills.actives]
+545 = 3                       # BOOK_OF_THE_DEAD
+[min_kills.cards]
+69 = 3                        # Death?
+
+# Health that would be wasted at the 12-heart limit: kept until this many half hearts fit.
+[needs_room.cards]
+6 = 4                         # Hierophant: 2 soul hearts
+61 = 4                        # Hierophant?: 2 bone hearts
+[needs_room.pills]
+2 = 4                         # BALLS_OF_STEEL: 2 soul hearts
+7 = 2                         # HEALTH_UP: 1 heart container
+# Lovers, Queen of Hearts, Sun and FULL_HEALTH heal red hearts, so they wait for missing ones.

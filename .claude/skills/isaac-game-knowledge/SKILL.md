@@ -55,9 +55,12 @@ Details are in `references/enemies-and-damage.md`. In short:
 - **Can't-be-hurt states** (`vuln=False` while active and solid), from all logged sessions: Host 27 (closed; opens when you're near), Death's Head 212, Stoney 302, Poky 44, Eternal Fly 96, Constant Stone Shooter 202, Stone Head 42, The Haunt 260 (boss phase), Wall Hugger 218, Pitfall 291. When only these remain and the room isn't clear, the room controller still hands the step to the fighter as COMBAT (`world.threats`), with 90 s instead of 30 s before giving up. Before 2026-12-19 it WAITED without shooting, which cost every fighter r017 (Host).
 - **Horfs** (12) only fire within about 190 units, aimed straight at him (speed 10, every 28+ updates); his tears reach 260. From 5+ tiles they are harmless (319 logged shots, 2026-12-22).
 - **Stationary shooters** (Horf 12) need a lined-up firing spot; standing off-axis and shooting does nothing.
+- **How close is too close:** an enemy's death explosion hits him about half the time within 80 units, 14% at 80-120, 3% beyond.
 - **Death explosions** (Boom Fly 25) and exploding projectiles (`ProjectileFlags` EXPLODE) hurt nearby. Identity and flags are in the raw data (mod 0.2).
 - Bosses that spawn **troll bombs** (Little Horn 404: `BOMB_TROLL` 3 / `BOMB_SUPERTROLL` 4) cost a full heart per blast. A bot cornered in a pocket takes them repeatedly.
 - **Troll bomb fuse:** explodes at age 49-79 updates (187 bombs), Big Horn's (411) from 45. **Wall Huggers** (218) follow walls and corners at about 7.5 units/update; **Eternal Flies** (96) move at 3.3 but report velocity 0 (measured 2026-12-22, `docs/spikes.md`).
+- **The player's own bombs** go off at age 44-45 updates and break rocks with centers up to 80 units away, none from 100 (48 demo bombs, `docs/spikes.md`).
+- **How dangerous a room is** depends on which enemies are in it, hardly on how many: `agent/config/danger.toml` has the average cost of each (Fly 0.01 half hearts, Gaper 0.04, Isaac 7.7).
 - **Cleared rooms aren't safe:** shots in the air, stone shooters, Wall Huggers, bombs and fires stay (87 hits in 100 runs).
 - **Pitfall** (291) is a big (size 30) enemy hole; the bot gets cornered by it.
 - Fireplaces hurt on contact (`DAMAGE_FIRE`), and red fires (variant 1) also shoot. Keep a tile away. Every fireplace variant has 5 HP (about 2 tears); put out, its collision class drops to 0.
@@ -68,7 +71,9 @@ Details are in `references/enemies-and-damage.md`. In short:
 - Fresh collectibles have `Wait = 20` and **can't be taken until it reaches 0**. Stand on the pedestal; don't write it off (bug: the bot skipped boss items).
 - Taking an active item while holding one swaps them: the old one lands on the pedestal. Remember what was taken, or the bot swaps forever.
 - `OptionsPickupIndex` ≠ 0: taking one item removes the rest of its group.
-- Shop items and devil deals have `Price ≠ 0` (devil deals negative). The bot never takes priced items.
+- Chests open by walking into them (`SubType` 1 closed, 0 open): golden (60) takes one key, red (360) none, spiked (52) hurts; stone ones (51) need a bomb. Key blocks (grid 11) have the collision class of a wall and cost one key and open about 20 updates after he touches them. Blasts push pickups but don't destroy them (`docs/spikes.md`, 2026-12-23). `agent/loot.py` decides what is worth a key or bomb.
+- Shop items and devil deals have `Price ≠ 0` (devil deals negative). Walking onto one buys it at once. With abilities on, `agent/shopping.py` decides (S6); without, the bot never takes them, but can still walk into them. A deal takes containers together with the red health in them. Price -10 (not in the enum) took one soul heart.
+- **Curse of the Blind:** the logs still have the real item id. Use `World.pickups`, which hides it, never the raw `sub`.
 - The item blocklist lives in `agent/config/items.toml`: charge weapons, reticle/steered weapons (Epic Fetus, Marked, Ludovico), Tiny Planet, The Wiz (diagonal tears), Anti-Gravity, Isaac's Heart. Add an item when its mechanics break "hold a direction to shoot along an axis".
 - Sticky nickels (coin subtype 6) can't be picked up: skip them.
 - Red hearts only heal when below max; soul and black hearts are always worth taking. Rotten hearts spawn flies.
@@ -79,7 +84,8 @@ Details are in `references/enemies-and-damage.md`. In short:
 - Every floor has a boss room; after the boss dies a trapdoor (`GRID_TRAPDOOR` 17) appears in it. From Basement 2 on, treasure rooms are usually **locked** (key needed).
 - Door info gives each neighbor's `ListIndex`, type, clear and visited flags even before entering, so the floor graph builds up from what the bot has seen.
 - **Secret rooms:** the mod's door list and `GetRooms()` reveal them, but the bot must find them as a player would (the user's rule; placement rules in `research_notes/Isaac agent combat and strategy roadmap/isaac_high_level_mechanics.md` Q1).
-- M2 scope: enter only normal, treasure and boss rooms; stop exploring once both treasure and boss rooms are known. The M2 bar is "leaves Basement 2", and the user wants deeper floors later.
+- **Special rooms, machines and beggars:** costs, contents and odds are in `references/special-rooms.md`.
+- M2 scope: enter only normal, treasure and boss rooms; stop exploring once both treasure and boss rooms are known (with abilities on: S14). The M2 bar is "leaves Basement 2", and the user wants deeper floors later.
 - Pressure plates: State 0 unpressed, 3 pressed. Some rooms don't count as clear until the plate is pressed.
 
 ## Seeds and runs

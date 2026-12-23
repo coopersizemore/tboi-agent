@@ -33,7 +33,7 @@ If a member isn't in these sources, say so; don't guess a name. `references/veri
 - `MC_EXECUTE_CMD` doesn't fire for built-in commands, and returning non-nil from it crashes the game. Don't use it.
 - `MC_ENTITY_TAKE_DMG`: always return `nil`. Any non-nil return blocks the damage and also skips later callbacks.
 - `MC_PRE_MOD_UNLOAD` fires for every mod being unloaded: compare against our own mod table.
-- `MC_INPUT_ACTION` is how control mode injects input. Use the player's own `player.ControllerIndex` (keyboard reported `4294967294`), never a hard-coded 0. Actions 8–11 (bomb, active item, pill/card, drop) are blocked in control mode, so the human's keys can't interfere.
+- `MC_INPUT_ACTION` is how control mode injects input. Use the player's own `player.ControllerIndex` (keyboard reported `4294967294`), never a hard-coded 0. Actions 8–11 (bomb, active item, pill/card, drop) are blocked in control mode, so the human's keys can't interfere; `act.press` lets the agent press the first three (mod 0.4.0). "Triggered" must be true for one update only, or one press drops two bombs.
 - Raw keyboard polling (the F5–F8 hotkeys): `Input.IsButtonPressed(Keyboard.KEY_F5, 0)`, edge-detected by hand. Confirmed working in game.
 
 ## Lockstep and timing

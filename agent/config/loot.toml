@@ -1,0 +1,33 @@
+# Chests, and spending bombs and keys on pickups he can't walk to (TASKS S16, agent/loot.py).
+# Points are those of item_values.toml and shop.toml (0-10). All first guesses unless noted.
+
+[chests]                # PickupVariant -> what is inside, on average (contents: wiki.gg)
+50 = 1.5                # brown: 2-3 small pickups
+56 = 1.5                # wooden: the same, or cards and pills
+60 = 2.5                # golden: an item 20%, 2-6 pickups 58%
+55 = 3.5                # old: 1-3 soul hearts 43%, trinkets 42%, an item 15%
+53 = 2.5                # eternal: an item or nothing, opened once
+57 = 8.0                # mega: two items, or five golden chests' worth
+51 = 2.5                # stone: as golden
+360 = 1.5               # red: soul hearts, pills, items; troll bombs or spiders 41%
+
+[keys]                  # what a key opens at once, keys to spare it takes, keys to spend at most
+60 = { spare = 1, spend = 1 }
+55 = { spare = 1, spend = 1 }
+53 = { spare = 2, spend = 1 }        # it shuts again: once is enough
+57 = { spare = 4, spend = 7 }
+
+[limits]
+red_health = 3          # half hearts needed to open a red chest: one troll bomb takes 2
+net_from = 0.4          # what the loot must be worth more than the bombs or keys, in this room
+trip_from = 0.9         # ... and in another one
+bombs = 2               # at most this many for one group of pickups
+bombs_free = 4          # ... with a golden bomb
+
+# With a golden key or bomb, keys or bombs cost nothing on that floor, and any gain will do (user).
+# What it costs to spend the last one, the second last, ... (the last number: any before that).
+# Keys: arriving on a floor with none, he got into 49 of 62 locked treasure rooms, with one 68
+# of 71 (docs/spikes.md). A sixth of a treasure room, and a shop now and then.
+[cost]
+keys = [1.5, 0.6, 0.3]
+bombs = [2.5, 1.0, 0.6, 0.3]

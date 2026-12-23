@@ -348,3 +348,58 @@ From the endless evals of v22 (`20261222-014228`, 100 runs) and v24 (`20261222-1
   | v25 | new | 44 of 45 | 0.38 |
 
   These rooms were picked because the bot stalled in them, so this isn't the gain for a whole run. Moving enemies aren't covered. A decision in `approach` takes 6.9 ms on average, 21 ms at most. Not yet confirmed in the game.
+
+## Player bombs (2026-12-22)
+
+From the human demos: 48 bombs placed by the player.
+
+- **Fuse:** 44-45 updates in 46 of 48 (outliers at 27 and 29). `agent/dodge.py` treats his own bombs as live from 42.
+- **Reach on rocks:** centers up to 80 units away always broke, 1 of 4 at 90-99, none from 100. `agent/bombing.py` plans with 60. A secret door opened with a bomb 29 units from it.
+- **Not measured:** how far the blast hurts Isaac (he keeps 115 away), and TNT barrels' blast and chaining (assumed the same as a bomb's).
+
+## Guessing secret rooms (2026-12-22)
+
+`python -m tools.secret_eval` on the endless eval (`20261222-014228-ppo-v22-200m`), guessing only from rooms and doors he had seen. 220 floors had a secret room next to a visited room: the true cell ranked 1st on 131, 2nd on 45, 3rd or lower on 37, and wasn't a candidate on 7.
+
+- A first guess touching 3 or more rooms was right 116 of 186 times (62%), one touching fewer 15 of 61 (25%). A second guess with 3 or more: 28 of 76 (37%).
+- Tinted rocks were still standing on 65 of the 250 floors, and hearts lay in rooms on 94.
+- Replaying all 100 runs through the new code (the player follows the log, not the errands, so these are starts, not results): 27 trips for hearts, and 8 times only blocked doors were left. In the five rooms checked where a wanted heart got no trip for lack of a path, it was sealed off by rocks, pits or spikes.
+
+## What makes a fight tough (2026-12-22)
+
+2,266 fights of full runs (endless v22, deep v24), half hearts lost per fight; the per-enemy table is fitted on the other runs plus 11 room-suite sessions. "AUC": how often a normal room that cost a heart or more is ranked above one that didn't.
+
+| Normal rooms, ranked by | AUC | Damage in the worst-ranked 25% |
+|---|---|---|
+| Number of enemies | 0.55 | 29% |
+| Their total health | 0.64 | 42% |
+| Health / his damage per second | 0.62 | 37% |
+| **Cost per enemy type** (`tools/danger.py`) | **0.80** | **61%** |
+
+- "4 or more enemies" held for 69% of the normal rooms. Four flies cost 0.05 half hearts.
+- Predictions are close: fights put at 1-1.5 half hearts cost 1.31 on average, those at 0.1-0.25 cost 0.19. Above 2.5 they are too high (3.5 against 2.5).
+- Mid-fight, counting an enemy by (health left)^0.75 fits the damage still to come (predicted 0.38, real 0.38). His damage per second added nothing.
+- Room suites replay the same rooms, so scores that include them look better than they are (AUC 0.87).
+
+## What dying enemies do to him (2026-12-22)
+
+26,808 enemy deaths in 13 sessions (full runs and room suites, v17-v24).
+
+- **Explosions** (`EXPLODING_ENEMIES`): hit him in 50% of deaths less than 80 units away (64 of 127), 14% at 80-120 (18 of 130), 3% beyond 120 (4 of 156). Mostly 1 half heart, some 2.
+- **Shots on death** are mild: after deaths that left 3 or more shots, one hit him 1-6% of the time at any distance up to 240. Most often: Sucker (4 shots), Corn Mine (8), Charger 23.1 (4), Boom Fly 25.1 (6), Full Fly 249 (6). Measured for enemies dying one at a time, not for a whole room at once.
+- So items that damage the whole room wait while an enemy they would blow up is within 120 units (`[hurts]` in `agent/config/use.toml`). In 105 logged tough fights with such enemies, 40 damage would have been safe at once in 71, within 3 s in 28, and never in 6.
+
+## Items on pedestals (2026-12-22)
+
+- **Curse of the Blind doesn't hide the item from the mod:** `SubType` was the real id on the 49 filled pedestals logged under the curse. `World.pickups` hides it now. [VERIFY in the game] that `blind` (sprite comparison) and `Touched` behave as expected, and whether the curse hides shop items.
+- Value for this bot (`item_values.toml`) of what lay there in 100 endless runs, the starting D6 aside: 3.5 on average in treasure rooms (248 items, 49% worth 3 or less), 5.2 in boss rooms (308 items, 18%). Two other endless sessions gave 2.9-3.3 and 5.1-5.5.
+- **Book of the Dead** and reversed Death summon one helper per enemy already killed in the room. Of 1,877 logged tough fights, 66% were still tough after 1 kill, 39% after 3 (19 s left, median), 27% after 5.
+- **Chests, key blocks and blasts in logs** (2026-12-23, all sessions; the biggest ones only in part). Walking into a golden chest (60) opened it all 7 times where keys were logged, for one key each; `sub` goes 1 to 0, or the chest is replaced by a pedestal. Red (360) and spiked (52) chests open the same way, without a key. Stone chests (51) open from a bomb (one seen from 77 units). A **key block** (`GRID_LOCK` 11) has collision class 4, the same as walls, State 0; touched, State 1 at once and passable 20 updates later, one block at a time. The only 4 seen opened took no key (12 before and after, probably a golden key). **Blasts don't destroy pickups:** of 264 within 80 units about 2% were gone 12 updates later, some of those picked up; many are pushed. A block costs one key (user).
+- **What a kept key is worth** (2026-12-23, 416 floors of the two endless logs): arriving on stages 2-6 with 0 keys he got into 49 of 62 locked treasure rooms, with 1 key 68 of 71, with 2 or more 93 of 93. Stage 1 treasure rooms were never locked (150 seen).
+- **Prices in logs** (2026-12-23): coins for shops (item 15, some 10 or 7; red heart 3; soul heart, bomb, key, pill, card, battery 5; grab bag 7; sales about half), also once an item for 15 in a devil room. Health codes seen: -1, -2, -3 and **-10, which isn't in `PickupPrice`**: twice it took one soul heart and no container (3 red + 5 soul hearts before). Codes -1 and -2 also appeared in a treasure room.
+- **Buying** is walking onto it: coins or health and the item change on the same step, from about 25 units away. A deal takes containers with what is in them and arrives as a damage event of 2 with `SPIKES | NO_PENALTIES`. A sold pedestal stays, empty (`sub` 0), sometimes with its price.
+- **Bombing in shops** [wiki.gg, not measured]: a donation machine drops 6-14 coins, once per run, nothing if jammed, and raises the chance of Greed on the next floor by 3.3%. A shopkeeper drops 2 coins, 2 spiders or nothing, about a third each, and raises the devil/angel chance by 10% for the floor. In the logs: shopkeepers are NPC type 17 (inactive, 5 HP, size 1), the donation machine is slot variant 8. Shops stop after Depths.
+- The D6 does **not** keep the price of what it rerolls (user).
+- **Challenge rooms, secret room walls, machines** (2026-12-23, 16 sessions with human play): `ambush` goes up when the loot is taken, `clear` only goes down 1-3 s later; doors to all neighbors are listed inside a secret room, walled up or not; one payment per bump at a machine, 20-40 frames apart. Details in the game-knowledge skill, `references/special-rooms.md`.
+- **S14 rules on logs** (open loop, parts of the human and bot logs; "wanted" at some point / "not wanted" at some point, a room can be in both): curse 28 / 56, challenge 3 / 7, vault 2 / 2, library 2 / 1, arcade 3 / 5, sacrifice 0 / 30 (too little health). The menu takes 0.3 ms (median), 35 ms at the 99th percentile, 120 ms at worst.
+- **Special rooms seen**, floors out of 250 (doors he stood next to): curse 168, shop 174, sacrifice 46, challenge 38, miniboss 28, devil 22, library 11, vault 9, dice 5, planetarium 5, arcade 4, bedroom 2, angel 1.

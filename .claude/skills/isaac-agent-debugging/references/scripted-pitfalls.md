@@ -22,7 +22,10 @@ Read before changing `agent/baseline_combat.py`, `agent/room_controller.py`, `ag
 - The navigator's straight-line look-ahead checks the **hitbox corners**, not just the center line. Otherwise it steers along a corridor while the hitbox still overlaps the corner rock.
 
 **Room controller**
-- A fresh pedestal has `Wait > 0`: stand on it. Mark a collectible "touched" (the guard against active-item swap loops) only when it was actually pickable.
+- **Key blocks are `wall` in the grid classes, not `rock`** (collision class 4): look for `GRID_LOCK` in `types`, and ask `walkable` whether one is open (it stays in the grid).
+- A pickup he had no path to is in `ignored` for the rest of the visit: whatever opens a way must clear that set, or he bombs the rock and leaves the pickup.
+- **Rocks counted as passable let the path slip between two that touch at a corner** (fixed 2026-12-23): `plan_breach` then saw nothing to bomb. A search that plans to remove an obstacle must pass it as `corners` to `astar`.
+- A fresh pedestal has `Wait > 0`: stand on it. Mark a collectible "touched" (the guard against active-item swap loops) only when it was actually pickable. A swap for an active worth more is exempt: that is how he undoes a bad blind swap.
 - Door traversal: walk to the tile inside the door, then push toward the door center. Give up after about 40 steps → `door_failed` → the strategy blacklists that door.
 - `WAIT` (room not clear, nothing to shoot) times out after 30 s, so a stuck spawn can't hold the bot forever.
 - Paths avoid spike tiles outright when another route exists. Pickups reachable only over spikes are skipped, except pedestal items of quality 2+ with 3+ hearts (`ItemPolicy.worth_spikes`, the user's rule). Once on the spikes he finishes the crossing: their damage takes him under the limit, and turning back would waste it. A short direct approach must not cut a spike's corner.
@@ -40,6 +43,8 @@ Read before changing `agent/baseline_combat.py`, `agent/room_controller.py`, `ag
 
 **Strategy**
 - Stop exploring once both the treasure and boss rooms are known; go treasure → boss → trapdoor. Locked doors only count with a key.
+
+- **Errands** (`ScriptedStrategy._errands`; `dbg.why` names the current one): spending the bomb changes the inputs of the choice, so the bomb goal is held until its event (`self.bombing`), or he drops it and stands by it. Plan the breach with barrels first: the barrel is often not next to the rock on the shortest way.
 
 **Eval harness**
 - After the last seed the controller is idle (`done`). The status line says so; F8 "skip" only works while a seed is playing.

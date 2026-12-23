@@ -57,12 +57,51 @@ local function r2(x)
   return math.floor(x * 100 + 0.5) / 100
 end
 
+-- Does this pedestal show "?" instead of its item? True for Curse of the Blind and the unknown
+-- choice in some treasure rooms. No vanilla call tells, so compare a strip of pixels with the
+-- question mark's picture (the way the External Item Descriptions mod does). nil: can't tell.
+local question_mark = nil
+local function shows_question_mark(e)
+  local ok, same = pcall(function()
+    if not question_mark then
+      local s = Sprite()
+      s:Load("gfx/005.100_collectible.anm2", true)
+      s:ReplaceSpritesheet(1, "gfx/items/collectibles/questionmark.png")
+      s:LoadGraphics()
+      question_mark = s
+    end
+    local spr, zero = e:GetSprite(), Vector(0, 0)
+    question_mark:SetFrame(spr:GetAnimation(), spr:GetFrame())
+    for x = -1, 1 do
+      for y = -40, 10, 3 do
+        local a = question_mark:GetTexel(Vector(x, y), zero, 1, 1)
+        local b = spr:GetTexel(Vector(x, y), zero, 1, 1)
+        if a.Red ~= b.Red or a.Green ~= b.Green or a.Blue ~= b.Blue then return false end
+      end
+    end
+    return true
+  end)
+  if ok then return same end
+  return nil
+end
+
 local function push(list, cap, item, counts, key)
   if #list < cap then
     list[#list + 1] = item
   else
     counts[key] = (counts[key] or 0) + 1
   end
+end
+
+-- What a pill does, only if the player knows it: a color not yet identified stays unknown.
+local function known_pill(color, p)
+  if not color or color == 0 then return nil end
+  local ok, effect = pcall(function()
+    local pool = Game():GetItemPool()
+    if not pool:IsPillIdentified(color) then return nil end
+    return pool:GetPillEffect(color, p)
+  end)
+  return ok and effect or nil
 end
 
 local function player_obs(p)
@@ -93,7 +132,9 @@ local function player_obs(p)
     can_shoot = p:CanShoot(), holding = p:IsHoldingItem(),
     -- Held trinkets and pocket items: walking onto another one swaps it.
     trinket0 = p:GetTrinket(0), trinket1 = p:GetTrinket(1), max_trinkets = p:GetMaxTrinkets(),
-    card = p:GetCard(0), pill = p:GetPill(0),
+    card = p:GetCard(0), pill = p:GetPill(0), pill_effect = known_pill(p:GetPill(0), p),
+    golden_key = p:HasGoldenKey(), golden_bomb = p:HasGoldenBomb(),
+    can_red = p:CanPickRedHearts(), can_soul = p:CanPickSoulHearts(),
     spectral = has_tear_flag(p, TearFlags.TEAR_SPECTRAL),
     piercing = has_tear_flag(p, TearFlags.TEAR_PIERCING),
     homing = has_tear_flag(p, TearFlags.TEAR_HOMING),
@@ -169,6 +210,11 @@ local function entities_obs()
       local o = { x = r2(e.Position.X), y = r2(e.Position.Y), var = e.Variant, sub = e.SubType,
                   price = pk.Price, options = pk.OptionsPickupIndex, wait = pk.Wait,
                   shop = pk:IsShopItem() }
+      if e.Variant == PickupVariant.PICKUP_PILL then
+        o.pill_effect = known_pill(e.SubType, Isaac.GetPlayer(0))
+      elseif e.Variant == PickupVariant.PICKUP_COLLECTIBLE and e.SubType ~= 0 then
+        o.touched, o.blind = pk.Touched, shows_question_mark(e)
+      end
       push(out.pickups, MAX.pickups, o, truncated, "pickups")
     elseif t == T_BOMB then
       -- All bombs: troll bombs and the player's own both hurt the player.
@@ -290,6 +336,7 @@ function M.room_obs()
   if desc and desc.Data then
     o.variant, o.subtype = desc.Data.Variant, desc.Data.Subtype   -- layout id, for `goto`
   end
+  if desc then o.grid_idx = desc.GridIndex end   -- map cell of the room's top left corner
   local types, states, colls = grid_strings(room)
   local key = o.idx .. "|" .. types .. "|" .. states .. "|" .. colls
   if key ~= last_grid_key then

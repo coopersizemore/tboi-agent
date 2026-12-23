@@ -60,11 +60,13 @@ def room_cost(world: World) -> np.ndarray:
 
 
 def astar(cost: np.ndarray, start: tuple[int, int], goal: tuple[int, int],
-          goal_ok_if_blocked: bool = True) -> list[tuple[int, int]] | None:
+          goal_ok_if_blocked: bool = True,
+          corners: np.ndarray | None = None) -> list[tuple[int, int]] | None:
     """Path of (col, row) tiles from start to goal inclusive, or None.
 
     The goal tile may be impassable when `goal_ok_if_blocked` (e.g. a door tile
-    or a pedestal), as long as a neighbor reaches it.
+    or a pedestal), as long as a neighbor reaches it. `corners`: passable tiles whose
+    corners can't be cut either (rocks planned to be bombed: they are still there).
     """
     h, w = cost.shape
     sc, sr = start
@@ -103,6 +105,8 @@ def astar(cost: np.ndarray, start: tuple[int, int], goal: tuple[int, int],
                 if not passable(nc, nr):
                     continue
                 if dc and dr and not (passable(c + dc, r) and passable(c, r + dr)):
+                    continue
+                if dc and dr and corners is not None and (corners[r, c + dc] or corners[r + dr, c]):
                     continue
                 step = math.sqrt(2) if dc and dr else 1.0
                 tile_cost = 1.0 if (nc, nr) == goal and cost[nr, nc] == INF else cost[nr, nc]

@@ -1,0 +1,180 @@
+"""Where to put a bomb, and how to get clear of it (TASKS S3, S4, S9).
+
+The player's bombs go off 44-45 updates after they are placed (46 logged). Rocks whose center
+was up to 80 units away always broke, at 90 one of four did (tools in docs/spikes.md "Player
+bombs"). They hurt Isaac like any other bomb.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+from agent.astar import COST_SHOOTABLE, INF, astar, distance_field
+from agent.navigation import avoid_spikes, direction_to_shoot
+from agent.world import World
+from bridge import schema as S
+from bridge.encode import CH, GRID_TNT
+
+GRID_ROCK, GRID_ROCK_TINTED, GRID_ROCK_BOMB, GRID_ROCK_ALT = 2, 4, 5, 6
+GRID_ROCK_SS, GRID_ROCK_SPIKED, GRID_ROCK_GOLD = 22, 25, 27
+TINTED = (GRID_ROCK_TINTED, GRID_ROCK_SS)
+# What a bomb removes. Not metal blocks (3), key blocks (11), statues (21) or pillars (24).
+BREAKABLE = (GRID_ROCK, GRID_ROCK_TINTED, GRID_ROCK_BOMB, GRID_ROCK_ALT, GRID_ROCK_SS,
+             GRID_ROCK_SPIKED, GRID_ROCK_GOLD)
+
+BREAK_REACH = 60.0        # world units, bomb to rock center: a neighbor, diagonals included
+CLEAR_OF_BLAST = 115.0    # world units: he was hit from 86 away
+CHAIN_REACH = 95.0        # a TNT barrel this close to an explosion goes off too
+RUN_TILES = 6.0           # path tiles he can cover before it goes off, per unit of speed
+BREACH_COST = 12.0        # A* cost of a rock he would have to bomb
+TNT_STANDOFF = 3          # tiles away to shoot a barrel from
+TNT_SHOT_TILES = 6        # and at most
+
+
+@dataclass(frozen=True)
+class Breach:
+    kind: str                       # "bomb": put one on `stand`; "tnt": shoot from `stand`
+    stand: tuple[int, int]
+    target: tuple[int, int]         # the rock or barrel
+    shoot: int = 0
+
+
+def tnt_tiles(world: World) -> list[tuple[int, int]]:
+    g = world.grid
+    return [(c, r) for c, r in g.tiles_of_type(GRID_TNT) if g.has(c, r, "shootable")]
+
+
+def tinted_rocks(world: World) -> list[tuple[int, int]]:
+    """Tinted rocks still standing (a player sees the mark on them)."""
+    g = world.grid
+    return [t for kind in TINTED for t in g.tiles_of_type(kind) if g.has(*t, "rock")]
+
+
+def rocks_if_all_broke(world: World, cost: np.ndarray) -> list[tuple[int, int]]:
+    """Tinted rocks he could walk to if every rock here broke (Hagalaz)."""
+    tinted = tinted_rocks(world)
+    if not tinted:
+        return []
+    g, p = world.grid, world.player
+    cost = cost.copy()
+    cost[np.isin(g.types, BREAKABLE) & (g.classes[..., CH["rock"]] > 0)] = 1.0
+    field = walk_field(world, cost, g.tile_of(p.x, p.y))
+    return [(c, r) for c, r in tinted if field[r, c] < INF]
+
+
+def walk_field(world: World, cost: np.ndarray, start: tuple[int, int]) -> np.ndarray:
+    """Path cost from `start` on plain floor: no spikes, nothing to shoot through."""
+    c = avoid_spikes(world.grid, cost).copy()
+    c[(cost >= COST_SHOOTABLE) & (cost < INF)] = INF
+    return distance_field(c, start)
+
+
+def blasts(world: World, at: tuple[float, float]) -> list[tuple[float, float]]:
+    """Centers of what goes off with a bomb at `at`: itself and the barrels it sets off."""
+    out, left = [at], [world.grid.center(*t) for t in tnt_tiles(world)]
+    for b in out:                                    # grows while it is walked
+        near = [t for t in left if math.dist(t, b) < CHAIN_REACH]
+        out += near
+        left = [t for t in left if t not in near]
+    return out
+
+
+def retreat(world: World, cost: np.ndarray, start: tuple[int, int],
+            at: tuple[float, float], scale: float = 1.0) -> tuple[int, int] | None:
+    """The nearest tile out of reach of a bomb at `at`, or None if he can't make it."""
+    g = world.grid
+    field = walk_field(world, cost, start)
+    centers = blasts(world, at)
+    run = RUN_TILES * float(world.stats.get("speed", 1.0))
+    best = None
+    for r, c in zip(*np.nonzero(field <= run), strict=True):
+        if g.has(c, r, "door_open"):
+            continue                                 # not into the next room
+        if min(math.dist(g.center(c, r), b) for b in centers) >= CLEAR_OF_BLAST * scale:
+            key = (field[r, c], int(c), int(r))
+            best = min(best, key) if best else key
+    return (best[1], best[2]) if best else None
+
+
+def bomb_spot(world: World, cost: np.ndarray, target: tuple[int, int],
+              start: tuple[int, int] | None = None) -> tuple[int, int] | None:
+    """The nearest tile to bomb `target` from, that he can get to and away from."""
+    g, p = world.grid, world.player
+    field = walk_field(world, cost, start or g.tile_of(p.x, p.y))
+    c0, r0 = target
+    near = sorted((field[r, c], c, r)
+                  for c in range(c0 - 1, c0 + 2) for r in range(r0 - 1, r0 + 2)
+                  if g.inside(c, r) and field[r, c] < INF and not g.has(c, r, "door_open"))
+    return next(((c, r) for _, c, r in near
+                 if math.dist(g.center(c, r), g.center(*target)) <= BREAK_REACH
+                 and retreat(world, cost, (c, r), g.center(c, r))), None)
+
+
+def plan_breach(world: World, cost: np.ndarray, goal: tuple[int, int],
+                bombs: int) -> Breach | None:
+    """How to open the way to `goal`: shoot a barrel next to the rock in the way if there is
+    one (free), else bomb it. One rock at a time; None if neither can help."""
+    g, p = world.grid, world.player
+    start = g.tile_of(p.x, p.y)
+    rocks = np.isin(g.types, BREAKABLE) & (g.classes[..., CH["rock"]] > 0)
+    through = avoid_spikes(g, cost).copy()
+    through[rocks] = BREACH_COST
+
+    def first_rock(tile_cost) -> tuple[int, int] | None:
+        # Not diagonally between two rocks: he doesn't fit, and neither would be in the way.
+        path = astar(tile_cost, start, goal, corners=rocks)
+        return next((t for t in path or () if rocks[t[1], t[0]]), None)
+
+    barrels = tnt_tiles(world)
+    if barrels:
+        # A longer way round is fine if a barrel opens it.
+        cheap = through.copy()
+        for r, c in zip(*np.nonzero(rocks), strict=True):
+            if any(math.dist(g.center(c, r), g.center(*t)) <= BREAK_REACH for t in barrels):
+                cheap[r, c] = 1.0
+        rock = first_rock(cheap)
+        plan = _barrel(world, cost, start, rock) if rock else None
+        if plan is not None:
+            return plan
+    rock = first_rock(through)
+    return _bomb(world, cost, start, rock, bombs) if rock else None
+
+
+def _bomb(world, cost, start, rock, bombs) -> Breach | None:
+    spot = bomb_spot(world, cost, rock, start) if bombs > 0 else None
+    return Breach("bomb", spot, rock) if spot else None
+
+
+def _barrel(world, cost, start, rock) -> Breach | None:
+    g = world.grid
+    barrels = [t for t in tnt_tiles(world)
+               if math.dist(g.center(*t), g.center(*rock)) <= BREAK_REACH]
+    if not barrels:
+        return None
+    field = walk_field(world, cost, start)
+    solid = np.isfinite(cost) & (cost < COST_SHOOTABLE)
+    pits = g.classes[..., CH["pit"]] > 0             # shots fly over them
+    best = None
+    for c0, r0 in barrels:
+        centers = blasts(world, g.center(c0, r0))
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            for n in range(1, TNT_SHOT_TILES + 1):
+                c, r = c0 + n * dx, r0 + n * dy
+                if not g.inside(c, r) or not (solid[r, c] or pits[r, c]):
+                    break
+                if (n >= TNT_STANDOFF and field[r, c] < INF
+                        and min(math.dist(g.center(c, r), b) for b in centers) >= CLEAR_OF_BLAST):
+                    key = (field[r, c], (c, r), (c0, r0), direction_to_shoot(-dx, -dy))
+                    best = min(best, key) if best else key
+    return Breach("tnt", *best[1:]) if best else None
+
+
+def own_bombs(world: World) -> list[dict]:
+    """The player's own bombs in the room."""
+    return [b for b in world.raw.get("bombs", []) if b.get("spawner") == 1]
+
+
+assert BREAK_REACH > S.TILE * math.sqrt(2)

@@ -1,0 +1,72 @@
+# When the bot goes into special rooms (agent/rooms.py) and what it does with the machines and
+# beggars it finds (agent/machines.py). TASKS S14; facts from the wiki and the logs, see
+# .claude/skills/isaac-game-knowledge/references/special-rooms.md. The limits are first guesses.
+# Health is in half hearts of every kind.
+
+[floor]
+# See the whole floor before the boss, not just treasure room, shop and boss door, with at least
+# this much health: more items, shorter fights (the user's view). 99 turns it off.
+explore_from = 6
+
+[curse]
+door = 1               # what the door takes each way (logs, stages 1-4); flying, only the way out
+door_deep = 2          # ... from `deep` on [VERIFY]
+deep = 7
+left = 4               # health he must have after both doors
+left_healed = 6        # ... and once he has picked up the red hearts lying around
+
+[sacrifice]
+use = 2                # per step on the spikes, soul hearts first
+left = 4               # never below this
+uses = 7               # the 8th gives troll bombs
+least = 6              # not worth starting for fewer: the 6th gives a chest, or the angel room
+
+[challenge]
+# The door only opens with health for all his heart containers. Three waves of enemies.
+health = 8
+health_needy = 6       # when he has no bomb or no key left
+
+[boss_challenge]
+health_most = 2        # the door stays shut above this. Only with a way to teleport out
+
+[library]
+want = 3               # different books touched in a run make him Bookworm: extra tears
+books = [33, 34, 35, 58, 65, 78, 97, 123, 192, 282, 287, 292, 545, 584, 712]
+
+[arcade]
+coins = 20             # with this many, or ...
+coins_deep = 6         # ... this many from stage `deep` on, when they have no better use
+deep = 7
+bombs = 3              # ... or this many bombs
+
+[bedroom]
+bombs = 3              # the door takes two; one more to keep
+missing = 4            # red health the bed would restore. Without red containers: always
+
+# ---- machines and beggars, by EntityType 6 variant
+
+[machines]
+wreck = [1, 2, 3, 4]   # worth a spare bomb when not worth playing: slot, blood donation and
+                       # fortune machine, beggar (better odds of a deal room)
+coins_kept = 15        # not given away (the user's rule), except from stage `deep` on
+deep = 7
+batch = 10             # coins at most before he thinks again
+
+[beggar]               # 4; battery bum 13 only with an active to charge
+first = 6              # coins to spare before starting: about the first payout in hard mode
+
+[fortune]              # 3: 1 coin, 65% nothing; soul hearts, cards, trinkets
+coins = 25             # a lot of money
+low = 4                # desperate for health: then all of it
+
+[blood]                # 2: red health for coins. 5 devil beggar, 17 confessional: likewise
+cost = 1
+cost_deep = 2          # from stage `deep` on
+left = 4               # health he must keep
+short = 6              # coins short of a good item seen in a shop: worth giving health for ...
+rich = 8               # ... with this much of it
+coins_each = 1.5       # per half heart
+first = 6              # devil beggar: half hearts until the first payout
+
+[restock]              # 10: rerolls the items here for a few coins
+first = 3

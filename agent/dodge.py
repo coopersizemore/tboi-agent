@@ -24,13 +24,14 @@ import math
 import numpy as np
 
 from agent import physics
-from agent.world import World
+from agent.world import PLAYER_TYPE, World
 from bridge import schema as S
 from bridge.encode import CH, ENTITY_FIREPLACE, GRID_DOOR
 
 HORIZON = 24                # game updates looked ahead: enough to walk out of a blast
 COMMIT = 2                  # updates the move is held for before a follow-up (one decision)
 FUSE_MIN = 48               # updates: troll bombs went off at age 49 to 77 (58 logged)
+FUSE_MIN_OWN = 42           # the player's own at age 44-45 (46 logged)
 SHOT_MARGIN = 4.0           # extra world units around each kind of danger
 BODY_MARGIN = 5.0
 FIRE_MARGIN = 3.0
@@ -143,11 +144,12 @@ class Dodger:
         blasts = []
         for b in raw.get("bombs", []):
             r = S.BOMB_BLAST_RADIUS * (b.get("radius_mult") or 1.0) + BLAST_MARGIN
+            fuse = FUSE_MIN_OWN if b.get("spawner") == PLAYER_TYPE else FUSE_MIN
             if near(b["x"], b["y"], b["vx"], b["vy"], r):
                 slide = (_T if b.get("var") == BOMB_SUPERTROLL
                          else (1 - BOMB_FRICTION ** _T) / (1 - BOMB_FRICTION))
                 track = np.stack([b["x"] + b["vx"] * slide, b["y"] + b["vy"] * slide], -1)
-                blasts.append((track, r, b.get("age", 0) + _T >= FUSE_MIN))
+                blasts.append((track, r, b.get("age", 0) + _T >= fuse))
         if blasts:
             out.append(_discs(blasts))
         if only_bombs:

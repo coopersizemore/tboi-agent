@@ -25,7 +25,7 @@ DAMAGE_FAKE = 1 << 21
 DAMAGE_NO_PENALTIES = 1 << 28
 
 SELF_INFLICTED = DAMAGE_CURSED_DOOR | DAMAGE_IV_BAG | DAMAGE_CHEST
-ROOM_SACRIFICE, ROOM_DEVIL = 13, 14
+ROOM_SACRIFICE, ROOM_DEVIL, ROOM_BLACK_MARKET = 13, 14, 22
 ENTITY_SLOT = 6
 
 
@@ -38,7 +38,8 @@ def classify(flags: int, room_type: int, source_type: int | None = None) -> str:
     if flags & DAMAGE_NO_PENALTIES:
         if flags & SELF_INFLICTED:
             return "intentional"
-        if flags & DAMAGE_SPIKES and room_type in (ROOM_SACRIFICE, ROOM_DEVIL):
+        if flags & DAMAGE_SPIKES and room_type in (
+                ROOM_SACRIFICE, ROOM_DEVIL, ROOM_BLACK_MARKET):
             return "intentional"
     return "hit"
 

@@ -103,6 +103,14 @@ class Controller:
         command; a dict {"name": ..., "args": {...}} is a mod command (e.g. catalog)."""
         return []
 
+    def presses(self) -> list[str]:
+        """Buttons to press once with the last act: "bomb", "item", "pillcard" (mod 0.4+)."""
+        return []
+
+    def decisions(self) -> list[dict]:
+        """Strategic decisions since the last call, for the session's decisions.jsonl."""
+        return []
+
     def user_command(self, line: str) -> bool:
         """Handle a line typed into the terminal; False if it isn't ours."""
         return False
@@ -426,6 +434,10 @@ class Bridge:
             self.controller.observe(msg)
             self.takeover_steps += taking
 
+        for line in self.controller.decisions():
+            if self.logger:
+                self.logger.log_decision({**line, "frame": frame, "step": msg.get("step", 0),
+                                          "episode": self.episode})
         if self.logger:
             self.logger.log_step(obs, (move, shoot, 0), {
                 "frame": frame or 0, "step": msg.get("step", 0), "episode": self.episode,
@@ -441,6 +453,8 @@ class Bridge:
             time.sleep(self.delay_ms / 1000)   # simulate a slow policy
         act = {"v": S.SCHEMA_VERSION, "t": "act", "frame": frame,
                "move": move, "shoot": shoot, "use_active": 0}
+        if not taking and (press := self.controller.presses()):
+            act["press"] = list(press)
         if self.takeover:
             act["takeover_armed"] = True   # the mod lets a key press through at once
         if taking:

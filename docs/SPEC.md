@@ -142,7 +142,7 @@ The bridge sets the mode. **As built (M5 prep, 2026-12-19):** takeover is a brid
 ### 5.2 Callbacks
 Names and signatures confirmed against the game's `resources/scripts/enums.lua` and IsaacDocs (details in `docs/spikes.md`).
 - `MC_POST_UPDATE` (game logic, 30 updates/s; not called while paused): runs the decision loop every `DECISION_INTERVAL` updates ([DEFAULT] 2).
-- `MC_INPUT_ACTION (entity, InputHook, ButtonAction)`: input override. In `control` mode, return the agent's action for movement and shooting `ButtonAction`s 0–7 (`ACTION_LEFT/RIGHT/UP/DOWN`, `ACTION_SHOOTLEFT/RIGHT/UP/DOWN`): a boolean for `IS_ACTION_PRESSED` / `IS_ACTION_TRIGGERED`, a float in [0,1] for `GET_ACTION_VALUE`. In `control` mode also return "not pressed" for the player's `ACTION_BOMB`, `ACTION_ITEM`, `ACTION_PILLCARD` and `ACTION_DROP`, so the human can't fire them by accident (spike 2 found the spacebar still used the active item); the mid level takes these over when it uses bombs. Return `nil` for everything else so menus and pause still work. It fires on every input poll (~1,470 calls/s), so it must only return a cached action. `entity` can be nil. Overrides do **not** affect mod code that reads `Input.*`, so `takeover` mode can read the human's keys while the agent's action is injected.
+- `MC_INPUT_ACTION (entity, InputHook, ButtonAction)`: input override. In `control` mode, return the agent's action for movement and shooting `ButtonAction`s 0–7 (`ACTION_LEFT/RIGHT/UP/DOWN`, `ACTION_SHOOTLEFT/RIGHT/UP/DOWN`): a boolean for `IS_ACTION_PRESSED` / `IS_ACTION_TRIGGERED`, a float in [0,1] for `GET_ACTION_VALUE`. In `control` mode also return "not pressed" for the player's `ACTION_BOMB`, `ACTION_ITEM`, `ACTION_PILLCARD` and `ACTION_DROP`, so the human can't fire them by accident (spike 2 found the spacebar still used the active item). Since mod 0.4.0 the agent can press the first three itself: `act.press` lists any of `bomb`, `item`, `pillcard`, held for that decision step and "triggered" for its first update only. [VERIFY] in the game. Return `nil` for everything else so menus and pause still work. It fires on every input poll (~1,470 calls/s), so it must only return a cached action. `entity` can be nil. Overrides do **not** affect mod code that reads `Input.*`, so `takeover` mode can read the human's keys while the agent's action is injected.
 - `MC_ENTITY_TAKE_DMG (entity, amount, flags, source: EntityRef, countdownFrames)` filtered to `ENTITY_PLAYER`: called **before** damage is applied; for players `amount` is in half-hearts. Always return `nil`: any other value cancels the damage or skips later callbacks. [VERIFY] whether it fires for hits that Holy Mantle or invincibility frames then block (§13).
 - `MC_POST_NEW_ROOM`, `MC_POST_NEW_LEVEL` (fires after the new room's callback), `MC_POST_GAME_STARTED (continued)`, `MC_POST_GAME_END (gameover)`: lifecycle events.
 - Human input capture for `record` mode: `Input.IsActionPressed(action, controllerIndex)`. The keyboard's index changed across Repentance+ patches (0 before 1.9.7.19, −2 in 1.9.7.19, both −2 and 0 since 1.9.7.20; `player.ControllerIndex` may read 4294967294 for keyboard; −1 checks all controllers). Spike 2: on this install `ControllerIndex` reads 4294967294 for the keyboard, and indexes `ControllerIndex`, 0 and −1 all returned the same keyboard state. **Use `player.ControllerIndex`.**
@@ -160,6 +160,8 @@ Each decision step, build the raw observation (§7.1) from the vanilla API: play
 - Room: `variant`/`subtype` (layout id, usable with `goto`), `curses`, `bosses_alive`, `difficulty`.
 
 Why (from the 37 hits in the M1 demos plus the bot's first floor run): every projectile and contact hit had its source visible, but an exploding projectile (no flag info), a Boom Fly's death explosion (needs identity), leaping enemies (no airborne/attack state) and a blood donation machine (not extracted) were not explained by the observation. Devil-deal payments arrive as `SPIKES | NO_PENALTIES` in a devil room and are classified intentional.
+
+**Added in mod 0.4.0 (raw only, schema unchanged):** player `golden_key`, `golden_bomb` (S16), `can_red`, `can_soul` (can he pick such hearts up), `pill_effect` (only once the pill is identified); pickup `pill_effect` (likewise); pedestal `touched` and `blind` (it shows "?": found by comparing its sprite with the question mark's, since vanilla has no call for it); room `grid_idx` (the cell of the floor map).
 
 The M3 schema review (v5, 2026-12-17) decided which of them enter the policy input; see §7.1. The rest stay raw-only.
 
@@ -193,12 +195,12 @@ In `MC_ENTITY_TAKE_DMG`, emit an event with the frame, amount, flags, source typ
 |---|---|---|
 | `hello` | mod → py | game version, `repentogon` flag and version, mod version, schema version |
 | `obs` | mod → py | raw observation (§7.1), `mode`, `timeout` flag, and in `record`/`takeover` mode the human action |
-| `act` | py → mod | `{move: 0-8, shoot: 0-4, use_active: 0-1}` (`use_active` is masked off until M6) |
+| `act` | py → mod | `{move: 0-8, shoot: 0-4, use_active: 0-1}` (`use_active` is masked off until M6), plus an optional `press` list (`bomb`, `item`, `pillcard`; from `Controller.presses()`, never sent while the human has taken over) |
 | `cmd` | py → mod | command name and arguments (§5.5) |
 | `event` | mod → py | damage, room entered, room cleared, level entered, death, run end |
 
 - A schema version mismatch on `hello` is a hard error.
-- `bridge/logger.py` writes episodes as compressed `.npz` chunks (encoded arrays) plus a JSONL sidecar (raw messages, events) under `data/demos/<date>/`.
+- `bridge/logger.py` writes episodes as compressed `.npz` chunks (encoded arrays) plus JSONL sidecars (raw messages and events; strategic decisions, §10) under `data/demos/<date>/`.
 
 ---
 
@@ -290,7 +292,7 @@ Active item ID and charge are already in the observation, so enabling `use_activ
 | Charge | `WeaponType` values `WEAPON_BRIMSTONE`, `WEAPON_KNIFE`, `WEAPON_MONSTROS_LUNGS`, `WEAPON_TECH_X`, `WEAPON_SPIRIT_SWORD` (from `enums.lua`). Chocolate Milk has **no** weapon type: it charges normal tears, so detect it with `HasCollectible`. [VERIFY] whether `WEAPON_BONE`, `WEAPON_NOTCHED_AXE`, `WEAPON_URN_OF_SOULS` and `WEAPON_UMBILICAL_WHIP` need charge handling. | `weapon_type = charge` plus `charge_level`. Hold a direction to charge, `none` to release. Vanilla `charge_level` may need approximating ([VERIFY] what's readable); REPENTOGON exposes `Weapon:GetCharge()` (§4.3). |
 | **Blocklisted** | Marked (an item, no weapon type: `HasCollectible`), Ludovico Technique (`WEAPON_LUDOVICO_TECHNIQUE`), Epic Fetus (`WEAPON_ROCKETS`) | The high level never picks these up. If one is forced on the bot (dice room, D4 and similar), switch to a scripted fallback combat mode and flag the episode in eval. |
 
-If Isaac starts with **the D6** (unlocked on the save), the high level may reroll blocklisted pedestals.
+If Isaac starts with **the D6** (unlocked on the save), the high level rerolls pedestals worth little to this bot, blocklisted ones included (§10.1.3).
 
 The weapon-type classification lives in the TOML config (stdlib `tomllib`, no extra dependency), checked through the adapter (`player:HasWeaponType(WeaponType.X)`, which exists in vanilla, or REPENTOGON's `Weapon:GetWeaponType()`).
 
@@ -308,6 +310,8 @@ Each decision step, classify the room into one mode. **Prefer direct API signals
 | `NAVIGATE` | Room clear (or no doors locked by combat), target door chosen by the high level | Scripted: A* to the target door |
 | `BLOCKED` | A* to the target needs a shootable obstacle (poop, fire) | Scripted: line up and shoot it, then `NAVIGATE` |
 | `NEEDS_BOMB` | A* needs a bomb-only obstacle (rock, tinted rock, and similar) | Scripted bomb placement if bombs are available and the high level allows it; else ask the high level for another target |
+| `BOMB` (built 2026-12-22) | The high level's goal is a bomb (tinted rock, secret wall), or rocks block a required door | `agent/bombing.py`: walk to a spot in reach with a way out, press, get clear of the blast and any barrel it sets off, wait. A barrel whose blast opens the way is shot first, from 100+ units, before a bomb is spent. |
+| `USE` (built 2026-12-22) | An active, card or pill is worth using now | `agent/use_items.py`, rules in `agent/config/use.toml`; anything not listed there is never used. Fight items wait for a tough fight: one whose remaining enemies are likely to cost 0.75 half hearts, or 15% of his health if that is less (`agent/danger.py`; the cost per enemy type is learned from the logs, `agent/config/danger.toml`). Those that damage the whole room also wait while an enemy they would blow up is within 3 tiles |
 | `CLEANUP` | Room clear, collectible pickups present | Scripted: path to worthwhile pickups (the high level sets the policy, for example skip hearts at full HP), then `NAVIGATE` |
 | `STUCK` | Timeout in any mode, or no progress | Log it, try a fallback (random walk plus shooting), and count it as a failure in eval |
 
@@ -322,37 +326,57 @@ Each decision step, classify the room into one mode. **Prefer direct API signals
 - **Approach** (`agent/firing.py`, 2026-12-22): when the fighter stalls (4 s on one tile, or 15 s of hurting nothing), the controller walks to a reachable tile lined up with an enemy, in tear range and preferably 5+ tiles from all of them, and shoots from there until it is dead or 10 s pass. After 3 approaches in a row that hurt nothing it walks right up to the nearest enemy, dodging only bombs (never stuck). Enemies that can never be hurt are left alone.
 - **Dodging without the fighter** (`agent/dodge.py`, 2026-12-22): in cleared rooms, on the way to a plate, and in `approach` and `stuck`, `Dodger` checks the scripted move against shots, bombs, bodies, fires and lasers 24 updates ahead. It keeps the move unless nothing safe can follow it. Off during timed spike crossings. After 45 dodged steps for one pickup it gives the pickup up; after 300 in a room it only dodges bombs. Logged as `dbg.dodge` = [wanted, played].
 
-[VERIFY] with real data how often required paths actually need bombs; this sets the priority of `NEEDS_BOMB`.
+- **Red hearts:** a heart most of which would be wasted is left and remembered, unless health is low. The bar drops as the floor runs out (`HEART_NEED`: 3 half hearts while exploring, 4 with the boss next, any when leaving), and a heart counts by what he could ever use, so with one container a double heart isn't kept for later.
+
+[VERIFY] with real data how often required paths actually need bombs. In a replay of the 100-run endless eval, rocks had to be cleared for a required door about 8 times.
 
 ---
 
 ## 10. High level (`agent/strategy/`)
 
-**Approach (decided 2026-12-22; not built yet): an LLM writes the strategy offline, it doesn't play it.** During a run, a deterministic planner lists the legal options, scores them and takes the best. The knowledge behind the scores is written ahead of time with Claude Code and committed as data. No paid API, and no LLM call during play unless the gate in M7 (§16) is passed. The options compared and the evidence are in `reports/Agent strategy - options and recommendation.md`.
+**Approach (decided 2026-12-22; the interface is built, the scoring planner isn't): an LLM writes the strategy offline, it doesn't play it.** During a run, a deterministic planner lists the legal options, scores them and takes the best. The knowledge behind the scores is written ahead of time with Claude Code and committed as data. No paid API, and no LLM call during play unless the gate in M7 (§16) is passed. The options compared and the evidence are in `reports/Agent strategy - options and recommendation.md`.
 
-**Today's code is still the scripted v0:** explore all reachable normal rooms, then treasure room, then boss. Take every non-blocklisted item, skip devil and angel deals, avoid curse rooms and intentional damage. Its interface (`agent/strategy/base.py`) has only `reset`, `goal` and `report`, and the mod blocks the bomb, active-item and card buttons in control mode (`mod/input.lua`).
+**Today's code is still the scripted v0:** explore all reachable normal rooms, then treasure room, then boss. Take every non-blocklisted item, skip devil and angel deals (since S6: §10.1.4), avoid curse rooms and intentional damage. These rules are now `RulesChooser` (`agent/strategy/rules.py`), the first chooser behind the interface below.
 
-**Planned interface.** The planner sits behind `Strategy`, so the other tiers don't change:
+**Errands (built 2026-12-22, offline only).** In cleared rooms v0 may leave its route for: a tinted rock, a secret-room wall, or a red heart in a room already left (`ScriptedStrategy._errands` lists them; at most `ERRAND_BUDGET` = 2,700 steps, 3 minutes, per floor). Mostly after exploring; hearts at once at 3 half hearts or less. When only unreachable doors are left, it tries them again and clears rocks. `FloorMap` keeps the last view of every room for this. Secret rooms are guessed from the visited rooms' walls (`agent/secrets.py`): a cell needs 3 touching rooms, at most 2 tries per floor, and one bomb is kept. The mod's hidden doors are filtered out of the map before any decision (`python -m tools.secret_eval` scores guesses against them). `--no-abilities` turns all of this and the button presses off; the room eval always runs without them, so its baselines stay valid.
+
+**Interface (built 2026-12-22, S10; `agent/strategy/options.py`).** The bot lists the legal options, a chooser picks one, the bot carries it out:
 
 ```python
 @dataclass
 class Option:
-    skill: str                # "take", "reroll", "buy", "bomb", "goto", "use_active", "skip"
+    skill: str                # "goto", "take", "reroll", "use", ...
     args: dict
-    cost: Resources           # coins, bombs, keys, half hearts, seconds
-    gain: dict[str, float]    # e.g. {"heal": 2} or {"item": 41}
+    cost: dict[str, float]    # e.g. {"bombs": 1}
+    gain: dict[str, float]    # e.g. {"heal": 2}
+
+@dataclass
+class Decision:
+    kind: str                 # "route", "pedestal", "use"
+    state: dict               # everything else the choice may depend on
+    options: list[Option]
 
 class Chooser(Protocol):
+    name: str
     def choose(self, d: Decision) -> tuple[int, str]: ...   # option index, reason
 ```
+
+| Kind | Menu | Built by |
+|---|---|---|
+| `route` | `goto` a room, `bomb` a rock or wall, `open` a chest, `unlock` a key block, `reach` pickups behind rocks, `trapdoor`, `wait`; errands carry `errand`, retried doors `breach` | `ScriptedStrategy` |
+| `pedestal` | `take`, `reroll`, `leave`: one decision per free pedestal (`this`), with all of them in `state.items` and their value (§10.1.3). Taking comes before rerolling | `RoomController._pedestals` |
+| `offer` | `buy` one thing, `reroll`, `leave`: everything with a price in a cleared room is in `state.offers`; only what he can pay within the limits is an option (§10.1.4) | `RoomController._offers` |
+| `use` | `use` the active, card or pill (`due`: why `use.toml` says now), `hold` | `ItemUser.menu` |
+
+A new chooser goes in with `AgentController(chooser=...)`. `Decider` asks it only when the decision has changed, so it must depend on the `Decision` alone; an invalid index means the last option (wait, leave, hold). Not on a menu yet: which hearts, coins, trinkets, cards and pills to pick up (still `ItemPolicy.wants`). `cost` and `gain` are filled in only where they are known; the rules don't use them.
 
 - **A decision is a menu.** Every chooser (v0's rules, the planner, a possible LLM) picks from the same list of legal options, so none can choose an illegal or invented action. A new ability adds options and leaves the existing logic alone.
 - **One unit.** Scores are in expected half hearts: value gained − resources spent − health risked − time spent. The blocklist (§8) removes options before scoring.
 - **Skills report back.** Each skill checks that it can start, has a time limit, and says whether it worked. Two failures blacklist that target for the floor [DEFAULT]. Combat always interrupts.
-- **Every decision is logged:** state, options, scores, choice and reason. Reviews, tuning and any LLM comparison use this log.
-- **Fair map knowledge** (user's decision, D4 in `docs/TASKS.md`). The planner uses only what a player could see. The mod's door data also shows secret rooms the bot hasn't found; that is logged for scoring, not used to decide.
+- **Every decision is logged:** state, options, scores, choice and reason, in the session's `decisions.jsonl` (about 7 MB per 100 endless runs), with `outcome` lines for doors that failed and bombs. A `use` decision, or a `route` one in a room that isn't cleared, is logged only when the choice changes. `python -m tools.decisions` summarizes a session, puts its menus to today's rules, draws a blind sample for review, and replays older sessions.
+- **Fair map knowledge** (user's decision, D4 in `docs/TASKS.md`). The planner uses only what a player could see. The mod's door data also shows secret rooms the bot hasn't found; that is logged for scoring, not used to decide. The same goes for items that show "?" (Curse of the Blind, some treasure rooms): `World.pickups` gives them the id `HIDDEN`, so no rule and no decision log sees the real one.
 
-### 10.1 Item awareness and build strategy (design, 2026-12-21; not started)
+### 10.1 Item awareness and build strategy (design, 2026-12-21; the value table is built, the rest not started)
 
 Goal: the bot knows which items it holds, uses them well, and avoids items that would weaken its build. A sim model for each of the ~730 collectibles doesn't scale. Item knowledge is instead split by timescale, and each tier gets the kind it can use:
 
@@ -379,8 +403,26 @@ What an item is worth depends on whether this bot can use it more than on its ge
 - **Targeted:** forced-item room challenges (the same rooms with and without `giveitem`) for single items whose value matters and is in doubt. Prioritize by how often they appear in treasure and boss pools.
 - Measured corrections belong to a fighter checkpoint. A new policy starts from its predecessor's and is re-measured on the most common families.
 - The hand-written blocklist (§8) stays, and overrides the table.
+- **Built 2026-12-22 (S11), with the user's corrections of 2026-12-23.** `agent/config/item_values.toml` has all 721 items, 0-10, written from the descriptions alone. `agent/item_values.py` adjusts for the state (flying already, no space for hearts, nearly dead) and `ValueChooser` (`agent/strategy/rules.py`) decides: take what is worth 1 or more, reroll below 4, swap an active for one worth 2 more, take the best of a choose-one group. An unseen item counts as 4. The average over logged pedestals is 3.5 in treasure rooms and 5.2 after bosses. When to use an active stays in `use.toml`; one that isn't listed there is worth 1 at most, unless holding it helps (S15 lists strong ones that still need a skill). A one-use active (`once`) doesn't count as a swap: he uses it where he found it and takes the old one back. Void and Abyss work like rerolls, but Void waits while another active lies there, since it would set that off at every use. Combinations with what he already holds aren't looked at, since the held items aren't reported yet (§10.1.1).
 
 #### 10.1.4 High-level decisions
+- **Chests, and bombs and keys for pickups, built 2026-12-23 (S16), not yet tried in the game.** `agent/loot.py` lists per room (this one, or a cleared one as remembered) what a bomb or key could get him: `chest` (golden, old, eternal, mega with keys to spare; red unless one troll bomb could kill him), `stone` (bomb it), `reach` (bomb or shoot the way to pickups behind rocks, 2 bombs at most) and `block` (key blocks). It adds up everything the opening gives, in the points of `item_values.toml` and `shop.toml`, less what the bombs or keys are worth (`agent/config/loot.toml`). Keys for locked treasure rooms and a wanted shop are kept (`Shopping.spare_keys`), and one bomb is, unless a good item is at stake. With a golden key or bomb these cost nothing on that floor, so any gain is enough (user): also more secret walls, shopkeepers and the donation machine. Brown and wooden chests are walked into like pickups; spiked chests and mimics are walked around.
+- **Buying and deals, built 2026-12-23 (S6), not yet tried in the game.** `agent/shopping.py` turns everything with a price into facts, tries every set he can pay for (8 offers, 256 sets at most) and buys the first of the best one, then decides again. Numbers are in `agent/config/shop.toml`, in the points of `item_values.toml`: items by their value, hearts by how little health he has, a key or bomb more when something known needs one, minus a little per coin and much per container.
+  - *Paying with health* (user's decisions): 2 full hearts must be left, soul hearts included; 1 for an item worth 9-10; 3 from Depths on. Never for an item worth less than 5 [DEFAULT], nor for one he can't see. Price codes he pays are in `HEALTH_PRICES`; others (spikes, the soul) are left alone.
+  - *Item or heart* (user): the best item worth 6+ first if he has more than 2 hearts, even where a lesser one would cost less health; otherwise hearts first.
+  - *Going there:* errands `shop` and `deal`. An unseen shop with 5+ coins, or 3+ when missing red health, before the boss (at once when nearly dead). Up to Depths he explores until he has found the shop, before the boss and again before leaving the floor; a locked one only with a key the treasure room doesn't need. A devil or angel room always, once the boss is dead. Back to a seen one if it now offers at least 1.5 points.
+  - *Not walking into deals:* priced things cost extra in path planning, and random unsticking moves avoid deals.
+  - *D6 on things for sale* (from the boss stage on): the new item comes at its own price (user), so only if he could pay the usual one. Poor items are rerolled rather than bought.
+  - *Bombs* (user): a shopkeeper in the room he is in, secret rooms included, when a bomb is left over after one in reserve and one per tinted rock known. The donation machine when he has 1.5 hearts or less and is short of coins for a heart here, or for an item worth 8+ at most 8 coins out of reach. One try each, after buying.
+  - Not built: giving to donation machines, black markets by trapdoor. Greed locks the room, so he is fought like anything else.
+- **Special rooms, machines and beggars, built 2026-12-23 (S14), not yet tried in the game.** `agent/rooms.py` says which rooms to go into, `agent/machines.py` what to give whom; numbers and the user's rules are in `agent/config/rooms.toml`, what the game does in `.claude/skills/isaac-game-knowledge/references/special-rooms.md`. They are errands before the boss or before leaving the floor.
+  - *Whole floor first* (user: more items, shorter fights): with 3+ hearts he explores every room before the boss. `[floor] explore_from = 99` turns it off. Floors get longer.
+  - *Curse:* 2 hearts left after both doors, and 3 once the red hearts lying around are used. No other route or errand leads through one. *Sacrifice:* only with health for at least 6 uses, never an 8th. *Challenge:* 4+ hearts, or 3+ when out of bombs or keys; boss challenge and boss rush only with a teleport (card, pill or active), used once the waves start. *Library, vault:* spare keys; in the library he touches books until he has had 3 and takes his own active back. *Planetarium:* like a treasure room. *Arcade:* 20+ coins or 3+ bombs. *Bedroom:* 3+ bombs, and 2+ hearts missing or no red containers.
+  - *From inside a secret room* he bombs through to a curse room (free entry), a challenge room, or a locked room he has no key for.
+  - *Machines:* beggars, and the battery bum when there is something to charge, keep 15 coins until Depths II. Blood machine, devil beggar and confessional get only health that red hearts lying around would give back (the blood machine also what a good shop item is short of). The fortune teller plays with 25+ coins or nearly dead. The restock machine rerolls poor items outside shops. A golden key or bomb goes to the key master or bomb bum last. A spare bomb for slot, blood and fortune machines and beggars he isn't playing.
+  - *Ways out:* the trapdoor of an error room or black market. A crawl space's hatch is walked around; if he falls in, he goes back to where he came in and up.
+  - *Hidden from the bot now* (fair knowledge): miniboss rooms look like normal ones until visited, and walls inside secret rooms are walls.
+  - Not built: entering crawl spaces and moving in them (needs a recording), what is under a bedroom's carpet, dice rooms, the crane (its prize isn't in the data), free uses while invincible.
 - **Item choices** (take, skip, reroll, buy, deal, swap the active) are options for the planner (§10), scored with the value table and the current build. Swap the active item only for a clear gain: 40 of 100 endless runs swapped away the D6 they started with, often for a quality-0 item. None could use it, because the mod blocks the button.
 - **Active items:** when to fire one is decided by the high level or the room controller, from the table's "when to use" entry; executing it is one button press ([VERIFY] that injected presses of the bomb, active and card buttons work). Only actives that need aiming or timing inside a fight go through the learned `use_active` head (§7.3 allowlist, extended by measured value).
 
@@ -563,7 +605,7 @@ tboi-agent/
 │   ├── spikes.py, dodge.py       # timed spike crossings; dodging while the fighter is off
 │   ├── firing.py                 # where APPROACH shoots from
 │   ├── damage.py
-│   ├── strategy/{base.py, scripted.py}
+│   ├── strategy/{base.py, scripted.py, options.py, rules.py}
 │   ├── baseline_combat.py        # scripted combat bot (M2)
 │   ├── world.py, physics.py, navigation.py   # world model, fitted movement model, path following
 │   ├── controller.py, run.py     # AgentController (walk/fight/play tasks) and its CLI
@@ -902,8 +944,8 @@ Builds §10. It doesn't depend on M6 and can start before it. Status and evidenc
 
 | Step | What | Done when |
 |---|---|---|
-| 1 | Decision log and the option/planner interface [S10], floor memory [S7], with v0's behavior as the first chooser | Same choices as v0 in replayed logs |
-| 2 | Mod command to press the bomb, active and card buttons [S1] | Works in the fake-game tests and once in the real game |
+| 1 | Decision log and the option/planner interface [S10], floor memory [S7], with v0's behavior as the first chooser | Same choices as v0 in replayed logs: **yes** (2026-12-22, all 523,885 steps of the 100-run endless eval) |
+| 2 | Mod command to press the bomb, active and card buttons [S1] | Works in the fake-game tests (yes, 2026-12-22) and once in the real game (not yet) |
 | 3 | Written item table (§10.1.3); take, skip or reroll with the D6; no junk swaps [S11, part of S2] | 100 runs: D6 kept unless the swap is better, and average quality of items taken goes up |
 | 4 | Hearts: go back for them, buy them, heal before the boss [S5, S6] | Health at floor start goes up |
 | 5 | Bombs on tinted rocks, blocked routes and secret rooms; cards and pills; special rooms [S3, S4, S9, rest of S2] | Each judged on its own number |

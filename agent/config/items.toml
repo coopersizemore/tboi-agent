@@ -2,16 +2,17 @@
 # from the game's resources/scripts/enums.lua; names are in the comments.
 
 [rooms]
-# Room types the bot enters (RoomType): DEFAULT 1, TREASURE 4, BOSS 5.
-# M2 skips shops, secret, curse, sacrifice, devil/angel and challenge rooms.
-allowed = [1, 4, 5]
+# Room types the bot always enters (RoomType): DEFAULT 1, TREASURE 4, BOSS 5, MINIBOSS 6 (it
+# can't tell beforehand). With abilities on, the others are errands: rooms.toml, shop.toml.
+allowed = [1, 4, 5, 6]
 
 [pickups]
 # PickupVariant values worth walking over once the room is clear.
 # COIN 20, KEY 30, BOMB 40, CHEST 50 (plain, opens on touch), PILL 70,
-# GRAB_BAG 69, LIL_BATTERY 90, TAROTCARD 300, TRINKET 350.
+# WOODEN CHEST 56 (likewise; the other chests are errands, agent/loot.py), GRAB_BAG 69,
+# LIL_BATTERY 90, TAROTCARD 300, TRINKET 350.
 # Hearts (10) are handled separately: red ones only when missing health.
-take = [20, 30, 40, 50, 69, 70, 90, 300, 350]
+take = [20, 30, 40, 50, 56, 69, 70, 90, 300, 350]
 # HeartSubType values that heal red health: FULL 1, HALF 2, DOUBLEPACK 5, SCARED 9.
 red_hearts = [1, 2, 5, 9]
 # Other hearts (soul, black, eternal, golden, bone, ...) are always taken,
@@ -55,6 +56,7 @@ blocklist = [
   395,  # TECH_X: charge shot
   475,  # PLAN_C: kills the player a few seconds after use (already kept out of room suites)
   579,  # SPIRIT_SWORD: melee charge
+  593,  # MARS: a double tap dashes, which he can't steer (the user's call, 2026-12-23)
   597,  # NEPTUNUS: charge shot
   643,  # REVELATION: charge beam
   678,  # C_SECTION: charge shot

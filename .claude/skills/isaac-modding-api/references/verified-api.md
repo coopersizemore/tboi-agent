@@ -23,6 +23,15 @@ Checked against IsaacDocs (rep) and the installed `enums.lua` on 2026-12-16 unle
 | ItemConfig (2026-12-18) | `Isaac.GetItemConfig():GetCollectible(id)` → ItemConfigItem or nil: `ID`, `Type` (ItemType), `Name` (a `#..._NAME` key in Repentance, not the shown name), `Hidden`, `Quality` 0-4, `Tags`, `HasTags(ItemConfig.TAG_QUEST)` (TAG_QUEST = 1<<15). `GetCollectibles()` is broken (userdata): loop ids up to `CollectibleType.NUM_COLLECTIBLES - 1` (733 in enums.lua) | IsaacDocs |
 | Isaac | `GetScreenWidth()`, `GetScreenHeight()` (floats, no unit notes), `RenderText`, `WorldToScreen`, `GetScreenPointScale()` (1 or 2), `ExecuteCommand`, `GetRoomEntities()`, `GetPlayer(0)` | |
 
+## Added for mod 0.4.0 (2026-12-22; docs and fake game only, not yet seen in the game)
+
+- `EntityPlayer:CanPickRedHearts()`, `CanPickSoulHearts()`, `HasGoldenKey()`, `HasGoldenBomb()`.
+- `Game():GetItemPool():IsPillIdentified(color)`, `GetPillEffect(color, player)`. Send the effect only when identified (fair knowledge).
+- `RoomDescriptor.GridIndex`: for an LTL room, the missing quadrant, i.e. the bounding box's top left.
+- `EntityPlayer:GetPocketItem` is documented as broken.
+- `EntityPickup.Touched`: the collectible was picked up once before (a swapped-out active).
+- `Sprite()`, `Load`, `ReplaceSpritesheet` (then `LoadGraphics`), `SetFrame(animation, frame)`, `GetTexel(samplePos, renderPos, alphaThreshold, layer)` returning a `KColor`. `EntityPickup:IsBlind` is REPENTOGON only.
+
 ## Enum values used in code
 
 - EntityType: PLAYER 1, TEAR 2, FAMILIAR 3, BOMB 4, PICKUP 5, SLOT 6, LASER 7, PROJECTILE 9, FIREPLACE 33, EFFECT 1000.

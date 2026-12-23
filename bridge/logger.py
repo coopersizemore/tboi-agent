@@ -2,6 +2,8 @@
 
 A session directory holds:
 - `raw.jsonl.gz`: every message in both directions, with wall-clock time.
+- `decisions.jsonl`: the agent's strategic decisions, if it made any (agent/strategy/options.py;
+  read them with tools/decisions.py).
 - `chunk_00000.npz`, ...: stacked encoded observations (schema layout), the
   action taken at each step, and per-step metadata. One chunk per
   CHUNK_STEPS steps, written as it fills, so a crash loses little.
@@ -48,6 +50,7 @@ class DemoLogger:
         # write_raw=False: chunks only (tools/reencode.py copies the original raw log).
         self._raw = (gzip.open(self.dir / "raw.jsonl.gz", "at", encoding="utf-8")
                      if write_raw else None)
+        self._decisions = None         # opened at the first one
         self._chunk = 0
         self._buf: list[tuple[dict, tuple[int, int, int], dict]] = []
         self._writer: threading.Thread | None = None
@@ -60,6 +63,11 @@ class DemoLogger:
         self._raw.write(json.dumps({"dir": direction, "wall": wall, "msg": msg},
                                    separators=(",", ":")) + "\n")
 
+    def log_decision(self, line: dict) -> None:
+        if self._decisions is None:
+            self._decisions = open(self.dir / "decisions.jsonl", "a", encoding="utf-8")
+        self._decisions.write(json.dumps(line, separators=(",", ":")) + "\n")
+
     def log_step(self, obs: dict[str, np.ndarray], action: tuple[int, int, int],
                  meta: dict) -> None:
         self._buf.append((obs, action, meta))
@@ -71,6 +79,8 @@ class DemoLogger:
         """Write buffered steps as the next chunk, in the background unless `wait`."""
         if self._raw is not None:
             self._raw.flush()
+        if self._decisions is not None:
+            self._decisions.flush()
         if self._buf:
             buf, self._buf = self._buf, []
             path = self.dir / f"chunk_{self._chunk:05d}.npz"
@@ -90,6 +100,8 @@ class DemoLogger:
         self.flush(wait=True)
         if self._raw is not None:
             self._raw.close()
+        if self._decisions is not None:
+            self._decisions.close()
 
 
 def _write_chunk(path: Path, buf: list) -> None:
