@@ -1,6 +1,7 @@
 import { colorFor, groupedBars, hbars, lineChart } from "./charts.js";
 import { algoOf, filterOptions, focused, initFighters, isFocused, matchFilter, noteFighters, onFocusChange, picker } from "./fighters.js";
 import { esc, markdown } from "./md.js";
+import { createQueue } from "./queue.js";
 import { createReplay } from "./replay.js";
 
 // ------------------------------------------------------------------ helpers
@@ -39,6 +40,7 @@ const S = { commands: [], options: {}, schema: 0, jobs: [], job: null, ws: null,
 
 // ------------------------------------------------------------------ router
 const loaders = {};
+let queue = null;
 function route() {
   const [tab, q] = (location.hash.slice(1) || "control").split("?");
   const params = new URLSearchParams(q || "");
@@ -46,6 +48,7 @@ function route() {
   document.querySelectorAll(".tab").forEach(s => s.classList.toggle("active", s.id === "tab-" + tab));
   S.tab = tab;
   replay?.setActive(tab === "replay");
+  if (tab !== "queue") queue?.hide();
   (loaders[tab] || (() => {}))(params);
 }
 window.addEventListener("hashchange", route);
@@ -154,7 +157,12 @@ async function refreshJobs() {
   $("#joblist").onclick = e => { const d = e.target.closest("[data-id]"); if (d) openJob(d.dataset.id); };
   const g = S.jobs.find(j => j.game && (j.state === "running" || j.state === "stopping"));
   const b = $("#gamebadge");
-  b.hidden = !g;
+  const q = queue?.state(), playing = q?.runner.alive && q.runner.state === "playing" && q.jobs.find(j => j.status === "running");
+  b.hidden = !g && !playing;
+  if (!g && playing) {
+    b.innerHTML = `${esc(playing.title)}: ${esc(playing.name)} · <span class="badge ${q.runner.needs_you ? "warn" : "good"}">${q.runner.needs_you ? "needs you" : `${playing.done} of ${playing.units}`}</span>`;
+    b.onclick = () => go("queue");
+  }
   if (g) {
     const cls = { connected: "good", stalled: "warn", waiting: "", disconnected: "warn" }[g.game_state] ?? "";
     b.innerHTML = `${esc(g.title)} · <span class="badge ${cls}">${esc(g.game_state || g.state)}</span>`;
@@ -722,6 +730,10 @@ function renderInsights() {
   hbars($("#i-perf"), { title: "Mean game fps per session, last 30 (below 27 = the game was slow; check power mode and windowed)", format: v => v.toFixed(1),
     items: perf.map(p => ({ label: p.path, value: p.fps, color: p.fps < 27 ? "var(--bad)" : "var(--s1)" })) });
 }
+
+// ------------------------------------------------------------------ queue
+queue = createQueue($("#tab-queue"), { api, post, toast, policies: () => S.options.policies || [] });
+loaders.queue = () => queue.show();
 
 // ------------------------------------------------------------------ boot
 (async () => {

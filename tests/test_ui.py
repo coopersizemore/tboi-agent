@@ -347,3 +347,40 @@ def test_archived_items_leave_the_lists_and_show_in_their_own_section(tmp_path, 
     assert sess["kind"] == "demos" and sess["name"] == f"20260101-000000-v{old}"
     assert client.get("/api/run", params={"name": run["name"]}).json()["name"] == "old"
     assert client.get("/api/session/analysis", params={"path": sess["path"]}).status_code == 200
+
+
+def test_queue_api(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from eval import evalq
+    from tests.test_evalq import CONF
+    from ui.server import create_app
+    (tmp_path / "runs" / "new").mkdir(parents=True)
+    (tmp_path / "runs" / "new" / "best.npz").write_bytes(b"x")
+    monkeypatch.setattr(evalq, "git", lambda *a, **kw: "abc1234")
+    started = []
+    monkeypatch.setattr(evalq, "start_runner", started.append)
+    store = evalq.Store(tmp_path / "q", tmp_path, CONF)
+    client = TestClient(create_app(jobs.JobManager(tmp_path / "jobs", store), store))
+
+    def do(path, **body):
+        return client.post(f"/api/queue/{path}", json=body)
+
+    assert do("add", what="smoke", policy="runs/none").status_code == 400
+    ids = [do("add", what="smoke", policy="runs/new").json()["added"][0] for _ in range(2)]
+    assert do("job", id=ids[1], do="up").status_code == 200
+    assert do("job", id=ids[0], do="hold").status_code == 200
+    q = client.get("/api/queue").json()
+    assert [(j["id"], j["hold"]) for j in q["jobs"]] == [(ids[1], False), (ids[0], True)]
+    assert q["jobs"][0]["minutes_left"] == 12 and q["jobs"][0]["title"] == "Room check"
+    assert do("job", id="nope", do="hold").status_code == 404
+    assert do("job", id=ids[0], do="explode").status_code == 400
+    do("game", do="give")
+    assert client.get("/api/queue").json()["settings"] == {"paused": True, "give": "after_run"}
+    do("game", do="resume")
+    do("game", do="start")
+    assert len(started) == 1
+    # While the queue plays, the page's own game commands are refused.
+    evalq.write_json(store.home / "runner.json", {"time": time.time(), "state": "playing"})
+    r = client.post("/api/jobs", json={"command": "floors", "values": {}})
+    assert r.status_code == 400 and "queue" in r.json()["detail"]

@@ -80,6 +80,7 @@ class Suite:
 
 
 RANDOM = "random"      # stands in for a random seed until the game has picked it
+FRESH_STEPS = 300      # `finish` this early (20 s) drops the run instead of playing it out
 INIT_STALL_S = 2.0     # connected but no obs this long: a death screen or prompt
 
 
@@ -237,7 +238,12 @@ class EvalController(Controller):
             return True
         if line.strip() == "finish":
             self.stopping = True
-            print("stopping after this run")
+            fresh = self.state == "running" and self.steps < FRESH_STEPS
+            if self.pos == 0 and (fresh or self.state in ("restarting", "seeding")):
+                print("the next run had barely begun: stopping here")
+                self._done()
+            else:
+                print("stopping after this run")
             return True
         return self.agent.user_command(line)
 

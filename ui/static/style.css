@@ -166,3 +166,18 @@ tr.total td { border-bottom: 2px solid var(--border); }
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .seg button { border: none; border-radius: 0; padding: 4px 12px; }
 .seg button.on { background: var(--surface-2); font-weight: 600; }
+
+/* queue */
+.q-head { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.q-buttons { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.q-need { border-color: var(--warn); }
+.q-alert { background: color-mix(in srgb, var(--warn) 16%, transparent); padding: 8px 12px; border-radius: 6px; margin-bottom: 12px; }
+.q-bar { height: 8px; border-radius: 4px; background: var(--surface-2); margin: 8px 0 6px; max-width: 560px; overflow: hidden; }
+.q-bar i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+.q-job { display: flex; gap: 6px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
+.q-job:first-child, .q-verdict:first-child { border-top: none; padding-top: 0; }
+.q-verdict { padding: 12px 0; border-top: 1px solid var(--border); }
+.q-vs { margin: 8px 0 0; } .q-vs > div { margin-top: 3px; max-width: 75ch; }
+.q-vs details { margin-top: 4px; } summary { cursor: pointer; color: var(--text-2); }
+.q-field { display: block; margin: 10px 0 0; color: var(--text-2); } .q-field select, .q-field input { display: block; width: 100%; margin-top: 3px; }
+.q-check { display: block; margin: 10px 0; }

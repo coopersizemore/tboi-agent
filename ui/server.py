@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from bridge import schema as S
+from eval import evalq
 from ui import analysis, archived, catalog
 from ui.commands import BY_ID, COMMANDS, ROOT, display
 from ui.jobs import JobManager
@@ -27,8 +28,9 @@ SESSION_ROOTS = tuple(f"data/{k}" for k in catalog.SESSION_KINDS)
 EVAL_ROOTS = ("eval/results", "eval/baselines")
 
 
-def create_app(jobs: JobManager | None = None) -> FastAPI:
-    manager = jobs or JobManager()
+def create_app(jobs: JobManager | None = None, queue: evalq.Store | None = None) -> FastAPI:
+    store = queue or evalq.Store()
+    manager = jobs or JobManager(queue=store)
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -133,6 +135,54 @@ def create_app(jobs: JobManager | None = None) -> FastAPI:
             return
         await ws.close()
 
+    # ------------------------------------------------------------ eval queue
+
+    @app.get("/api/queue")
+    def queue_get():
+        return evalq.overview(store)
+
+    @app.post("/api/queue/add")
+    def queue_add(body: JsonBody):
+        try:
+            added = store.add(str(body.get("what", "")), str(body.get("policy", "")),
+                              body.get("options") or [])
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"added": [j["id"] for j in added], "uncommitted": evalq.uncommitted(store.root)}
+
+    @app.post("/api/queue/job")
+    def queue_job(body: JsonBody):
+        jid, do = str(body.get("id", "")), body.get("do")
+        acts = {"up": lambda: store.move(jid, -1), "down": lambda: store.move(jid, 1),
+                "hold": lambda: store.edit(jid, hold=True),
+                "release": lambda: store.edit(jid, hold=False),
+                "remove": lambda: store.remove(jid),
+                "judge": lambda: evalq.judge_again(store, jid)}
+        if do not in acts:
+            raise HTTPException(400, f"unknown action {do}")
+        try:
+            acts[do]()
+        except KeyError:
+            raise HTTPException(404, "no such job") from None
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"ok": True}
+
+    @app.post("/api/queue/game")
+    def queue_game(body: JsonBody):
+        """Who has the game: give (after this run), now, resume; or start the runner."""
+        do = body.get("do")
+        if do in ("give", "now"):
+            store.give(now=do == "now")
+        elif do == "resume":
+            store.resume()
+        elif do == "start":
+            if not store.runner()["alive"]:
+                evalq.start_runner(store.home)
+        else:
+            raise HTTPException(400, f"unknown action {do}")
+        return {"ok": True}
+
     # ------------------------------------------------------------ sessions, replay
 
     @app.get("/api/sessions")
@@ -176,6 +226,7 @@ def create_app(jobs: JobManager | None = None) -> FastAPI:
 
     @app.post("/api/evals/compare")
     def evals_compare(body: JsonBody):
+        from eval import budget, gauntlet, run_report
         from eval.aggregate import load_run, one_suite, report
         base, vs = body.get("base") or [], body.get("vs") or []
         if not base:
@@ -188,7 +239,19 @@ def create_app(jobs: JobManager | None = None) -> FastAPI:
             raise HTTPException(400, str(e)) from e
         cmd = "python -m eval.aggregate " + " ".join(base) + (
             " --vs " + " ".join(vs) if vs else "")
-        text = report(runs_a, runs_b)
+        dirs_a, dirs_b = ([catalog.resolve(p, EVAL_ROOTS) for p in g] for g in (base, vs))
+        try:
+            if any("gauntlet" in r for run in runs_a for r in run.results):
+                text = "\n".join(gauntlet.table(gauntlet.report(dirs_a, dirs_b or None)))
+                cmd = cmd.replace("eval.aggregate", "eval.gauntlet")
+            elif suite is None and dirs_b:      # full runs: whose part changed
+                a, b = (run_report.load_group(g).runs for g in (dirs_a, dirs_b))
+                text = "\n".join(budget.table(budget.compare(a, b)))
+                cmd = cmd.replace("eval.aggregate", "eval.budget")
+            else:
+                text = report(runs_a, runs_b)
+        except SystemExit:                      # no log of these runs, or another suite version
+            text = report(runs_a, runs_b)
         if suite:
             text = f"Suite: `{suite}`\n\n" + text
         return {"report": text, "command": cmd, "suite": suite}

@@ -131,6 +131,11 @@ COMMANDS: list[Command] = [
         params=[
             Param("suite", "--suite", "str", "eval/suites/basement.toml", source="suites"),
             Param("seeds", "--seeds", "int", 0, help="only the first N seeds (0 = all)"),
+            Param("seeds_from", "--seeds-from", "multi", [], source="evals",
+                  help="play the seeds of these earlier evals"),
+            Param("arm", "--arm", "lines", "", repeat_flag=True,
+                  help="instead of a policy: one NAME=POLICY[+beams] per line. Each plays every "
+                       "seed"),
             Param("harvest", "--harvest", "int", 0, help="harvest N seeds into the suite"),
             *POLICY,
             Param("no_log", "--no-log", "flag", False),
@@ -240,6 +245,33 @@ COMMANDS: list[Command] = [
             Param("vs", "--vs", "multi", [], source="evals", help="later runs to compare"),
         ],
         outputs="<first results dir, of vs if given>/run_report.md"),
+    Command(
+        "budget", "Health budget", "Data",
+        "Full runs split by who is responsible: health lost in fights (fighter), outside them "
+        "(controller), found (planner). With vs: what changed, pair by pair on shared seeds.",
+        module="eval.budget",
+        params=[
+            Param("results", None, "multi", [], source="evals", required=True),
+            Param("vs", "--vs", "multi", [], source="evals", help="later runs to compare"),
+        ]),
+    Command(
+        "gauntlet", "Gauntlet score", "Data",
+        "Runs of 8 rooms on one health bar: rooms cleared and health lost. Play it with Room "
+        "eval on eval/suites/gauntlet.toml (tick 'human' to set the mark yourself).",
+        module="eval.gauntlet",
+        params=[
+            Param("results", None, "multi", [], source="evals", required=True),
+            Param("vs", "--vs", "multi", [], source="evals", help="later evals to compare"),
+        ]),
+    Command(
+        "power", "How much to play", "Data",
+        "The smallest difference an eval of each size can show, and its cost. For sizing a new "
+        "protocol in eval/protocols.toml.",
+        module="eval.power",
+        params=[
+            Param("results", None, "multi", [], source="evals", required=True),
+            Param("vs", "--vs", "multi", [], source="evals", required=True),
+        ]),
     Command(
         "ledger", "Checkpoint ledger", "Data",
         "Every policy (parent, data, sim eval) and its pooled real-game results per "

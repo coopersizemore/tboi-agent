@@ -7,7 +7,15 @@ import json
 import pytest
 
 from agent.controller import AgentController
-from eval.run_eval import Arm, EvalController, Suite, make_arms, played_seeds, summarize
+from eval.run_eval import (
+    FRESH_STEPS,
+    Arm,
+    EvalController,
+    Suite,
+    make_arms,
+    played_seeds,
+    summarize,
+)
 from tests.fixtures import raw_obs
 
 SUITE = """# comment kept
@@ -205,11 +213,27 @@ def test_finish_stops_after_the_current_run(tmp_path):
     path.write_text(SUITE + "random_seeds = 5\n", encoding="utf-8")
     ec = EvalController(Suite.load(path), tmp_path)
     ec.act(raw_obs(), 1)
+    ec.take_commands()
+    ec.on_event(started("RAND 0001"))
+    ec.on_event(started("AAAA BBBB"))
+    for step in range(FRESH_STEPS):
+        ec.act(raw_obs(mode="control"), step)
     ec.user_command("finish")
-    assert ec.state == "restarting"
-    _play(ec, "AAAA BBBB")
+    assert ec.state == "running"                           # it has played a while: finish it
+    ec.on_event({"t": "event", "name": "game_end", "gameover": True})
     assert ec.state == "done" and len(ec.results) == 1
     assert "1" in (tmp_path / "summary.md").read_text(encoding="utf-8")
+
+
+def test_finish_drops_a_run_that_has_barely_begun(tmp_path):
+    path = tmp_path / "s.toml"
+    path.write_text(SUITE + "random_seeds = 5\n", encoding="utf-8")
+    ec = EvalController(Suite.load(path), tmp_path)
+    ec.act(raw_obs(), 1)
+    _play(ec, "AAAA BBBB")
+    assert ec.state == "restarting"                        # the next one, before anyone can type
+    ec.user_command("finish")
+    assert ec.state == "done" and [r["seed"] for r in ec.results] == ["AAAA BBBB"]
 
 
 def test_played_seeds_and_arm_specs(tmp_path):

@@ -244,7 +244,12 @@ class RoomEvalController(Controller):
             return True
         if cmd == "finish":
             self.stopping = True
-            print("stopping after this " + ("gauntlet" if self.gauntlet else "challenge"))
+            if self.state in ("restarting", "seeding"):    # nothing of it played yet
+                print("stopping here")
+                self.repeat = self.run
+                self._done()
+            elif self.state not in ("finishing", "done"):
+                print("stopping after this " + ("gauntlet" if self.gauntlet else "challenge"))
             return True
         return self.agent.user_command(line)
 
