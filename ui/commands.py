@@ -206,8 +206,8 @@ COMMANDS: list[Command] = [
         outputs="printed"),
     Command(
         "aggregate", "Pool / compare evals", "Data",
-        "Pool eval runs, and compare against another group with Fisher / permutation "
-        "tests. Use 3 runs per side; one 10-seed run is too noisy.",
+        "Pool eval runs, and compare against another group: room suites room by room, "
+        "floor evals with Fisher / permutation tests. Use 3 runs per side.",
         module="eval.aggregate",
         params=[
             Param("runs", None, "multi", [], source="evals", required=True),

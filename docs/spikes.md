@@ -283,3 +283,43 @@ From the 100-run endless eval (`20261222-014228-ppo-v22-200m`): 87 hits, 114 hal
 - **Eternal Fly (96):** about 3.3 units/update, but it reports velocity 0. Take speeds from positions.
 - **Sticky nickel** (coin subtype 6): can't be picked up; cost about 30 s or more in 7 rooms.
 - **`Dodger`, offline:** the controller walked through 3,864 logged cleared-room stretches (endless + deep) while the logged threats replayed. Before: 93 hits, 110 half hearts (the logs themselves: 96 hits). After: **26 hits, 39 half hearts**, with the same doors reached (3662 of 3665) and no extra time. Left over: spikes 13 (unchanged), Wall Huggers 10, three singles. The replayed threats don't react to him and bombs can't be pushed. Not yet confirmed in the game.
+
+## Paired room evals (2026-12-22)
+
+Task E1. `eval.aggregate --vs` now compares room suites room by room (`eval/paired.py`): each room's runs are averaged per side, a sign-flip test on the per-room differences gives p, and a bootstrap over rooms gives the 95% interval.
+
+**Why pooling failed.** Over 7 policies (v17 to v24) x 3 runs on rooms-wide, the variance of hits is 2.98 between rooms but 0.82 between repeats of one room (clears: 0.103 and 0.052). The pooled tests count the first as noise.
+
+**Measured power.** Method: resample the 15 runs of v19 to v24 per room, 1,000 simulated evals per line, then remove hits and turn failures into clears at the given rates. Share of evals with p < 0.05:
+
+| Design (rooms x runs per side) | True change | Clears: Fisher | Clears: paired | Hits: pooled permutation | Hits: paired |
+|---|---|---|---|---|---|
+| 59 x 3 | none | 0% | 3% | 0% | 4% |
+| 59 x 3 | +5 points, -10% hits | 11% | 39% | 1% | 36% |
+| 59 x 3 | +8 points, -20% hits | 58% | 74% | 34% | 91% |
+| 59 x 6 | +5 points, -10% hits | 37% | 69% | 8% | 63% |
+| 178 x 1 | +5 points, -10% hits | 11% | 40% | 1% | 35% |
+| 178 x 2 | +5 points, -10% hits | 39% | 74% | not run | 65% |
+| 178 x 3 | +5 points, -10% hits | 60% | 88% | 16% | 81% |
+
+(The pooled permutation column is from a first pass with 400 evals per line and 179 rooms.)
+
+- **3 runs of rooms-wide still miss a 5-point or 10% change about 6 times in 10.** "No clear difference" there means "not a big one". 80% power on such a change takes both wide suites x 3 (534 rooms).
+- **More rooms don't beat more repeats** for finding a difference: 178 x 1 and 59 x 3 have the same power. More rooms do make the result less tied to 59 particular rooms.
+- False alarms stay at or below about 5%, also with uneven runs (3 vs 1) and when two equal policies are each better in different rooms.
+- The interval covers the truth about 94% of the time, but 88% for hits on 11 boss rooms: read it as a bit too narrow there. If it excludes 0 while p is above 0.05, trust p.
+- Repeated looks (a 4th run because the first 3 were unclear) still raise the false-alarm rate; nothing corrects for that.
+
+**Past comparisons redone** (rooms-wide unless noted; all rooms):
+
+| Comparison | Clears | p (Fisher before) | Hits per room | p (pooled before) |
+|---|---|---|---|---|
+| v13 -> v22 | +6.8 points | 0.028 (0.243) | -0.61 (-0.91 to -0.34) | < 0.001 (0.005) |
+| v17 -> v22 | +3.9 points | 0.181 (0.432) | -0.29 (-0.52 to -0.08) | 0.011 (0.170) |
+| v20 -> v22 | +0.0 points | 1.000 (1.000) | -0.12 (-0.29 to +0.05) | 0.205 (0.579) |
+| v20 -> v22, rooms-wide + rooms-wide-train | +2.8 points | 0.202 (0.655) | -0.17 (-0.34 to -0.01) | 0.041 (0.344) |
+| v22 -> v24 | +0.6 points | 1.000 (1.000) | -0.02 (-0.19 to +0.14) | 0.840 (0.931) |
+| scripted -> v22 | +2.8 points | 0.525 (0.788) | -0.08 (-0.41 to +0.23) | 0.638 (0.762) |
+| v22 -> v22 with shield, rooms-wide-train | -4.2 points | 0.065 (0.428) | -0.07 (-0.28 to +0.14) | 0.583 (0.820) |
+
+Same direction as before in every case, no adoption changes. v22 over v20 is now supported on hits when both suites are used, though that is one of several comparisons looked at here.

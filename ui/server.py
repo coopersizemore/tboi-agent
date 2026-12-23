@@ -183,7 +183,7 @@ def create_app(jobs: JobManager | None = None) -> FastAPI:
         try:
             runs_a = [load_run(str(catalog.resolve(p, EVAL_ROOTS))) for p in base]
             runs_b = [load_run(str(catalog.resolve(p, EVAL_ROOTS))) for p in vs] or None
-            suite = one_suite(runs_a + (runs_b or []))
+            suite = one_suite(runs_a, runs_b)
         except (ValueError, OSError) as e:
             raise HTTPException(400, str(e)) from e
         cmd = "python -m eval.aggregate " + " ".join(base) + (

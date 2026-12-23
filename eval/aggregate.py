@@ -6,8 +6,11 @@
 
 Arguments are eval/results/<ts> directories or bare timestamps. A single 10-seed
 run is too noisy to rank policies (the M2 baseline scored 6/10, 3/10 and 2/10
-on the same commit and seeds), so compare pooled runs. `--vs` adds a two-sided
-Fisher exact test on seed successes and a paired per-seed table.
+on the same commit and seeds), so compare groups of runs. `--vs` compares two:
+- Room suites: room by room (eval/paired.py). Both groups may span the same several
+  suites (rooms-wide + rooms-wide-train: about 180 rooms instead of 59).
+- Floor evals: a two-sided Fisher exact test on seed successes, a permutation test on
+  hits per room, and a per-seed table.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ import statistics
 from dataclasses import dataclass
 from pathlib import Path
 
+from eval import paired
 from eval.run_eval import RESULTS, _p90
 
 # Room-eval outcomes that say nothing about the player (no enemies in the room,
@@ -185,6 +189,11 @@ def report(base: list[Run], vs: list[Run] | None = None) -> str:
         lines += [f"| {seed} | {k}/{n} |" for seed, (k, n) in seeds_a.items()]
         return "\n".join(lines) + "\n"
     lines += _block("Candidate", vs)
+    if any(run.suite for run in base):
+        lines += ["## Comparison, room by room", ""]
+        lines += paired.report(*(paired.rooms_of([(run.suite, run.results) for run in runs])
+                                 for runs in (base, vs)))
+        return "\n".join(lines) + "\n"
     a, b = _stats(base), _stats(vs)
     p = fisher_p(a["k"], a["n"], b["k"], b["n"])
     lines += [
@@ -206,15 +215,19 @@ def report(base: list[Run], vs: list[Run] | None = None) -> str:
     return "\n".join(lines) + "\n"
 
 
-def one_suite(runs: list[Run]) -> str | None:
-    """The room suite every run was played on (None for floor evals). Raises
-    ValueError when they differ: challenge ids (r001...) repeat across suites."""
-    suites = {r.suite for r in runs if r.suite}
-    if len(suites) > 1:
-        names = ", ".join(f"{r.name}: {r.suite}" for r in runs)
+def one_suite(base: list[Run], vs: list[Run] | None = None) -> str | None:
+    """The room suite(s) the runs were played on (None for floor evals). Raises
+    ValueError when they don't line up: pooled runs must share one suite, and two
+    groups must cover the same suites (challenge ids like r001 repeat across suites)."""
+    def suites(runs: list[Run]) -> set[str]:
+        return {r.suite or "floors" for r in runs}
+
+    a = suites(base)
+    if (len(a) > 1 if vs is None else suites(vs) != a) or (len(a) > 1 and "floors" in a):
+        names = ", ".join(f"{r.name}: {r.suite or 'floors'}" for r in base + (vs or []))
         raise ValueError(f"these runs come from different room suites ({names}); "
-                         "challenge ids only line up within one suite")
-    return suites.pop() if suites else None
+                         "compare groups that cover the same suites, pool runs of one")
+    return None if a == {"floors"} else " + ".join(sorted(a))
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -229,7 +242,7 @@ def main(argv: list[str] | None = None) -> None:
 
     a, b = runs(args.runs), runs(args.vs) if args.vs else None
     try:
-        suite = one_suite(a + (b or []))
+        suite = one_suite(a, b)
     except ValueError as e:
         raise SystemExit(str(e)) from None
     if suite:
