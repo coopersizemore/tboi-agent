@@ -1,6 +1,6 @@
 # Checkpoint ledger
 
-Generated 2026-12-22 23:44 by `python -m eval.ledger`. Real-game results are the source of truth; sim numbers are each run's own training sim (not comparable across sim versions).
+Generated 2026-12-23 13:18 by `python -m eval.ledger`. Real-game results are the source of truth; sim numbers are each run's own training sim (not comparable across sim versions).
 
 ## Policies
 
@@ -61,8 +61,8 @@ Pooled over runs; normal and boss as cleared/played.
 | `ppo-v24-1200m` | 3 | 148/180 (82%) | 131/144 | 17/36 | 1.57 | 30 | 1 |
 | `ppo-v22-200m` | 3 | 147/180 (82%) | 130/144 | 17/36 | 1.59 | 32 | 0 |
 | `ppo-v20-200m` | 3 | 147/180 (82%) | 130/144 | 17/36 | 1.71 | 33 | 0 |
+| `scripted` | 6 | 291/357 (82%) | 256/288 | 35/69 | 1.68 | 64 | 1 |
 | `ppo-v19-200m` | 3 | 145/180 (81%) | 131/144 | 14/36 | 1.72 | 32 | 2 |
-| `scripted` | 3 | 142/177 (80%) | 126/144 | 16/33 | 1.65 | 34 | 0 |
 | `ppo-v21-200m` | 3 | 142/180 (79%) | 129/144 | 13/36 | 1.71 | 37 | 0 |
 | `ppo-v17-200m` | 3 | 140/180 (78%) | 124/144 | 16/36 | 1.88 | 37 | 2 |
 | `ppo-v18-200m` | 3 | 139/180 (77%) | 128/144 | 11/36 | 1.85 | 38 | 1 |
@@ -93,7 +93,7 @@ Sim (`20261222-220615.json`) vs real over 3 policies, Kendall's tau (+1 = same o
 
 | policy | runs | cleared | normal | boss | hits/room | deaths | timeouts |
 |---|---|---|---|---|---|---|---|
-| `scripted` | 3 | 140/147 (95%) | 114/117 | 26/30 | 0.92 | 4 | 3 |
+| `scripted` | 6 | 285/294 (97%) | 230/234 | 55/60 | 0.86 | 5 | 4 |
 | `ppo-v15-200m` | 3 | 137/147 (93%) | 113/117 | 24/30 | 1.18 | 8 | 2 |
 | `ppo-v14-200m` | 3 | 136/147 (93%) | 112/117 | 24/30 | 1.28 | 10 | 1 |
 | `ppo-v13-200m` | 3 | 133/147 (90%) | 110/117 | 23/30 | 1.33 | 11 | 3 |
@@ -119,9 +119,10 @@ Sim (`20261222-220615.json`) vs real over 3 policies, Kendall's tau (+1 = same o
 | `ppo-v17-200m` | 10 | 1 | 6/10 | 0.31 |
 | `ppo-v22-200m` | 1 | 1 | 0/1 | 0.57 |
 | `ppo-v22-200m` | 10 | 1 | 0/10 | 0.22 |
+| `ppo-v22-200m` | 53 | 1 | 0/53 | 0.30 |
 | `ppo-v22-200m` | 100 | 1 | 0/100 | 0.42 |
 | `ppo-v24-1200m` | 28 | 1 | 0/28 | 0.41 |
 | `scripted` | 2 | 2 | 0/4 | 0.63 |
-| `scripted` | 10 | 6 | 20/60 | 0.39 |
+| `scripted` | 10 | 9 | 38/90 | 0.37 |
 
 Left out (assisted or human): 20261218-122924-human, 20261218-233920-human, 20261219-002048-human, 20261220-022543-ppo-v13-200m
