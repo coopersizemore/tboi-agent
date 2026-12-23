@@ -48,12 +48,13 @@ from eval.triage import _hit, find_session, read_results
 from ui.analysis import ROOM_NAMES, src_name
 
 CACHE = ".run_report.json"
-VERSION = 1
+VERSION = 2
 WORKERS = 3                     # few and low priority: the game may be running an eval
 GRID_SPIKES = 8                 # enums.lua GridEntityType
 COIN_STICKY = 6                 # enums.lua CoinSubType
 STICKY_NEAR, STICKY_STEPS = 60.0, 75    # pushing at one: this close, for 5 s
-LOW_HEALTH = 3                  # half hearts on entering a boss room
+LOW_HEALTH = 3                  # half hearts on entering a room
+NEAR = 60.0                     # world units (1.5 tiles) to an enemy's center
 APPROACH_MODES = ("approach", "stuck", "blocked")
 AREAS = ("plate", "cleared", "approach", "puzzle", "boss", "normal")
 CONTROLLER = AREAS[:4]
@@ -80,6 +81,8 @@ class Visit:
     fought: bool = False         # an active enemy while the room wasn't clear
     boss: str = ""
     boss_hp: float = 0.0
+    fight_steps: int = 0         # steps with an active enemy while it wasn't clear
+    near_steps: int = 0          # ... within NEAR of one
     plate_steps: int = 0         # steps in the "plate" area
     sticky_steps: int = 0        # collecting right next to a sticky nickel
     modes: Counter = field(default_factory=Counter)
@@ -105,17 +108,21 @@ class RunLog:
     areas: Counter = field(default_factory=Counter)      # steps per area
     visits: list[Visit] = field(default_factory=list)
     hits: list[RunHit] = field(default_factory=list)
+    gained: Counter = field(default_factory=Counter)     # half hearts gained per stage
+    arm: str = ""                # which setup played it (evals with several)
     outcome: str = ""            # from results.jsonl
     stage: int = 0
 
     def to_json(self) -> dict:       # not asdict(): it breaks Counters
         return {**vars(self), "modes": dict(self.modes), "areas": dict(self.areas),
+                "gained": dict(self.gained),
                 "visits": [{**vars(v), "modes": dict(v.modes)} for v in self.visits],
                 "hits": [vars(h) for h in self.hits]}
 
     @classmethod
     def from_json(cls, d: dict) -> RunLog:
         return cls(**{**d, "modes": Counter(d["modes"]), "areas": Counter(d["areas"]),
+                      "gained": Counter({int(k): v for k, v in d["gained"].items()}),
                       "visits": [Visit(**{**v, "modes": Counter(v["modes"])})
                                  for v in d["visits"]],
                       "hits": [RunHit(**h) for h in d["hits"]]})
@@ -167,6 +174,7 @@ def walk_run(records: list[dict]) -> RunLog | None:
     plate = clear = False                # about the last obs
     mode = ""                            # of the bot's last step; "" while it isn't playing
     active: list[dict] = []
+    health: float | None = None          # at the bot's last step
     for rec in records:
         m = rec["msg"]
         t = m.get("t")
@@ -185,8 +193,15 @@ def walk_run(records: list[dict]) -> RunLog | None:
                 and m.get("frame") == obs.get("frame"):
             dbg = m.get("dbg") or {}
             mode = "" if obs.get("mode") == "record" or m.get("takeover") else dbg.get("mode", "")
+            run.arm = run.arm or str(dbg.get("arm", ""))
             if mode:
                 _step(run, obs, active, mode, plate, clear)
+                now = _health(obs["player"])
+                if health is not None and now > health:
+                    run.gained[run.visits[-1].stage] += now - health
+                health = now
+            elif "eval" not in dbg:
+                health = None                # someone else played: not the bot's gain
         elif t == "event" and m.get("name") == "damage" and mode and run.visits:
             _damage(run, m, obs, mode, plate, clear)
     return run if run.steps else None
@@ -206,7 +221,12 @@ def _step(run: RunLog, obs: dict, active: list[dict], mode: str, plate: bool,
     v.steps += 1
     v.modes[mode] += 1
     v.hp_out, v.clear_out = _health(p), clear
-    v.fought |= bool(active) and not clear
+    if active and not clear:
+        v.fought = True
+        v.fight_steps += 1
+        v.near_steps += any(abs(n["x"] - p["x"]) < NEAR and abs(n["y"] - p["y"]) < NEAR
+                            and (n["x"] - p["x"]) ** 2 + (n["y"] - p["y"]) ** 2 < NEAR ** 2
+                            for n in active)
     v.plate_steps += plate
     v.alive = sorted({src_name(n.get("type"), n.get("var")) for n in active})
     if v.type == ROOM_BOSS and not clear:
@@ -330,7 +350,8 @@ def load_group(dirs: list[Path], sessions: list[Path] | None = None,
         logs = [r for s in found for r in walk_session(s, workers)]
         for r in rows:
             fighters.add(r.get("low_level", "scripted"))
-            i = next((i for i, x in enumerate(logs) if same_seed(x.seed, str(r["seed"]))), None)
+            i = next((i for i, x in enumerate(logs) if same_seed(x.seed, str(r["seed"]))
+                      and x.arm == r.get("arm", "")), None)
             if i is None:
                 missing.append(str(r["seed"]))
                 continue
@@ -662,6 +683,10 @@ def report(a: Group, b: Group | None = None) -> str:
                   *_progress(a, b)]
     else:
         lines += _overview(a)
+    from eval import budget  # it builds on this module
+
+    lines += ["## Health budget", "", *budget.table(
+        budget.compare(a.runs, b.runs) if b else budget.measure(a.runs))]
     lines += _checks(a, b)
     if b:
         lines += ["Later floors are harder, so a group that gets further can look worse per "

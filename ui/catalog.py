@@ -15,7 +15,7 @@ import numpy as np
 from eval.suite_id import suite_of
 from ui.commands import ROOT
 
-SESSION_KINDS = ("demos", "agent", "eval", "takeover")
+SESSION_KINDS = ("demos", "agent", "eval", "takeover", "human")
 TS = re.compile(r"^(\d{8})-(\d{6})")
 
 

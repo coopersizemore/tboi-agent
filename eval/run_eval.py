@@ -4,6 +4,10 @@
     python -m eval.run_eval                         # play every seed in the suite
     python -m eval.run_eval --seeds 2               # only the first 2
     python -m eval.run_eval --suite eval/suites/endless.toml   # random seeds (random_seeds = N)
+    python -m eval.run_eval --suite eval/suites/endless.toml --policy runs/<new> \
+        --seeds-from eval/results/<ts>      # the seeds another bot played, in the same order
+    python -m eval.run_eval --suite eval/suites/endless.toml --seeds 75 \
+        --arm new=runs/<new> --arm old=runs/<old>   # both on every seed, in random order
 
 Start the game (normal difficulty, any run in progress), then this. For each
 seed it runs `restart <character>` then `seed <seed>`, lets the scripted agent
@@ -12,6 +16,11 @@ Results go to eval/results/<timestamp>/: results.jsonl (one line per seed) and
 summary.md. A suite with `random_seeds = N` plays N fresh random seeds instead of
 its `seeds` list (needs mod >= 0.3.5 for `agent_seed`); results record each one.
 
+Seeds differ a lot, so compare two bots on the same ones: `--seeds-from` when one side
+has played already, `--arm` when neither has. Each arm gets its own results dir (same
+timestamp, the arm's name behind it), and `eval.budget A --vs B` pairs them by seed.
+Type `finish` to stop cleanly after the current run.
+
 In-game: F5 toggles control (take over), F8 skips the current seed.
 """
 
@@ -19,12 +28,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import re
 import statistics
 import time
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from agent.controller import AgentController
@@ -34,7 +44,8 @@ from bridge.server import Controller, serve
 from tools.provenance import git_rev
 
 SUITES = Path(__file__).parent / "suites"
-RESULTS = Path(__file__).parent / "results"
+# The eval queue runs a frozen copy of the code, whose results belong in the repo.
+RESULTS = Path(os.environ.get("TBOI_RESULTS") or Path(__file__).parent / "results")
 
 
 @dataclass
@@ -68,8 +79,57 @@ class Suite:
         self.seeds = list(seeds)
 
 
+RANDOM = "random"      # stands in for a random seed until the game has picked it
+INIT_STALL_S = 2.0     # connected but no obs this long: a death screen or prompt
+
+
+def played_seeds(dirs: list[Path]) -> list[str]:
+    """The seeds of some floor evals in the order they were played, each once."""
+    out: list[str] = []
+    for d in dirs:
+        path = d / "results.jsonl" if d.is_dir() else d
+        if not path.exists():
+            raise SystemExit(f"no results at {path}")
+        for line in path.read_text(encoding="utf-8").splitlines():
+            r = json.loads(line) if line.strip() else {}
+            if "challenge" in r:
+                raise SystemExit(f"{d} is a room eval: it has no run seeds")
+            if r and r["outcome"] not in ("seed_failed", "skipped") \
+                    and not any(same_seed(r["seed"], s) for s in out):
+                out.append(r["seed"])
+    return out
+
+
+def make_arms(specs: list[str], stamp: str, root: Path | None = None) -> list[Arm]:
+    """`NAME=POLICY[+beams][+shield][+sample]`, or `NAME=scripted`."""
+    arms: list[Arm] = []
+    for spec in specs:
+        name, eq, what = spec.partition("=")
+        policy, *options = what.split("+")
+        if not eq or not re.fullmatch(r"[\w.-]+", name) or not policy:
+            raise SystemExit(f"--arm {spec}: write it as NAME=POLICY or NAME=POLICY+beams")
+        if any(o not in ("beams", "shield", "sample") for o in options):
+            raise SystemExit(f"--arm {spec}: options are +beams, +shield and +sample")
+        if name in [a.name for a in arms]:
+            raise SystemExit(f"--arm: two arms are called {name}")
+        combat = None if policy == "scripted" else combat_from_args(argparse.Namespace(
+            policy=policy, **{o: o in options for o in ("beams", "shield", "sample")}))
+        out_dir = (root or RESULTS) / f"{stamp}-{name}"
+        arms.append(Arm(name, AgentController("play", combat=combat), out_dir))
+    return arms
+
+
 def same_seed(a: str, b: str) -> bool:
     return a.replace(" ", "").upper() == b.replace(" ", "").upper()
+
+
+@dataclass
+class Arm:
+    """One of the setups that play the seeds. `name` is empty when there's only one."""
+    name: str
+    agent: AgentController
+    out_dir: Path | None
+    results: list[dict] = field(default_factory=list)
 
 
 class EvalController(Controller):
@@ -78,13 +138,16 @@ class EvalController(Controller):
     HOTKEYS = {"F8": "skip"}       # give up on the current seed
 
     def __init__(self, suite: Suite, out_dir: Path | None, harvest: int = 0,
-                 agent: AgentController | None = None) -> None:
+                 agent: AgentController | None = None, arms: list[Arm] | None = None) -> None:
         self.suite = suite
-        self.out_dir = out_dir
+        self.arms = arms or [Arm("", agent or AgentController("play"), out_dir)]
+        self.order: list[int] = []   # the arms of this seed, in the order they play it
+        self.pos = 0
+        self.stopping = False        # `finish`: no new run after this one
+        self._rev: str | None = None
         self.harvest = harvest
         self.harvested: list[str] = []
-        self.agent = agent or AgentController("play")
-        self.results: list[dict] = []
+        self.results: list[dict] = []        # of every arm
         self.index = 0
         self.state = "init"          # init | restarting | seeding | running | done
         self.commands: list[str] = []
@@ -92,8 +155,20 @@ class EvalController(Controller):
         self.rng = random.Random()
         self.wanted = ""             # the seed string asked for; random suites learn it on start
         if suite.random_seeds > 0 and not harvest:
-            suite.seeds = ["random"] * suite.random_seeds
+            suite.seeds = [RANDOM] * suite.random_seeds
+        self._shuffle_arms()
         self._new_run_counters()
+
+    def _shuffle_arms(self) -> None:
+        self.pos, self.order = 0, self.rng.sample(range(len(self.arms)), len(self.arms))
+
+    @property
+    def arm(self) -> Arm:
+        return self.arms[self.order[self.pos]]
+
+    @property
+    def agent(self) -> AgentController:
+        return self.arm.agent
 
     def _new_run_counters(self) -> None:
         self.steps = 0
@@ -160,11 +235,22 @@ class EvalController(Controller):
                 print(f"skip: no seed is playing right now (state: {self.state})"
                       + (": the eval is finished, type `quit`" if self.state == "done" else ""))
             return True
+        if line.strip() == "finish":
+            self.stopping = True
+            print("stopping after this run")
+            return True
         return self.agent.user_command(line)
+
+    def on_stall(self, seconds: float) -> None:
+        # The death screen or a prompt: no obs, but `restart` works from there.
+        if self.state == "init" and seconds >= INIT_STALL_S:
+            print(f"the game sent no obs for {seconds:.1f} s: restarting it")
+            self._start_next()
 
     def status(self) -> str:
         if self.state == "running":
-            return f"seed {self.index + 1}/{len(self.suite.seeds)} {self.seed} | " \
+            arm = f"{self.arm.name} " if self.arm.name else ""
+            return f"{arm}seed {self.index + 1}/{len(self.suite.seeds)} {self.seed} | " \
                    + self.agent.status()
         if self.state == "done":
             return (f"EVAL FINISHED ({len(self.results)} seeds): the agent is idle. "
@@ -174,12 +260,15 @@ class EvalController(Controller):
         return self.state
 
     def debug(self) -> dict | None:
-        return self.agent.debug() if self.state == "running" else {"eval": self.state}
+        if self.state != "running":
+            return {"eval": self.state}
+        dbg = self.agent.debug()
+        return {**(dbg or {}), "arm": self.arm.name} if self.arm.name else dbg
 
     # ------------------------------------------------------------------ flow
 
     def _start_next(self) -> None:
-        if not self.harvest and self.seed is None:
+        if not self.harvest and (self.seed is None or self.stopping):
             self._done()
             return
         self.state = "restarting"
@@ -203,7 +292,7 @@ class EvalController(Controller):
             self.wanted = seed
             self.commands.append(self._seed_command())
         elif self.state == "seeding":
-            if self.suite.random_seeds > 0 and seed and not same_seed(seed, self.wanted):
+            if self.seed == RANDOM and seed and not same_seed(seed, self.wanted):
                 self.suite.seeds[self.index] = seed     # a new random run: play it
             if same_seed(seed, self.seed):
                 self.state = "running"
@@ -215,18 +304,19 @@ class EvalController(Controller):
                 print(f"got seed {seed!r}, wanted {self.seed!r}; retrying")
                 self.commands.append(self._seed_command())
             else:
-                self._record("seed_failed")
-                self.index += 1
-                self._start_next()
+                self._finish("seed_failed")
 
     def _seed_command(self) -> str:
-        if self.suite.random_seeds > 0:
+        if self.seed == RANDOM:
             return f"agent_seed {self.rng.randrange(1, 2**32)}"
         return f"seed {self.seed}"
 
     def _finish(self, outcome: str) -> None:
         self._record(outcome)
-        self.index += 1
+        self.pos += 1
+        if self.pos == len(self.arms):
+            self.index += 1
+            self._shuffle_arms()
         self._start_next()
 
     def _record(self, outcome: str) -> None:
@@ -247,24 +337,36 @@ class EvalController(Controller):
             "half_hearts_lost": a.damage.half_hearts,
             "counts": {k: v for k, v in a.room.counts.items() if v},
         }
+        arm = self.arm
+        if arm.name:
+            r["arm"] = arm.name
         self.results.append(r)
-        print(f"--- {outcome}: stage {r['stage_reached']}, rooms {r['rooms_entered']}, "
+        arm.results.append(r)
+        who = f"{arm.name} " if arm.name else ""
+        print(f"--- {who}{outcome}: stage {r['stage_reached']}, rooms {r['rooms_entered']}, "
               f"hits {r['hits_total']}, {r['wall_s']} s")
-        if self.out_dir:
-            with open(self.out_dir / "results.jsonl", "a", encoding="utf-8") as f:
+        if arm.out_dir:
+            with open(arm.out_dir / "results.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps(r) + "\n")
+            self._write_summary(arm)     # after every run, so a stopped eval keeps one
+
+    def _write_summary(self, arm: Arm) -> str:
+        self._rev = self._rev or git_rev()
+        text = summarize(arm.results, self.suite, arm.agent.low_level, self._rev)
+        (arm.out_dir / "summary.md").write_text(text, encoding="utf-8")
+        return text
 
     def _done(self) -> None:
         self.state = "done"
-        if self.results and self.out_dir:
-            text = summarize(self.results, self.suite, self.agent.low_level)
-            (self.out_dir / "summary.md").write_text(text, encoding="utf-8")
-            print(text)
-            print(f"results in {self.out_dir}")
+        for arm in self.arms:
+            if arm.results and arm.out_dir:
+                print(self._write_summary(arm))
+                print(f"results in {arm.out_dir}")
         print("eval finished: type `quit`")
 
 
-def summarize(results: list[dict], suite: Suite, low_level: str = "scripted") -> str:
+def summarize(results: list[dict], suite: Suite, low_level: str = "scripted",
+              rev: str | None = None) -> str:
     n = len(results)
     ok = sum(r["outcome"] == "success" for r in results)
     per_room = [r["hits_per_room"] for r in results]
@@ -275,7 +377,7 @@ def summarize(results: list[dict], suite: Suite, low_level: str = "scripted") ->
     lines = [
         f"# Eval: {suite.name}",
         "",
-        f"- commit `{git_rev()}`, schema v{S.SCHEMA_VERSION}",
+        f"- commit `{rev or git_rev()}`, schema v{S.SCHEMA_VERSION}",
         f"- fighter (low level): {low_level}",
         f"- success (reached stage {suite.stop_stage}): **{ok}/{n}**",
         f"- outcomes: {count_summary(r['outcome'] for r in results)}",
@@ -312,30 +414,51 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--harvest", type=int, default=0,
                    help="instead of evaluating, collect N seeds into the suite file")
     p.add_argument("--seeds", type=int, default=0, help="evaluate only the first N seeds")
+    p.add_argument("--seeds-from", nargs="+", type=Path, default=[], metavar="RESULTS",
+                   help="play the seeds of these earlier evals, in their order")
+    p.add_argument("--except", nargs="+", type=Path, default=[], dest="skip_played",
+                   metavar="RESULTS", help="with --seeds-from: leave out the seeds played here "
+                                           "(to go on after an interrupted eval)")
+    p.add_argument("--arm", action="append", default=[], metavar="NAME=POLICY[+beams]",
+                   help="repeat it: every arm plays every seed, in random order, each into its "
+                        "own results dir. POLICY can be `scripted`")
     p.add_argument("--port", type=int, default=S.DEFAULT_PORT)
     p.add_argument("--no-log", action="store_true", help="don't log the session to data/eval")
     add_policy_args(p)
     args = p.parse_args(argv)
+    if args.arm and (args.policy or args.harvest):
+        p.error("--arm names its own policies: leave out --policy and --harvest")
+    if args.skip_played and not args.seeds_from:
+        p.error("--except goes with --seeds-from")
     combat = combat_from_args(args)
 
     suite = Suite.load(args.suite)
+    if args.seeds_from:
+        gone = played_seeds(args.skip_played)
+        suite.random_seeds = 0
+        suite.seeds = [s for s in played_seeds(args.seeds_from)
+                       if not any(same_seed(s, g) for g in gone)]
     if args.seeds:
         suite.seeds = suite.seeds[: args.seeds]
         if suite.random_seeds:
             suite.random_seeds = min(suite.random_seeds, args.seeds)
     if not args.harvest and not suite.seeds and not suite.random_seeds:
         p.error(f"{suite.path} has no seeds: run with --harvest 10 first")
-    out_dir = None
-    if not args.harvest:
-        out_dir = RESULTS / (time.strftime("%Y%m%d-%H%M%S")
+    out_dir, stamp = None, time.strftime("%Y%m%d-%H%M%S")
+    arms = make_arms(args.arm, stamp)
+    for arm in arms:
+        arm.out_dir.mkdir(parents=True, exist_ok=True)
+        print(f"results -> {arm.out_dir}")
+    if not args.harvest and not arms:
+        out_dir = RESULTS / (stamp
                              + (f"-{combat.name}" if combat else ""))
         out_dir.mkdir(parents=True, exist_ok=True)
         print(f"results -> {out_dir}")
 
     args.mode, args.out, args.delay_ms = "control", "data/eval", 0.0
     args.no_log = args.no_log or bool(args.harvest)
-    agent = AgentController("play", combat=combat)
-    serve(args, EvalController(suite, out_dir, harvest=args.harvest, agent=agent))
+    agent = None if arms else AgentController("play", combat=combat)
+    serve(args, EvalController(suite, out_dir, harvest=args.harvest, agent=agent, arms=arms))
 
 
 if __name__ == "__main__":

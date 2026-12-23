@@ -1,0 +1,5771 @@
+# Room eval suite, made by `python -m eval.room_suite` on 2026-12-23
+# from eval/catalog/catalog.json with --rng 0. Each challenge: restart on `seed`,
+# `stage <stage>`, `giveitem` each item, `goto <goto>`, then clear the room.
+# Bot: python -m eval.run_rooms --suite <this file>   You: add --human
+name = "gauntlet"
+kind = "rooms"
+purpose = "eval"    # eval: baseline/eval only; train: for human demos
+character = 0          # `restart 0` = Isaac
+room_steps = 1800      # decision steps (15/s) for a normal room
+boss_steps = 3600      # for a boss room
+enter_steps = 300      # for the setup (restart, seed, stage, items, goto)
+
+[[challenge]]
+id = "g01-1"
+gauntlet = "g01"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.427"
+room_type = 1
+variant = 427
+shape = 1
+room_name = "New Room"
+enemies = 6
+items = [18]
+item_names = ["#A_DOLLAR_NAME"]
+
+[[challenge]]
+id = "g01-2"
+gauntlet = "g01"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.355"
+room_type = 1
+variant = 355
+shape = 1
+room_name = "New Room"
+enemies = 24
+items = [272, 29]
+item_names = ["#BBF_NAME", "#MOMS_UNDERWEAR_NAME"]
+
+[[challenge]]
+id = "g01-3"
+gauntlet = "g01"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.10001"
+room_type = 1
+variant = 10001
+shape = 1
+room_name = "Mirror Room"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g01-4"
+gauntlet = "g01"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.985"
+room_type = 1
+variant = 985
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [110, 404]
+item_names = ["#MOMS_CONTACTS_NAME", "#FARTING_BABY_NAME"]
+
+[[challenge]]
+id = "g01-5"
+gauntlet = "g01"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.1144"
+room_type = 1
+variant = 1144
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [584, 334]
+item_names = ["#BOOK_OF_VIRTUES_NAME", "#THE_BODY_NAME"]
+
+[[challenge]]
+id = "g01-6"
+gauntlet = "g01"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.496"
+room_type = 1
+variant = 496
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = []
+item_names = []
+
+[[challenge]]
+id = "g01-7"
+gauntlet = "g01"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.751"
+room_type = 1
+variant = 751
+shape = 8
+room_name = "New Room (Large)"
+enemies = 7
+items = [396, 562]
+item_names = ["#VENTRICLE_RAZOR_NAME", "#ROCK_BOTTOM_NAME"]
+
+[[challenge]]
+id = "g01-8"
+gauntlet = "g01"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "s.boss.6011"
+room_type = 5
+variant = 6011
+shape = 1
+room_name = "Horny Boys"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g02-1"
+gauntlet = "g02"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 0
+seed = "QCBA 7DNQ"
+goto = "d.1185"
+room_type = 1
+variant = 1185
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [443]
+item_names = ["#APPLE_NAME"]
+
+[[challenge]]
+id = "g02-2"
+gauntlet = "g02"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.369"
+room_type = 1
+variant = 369
+shape = 4
+room_name = "Copy from Basement"
+enemies = 6
+items = [116, 514]
+item_names = ["#9_VOLT_NAME", "#BROKEN_MODEM_NAME"]
+
+[[challenge]]
+id = "g02-3"
+gauntlet = "g02"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.535"
+room_type = 1
+variant = 535
+shape = 1
+room_name = "Basement Copy2"
+enemies = 3
+items = []
+item_names = []
+
+[[challenge]]
+id = "g02-4"
+gauntlet = "g02"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 0
+seed = "QCBA 7DNQ"
+goto = "d.1092"
+room_type = 1
+variant = 1092
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [60, 39]
+item_names = ["#THE_LADDER_NAME", "#MOMS_BRA_NAME"]
+
+[[challenge]]
+id = "g02-5"
+gauntlet = "g02"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.314"
+room_type = 1
+variant = 314
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [332, 270]
+item_names = ["#LAZARUS_RAGS_NAME", "#LEECH_NAME"]
+
+[[challenge]]
+id = "g02-6"
+gauntlet = "g02"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.10086"
+room_type = 1
+variant = 10086
+shape = 5
+room_name = "Mineshaft Room (corridor tall)"
+enemies = 2
+items = []
+item_names = []
+
+[[challenge]]
+id = "g02-7"
+gauntlet = "g02"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.459"
+room_type = 1
+variant = 459
+shape = 1
+room_name = "Depths Copy2"
+enemies = 7
+items = [447, 50]
+item_names = ["#LINGER_BEAN_NAME", "#STEVEN_NAME"]
+
+[[challenge]]
+id = "g02-8"
+gauntlet = "g02"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "s.boss.3352"
+room_type = 5
+variant = 3352
+shape = 1
+room_name = "Mask of Infamy"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g03-1"
+gauntlet = "g03"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.3"
+room_type = 1
+variant = 3
+shape = 1
+room_name = "New Room"
+enemies = 6
+items = [157]
+item_names = ["#BLOODY_LUST_NAME"]
+
+[[challenge]]
+id = "g03-2"
+gauntlet = "g03"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.795"
+room_type = 1
+variant = 795
+shape = 9
+room_name = "New Room (L1)"
+enemies = 7
+items = [617, 216]
+item_names = ["#LODESTONE_NAME", "#CEREMONIAL_ROBES_NAME"]
+
+[[challenge]]
+id = "g03-3"
+gauntlet = "g03"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.459"
+room_type = 1
+variant = 459
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = []
+item_names = []
+
+[[challenge]]
+id = "g03-4"
+gauntlet = "g03"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.950"
+room_type = 1
+variant = 950
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [563, 399]
+item_names = ["#NANCY_BOMBS_NAME", "#MAW_OF_THE_VOID_NAME"]
+
+[[challenge]]
+id = "g03-5"
+gauntlet = "g03"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.261"
+room_type = 1
+variant = 261
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = [120, 573]
+item_names = ["#ODD_MUSHROOM_THIN_NAME", "#IMMACULATE_HEART_NAME"]
+
+[[challenge]]
+id = "g03-6"
+gauntlet = "g03"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.201"
+room_type = 1
+variant = 201
+shape = 1
+room_name = "New Room"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g03-7"
+gauntlet = "g03"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.47"
+room_type = 1
+variant = 47
+shape = 3
+room_name = "New Room"
+enemies = 1
+items = [176, 382]
+item_names = ["#STEM_CELLS_NAME", "#FRIENDLY_BALL_NAME"]
+
+[[challenge]]
+id = "g03-8"
+gauntlet = "g03"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "s.boss.5301"
+room_type = 5
+variant = 5301
+shape = 1
+room_name = "The Visage"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g04-1"
+gauntlet = "g04"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 5
+seed = "QCBA 7DNQ"
+goto = "d.222"
+room_type = 1
+variant = 222
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = [179]
+item_names = ["#FATE_NAME"]
+
+[[challenge]]
+id = "g04-2"
+gauntlet = "g04"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.674"
+room_type = 1
+variant = 674
+shape = 1
+room_name = "New Room (copy)"
+enemies = 4
+items = [392, 673]
+item_names = ["#ZODIAC_NAME", "#REDEMPTION_NAME"]
+
+[[challenge]]
+id = "g04-3"
+gauntlet = "g04"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.889"
+room_type = 1
+variant = 889
+shape = 1
+room_name = "New Room (copy)"
+enemies = 7
+items = []
+item_names = []
+
+[[challenge]]
+id = "g04-4"
+gauntlet = "g04"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.1037"
+room_type = 1
+variant = 1037
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [284, 616]
+item_names = ["#D4_NAME", "#BIRDS_EYE_NAME"]
+
+[[challenge]]
+id = "g04-5"
+gauntlet = "g04"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.637"
+room_type = 1
+variant = 637
+shape = 3
+room_name = "New Room (copy)"
+enemies = 2
+items = [363, 544]
+item_names = ["#SWORN_PROTECTOR_NAME", "#POINTY_RIB_NAME"]
+
+[[challenge]]
+id = "g04-6"
+gauntlet = "g04"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.478"
+room_type = 1
+variant = 478
+shape = 1
+room_name = "Cellar Copy2"
+enemies = 2
+items = []
+item_names = []
+
+[[challenge]]
+id = "g04-7"
+gauntlet = "g04"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.204"
+room_type = 1
+variant = 204
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [411, 165]
+item_names = ["#LUSTY_BLOOD_NAME", "#CATONINETAILS_NAME"]
+
+[[challenge]]
+id = "g04-8"
+gauntlet = "g04"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "s.boss.5292"
+room_type = 5
+variant = 5292
+shape = 1
+room_name = "The Heretic"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g05-1"
+gauntlet = "g05"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.410"
+room_type = 1
+variant = 410
+shape = 8
+room_name = "New Room"
+enemies = 12
+items = [651]
+item_names = ["#STAR_OF_BETHLEHEM_NAME"]
+
+[[challenge]]
+id = "g05-2"
+gauntlet = "g05"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.17"
+room_type = 1
+variant = 17
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [322, 365]
+item_names = ["#MONGO_BABY_NAME", "#LOST_FLY_NAME"]
+
+[[challenge]]
+id = "g05-3"
+gauntlet = "g05"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.291"
+room_type = 1
+variant = 291
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = []
+item_names = []
+
+[[challenge]]
+id = "g05-4"
+gauntlet = "g05"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.80"
+room_type = 1
+variant = 80
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [670, 250]
+item_names = ["#OPTIONS_NAME", "#BOGO_BOMBS_NAME"]
+
+[[challenge]]
+id = "g05-5"
+gauntlet = "g05"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.1047"
+room_type = 1
+variant = 1047
+shape = 1
+room_name = "New Room"
+enemies = 6
+items = [554, 360]
+item_names = ["#2SPOOKY_NAME", "#INCUBUS_NAME"]
+
+[[challenge]]
+id = "g05-6"
+gauntlet = "g05"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.940"
+room_type = 1
+variant = 940
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = []
+item_names = []
+
+[[challenge]]
+id = "g05-7"
+gauntlet = "g05"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.438"
+room_type = 1
+variant = 438
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = [547, 501]
+item_names = ["#DIVORCE_PAPERS_NAME", "#GREEDS_GULLET_NAME"]
+
+[[challenge]]
+id = "g05-8"
+gauntlet = "g05"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "s.boss.5291"
+room_type = 5
+variant = 5291
+shape = 1
+room_name = "The Heretic"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g06-1"
+gauntlet = "g06"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.191"
+room_type = 1
+variant = 191
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [651]
+item_names = ["#STAR_OF_BETHLEHEM_NAME"]
+
+[[challenge]]
+id = "g06-2"
+gauntlet = "g06"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.112"
+room_type = 1
+variant = 112
+shape = 1
+room_name = "New Room"
+enemies = 7
+items = [260, 116]
+item_names = ["#BLACK_CANDLE_NAME", "#9_VOLT_NAME"]
+
+[[challenge]]
+id = "g06-3"
+gauntlet = "g06"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.560"
+room_type = 1
+variant = 560
+shape = 4
+room_name = "New Room (Tall)"
+enemies = 6
+items = []
+item_names = []
+
+[[challenge]]
+id = "g06-4"
+gauntlet = "g06"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.245"
+room_type = 1
+variant = 245
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [592, 459]
+item_names = ["#TERRA_NAME", "#SINUS_INFECTION_NAME"]
+
+[[challenge]]
+id = "g06-5"
+gauntlet = "g06"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.127"
+room_type = 1
+variant = 127
+shape = 1
+room_name = ""
+enemies = 4
+items = [290, 693]
+item_names = ["#THE_JAR_NAME", "#THE_SWARM_NAME"]
+
+[[challenge]]
+id = "g06-6"
+gauntlet = "g06"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.380"
+room_type = 1
+variant = 380
+shape = 4
+room_name = "Cellar Copy"
+enemies = 4
+items = []
+item_names = []
+
+[[challenge]]
+id = "g06-7"
+gauntlet = "g06"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.342"
+room_type = 1
+variant = 342
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [428, 495]
+item_names = ["#PJS_NAME", "#GHOST_PEPPER_NAME"]
+
+[[challenge]]
+id = "g06-8"
+gauntlet = "g06"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "s.boss.5372"
+room_type = 5
+variant = 5372
+shape = 1
+room_name = "Siren"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g07-1"
+gauntlet = "g07"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 2
+seed = "QCBA 7DNQ"
+goto = "d.344"
+room_type = 1
+variant = 344
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [544]
+item_names = ["#POINTY_RIB_NAME"]
+
+[[challenge]]
+id = "g07-2"
+gauntlet = "g07"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.347"
+room_type = 1
+variant = 347
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = [536, 509]
+item_names = ["#SACRIFICIAL_ALTAR_NAME", "#BLOODSHOT_EYE_NAME"]
+
+[[challenge]]
+id = "g07-3"
+gauntlet = "g07"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.152"
+room_type = 1
+variant = 152
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = []
+item_names = []
+
+[[challenge]]
+id = "g07-4"
+gauntlet = "g07"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 0
+seed = "QCBA 7DNQ"
+goto = "d.118"
+room_type = 1
+variant = 118
+shape = 1
+room_name = ""
+enemies = 6
+items = [567, 445]
+item_names = ["#PASCHAL_CANDLE_NAME", "#DOG_TOOTH_NAME"]
+
+[[challenge]]
+id = "g07-5"
+gauntlet = "g07"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.109"
+room_type = 1
+variant = 109
+shape = 3
+room_name = "New Room"
+enemies = 1
+items = [300, 200]
+item_names = ["#ARIES_NAME", "#MOMS_EYESHADOW_NAME"]
+
+[[challenge]]
+id = "g07-6"
+gauntlet = "g07"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.10034"
+room_type = 1
+variant = 10034
+shape = 8
+room_name = "Mineshaft Room (big straight)"
+enemies = 4
+items = []
+item_names = []
+
+[[challenge]]
+id = "g07-7"
+gauntlet = "g07"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.942"
+room_type = 1
+variant = 942
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [525, 188]
+item_names = ["#LEPROSY_NAME", "#ABEL_NAME"]
+
+[[challenge]]
+id = "g07-8"
+gauntlet = "g07"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "s.boss.3762"
+room_type = 5
+variant = 3762
+shape = 6
+room_name = "Double Trouble 13 (depths) (copy)"
+enemies = 2
+items = []
+item_names = []
+
+[[challenge]]
+id = "g08-1"
+gauntlet = "g08"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.313"
+room_type = 1
+variant = 313
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [217]
+item_names = ["#MOMS_WIG_NAME"]
+
+[[challenge]]
+id = "g08-2"
+gauntlet = "g08"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.430"
+room_type = 1
+variant = 430
+shape = 1
+room_name = "New Room"
+enemies = 6
+items = [448, 351]
+item_names = ["#SHARD_OF_GLASS_NAME", "#MEGA_BEAN_NAME"]
+
+[[challenge]]
+id = "g08-3"
+gauntlet = "g08"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.768"
+room_type = 1
+variant = 768
+shape = 8
+room_name = "New Room (Large)"
+enemies = 2
+items = []
+item_names = []
+
+[[challenge]]
+id = "g08-4"
+gauntlet = "g08"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.767"
+room_type = 1
+variant = 767
+shape = 12
+room_name = "LBR hard"
+enemies = 6
+items = [337, 670]
+item_names = ["#BROKEN_WATCH_NAME", "#OPTIONS_NAME"]
+
+[[challenge]]
+id = "g08-5"
+gauntlet = "g08"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.946"
+room_type = 1
+variant = 946
+shape = 1
+room_name = "New Room"
+enemies = 6
+items = [546, 300]
+item_names = ["#DADS_RING_NAME", "#ARIES_NAME"]
+
+[[challenge]]
+id = "g08-6"
+gauntlet = "g08"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.119"
+room_type = 1
+variant = 119
+shape = 1
+room_name = ""
+enemies = 4
+items = []
+item_names = []
+
+[[challenge]]
+id = "g08-7"
+gauntlet = "g08"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.30"
+room_type = 1
+variant = 30
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = [646, 530]
+item_names = ["#BRIMSTONE_BOMBS_NAME", "#DEATHS_LIST_NAME"]
+
+[[challenge]]
+id = "g08-8"
+gauntlet = "g08"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "s.boss.5291"
+room_type = 5
+variant = 5291
+shape = 1
+room_name = "The Heretic"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g09-1"
+gauntlet = "g09"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.1321"
+room_type = 1
+variant = 1321
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [92]
+item_names = ["#SUPER_BANDAGE_NAME"]
+
+[[challenge]]
+id = "g09-2"
+gauntlet = "g09"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.491"
+room_type = 1
+variant = 491
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [21, 406]
+item_names = ["#THE_COMPASS_NAME", "#D8_NAME"]
+
+[[challenge]]
+id = "g09-3"
+gauntlet = "g09"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.65"
+room_type = 1
+variant = 65
+shape = 1
+room_name = "New Room"
+enemies = 6
+items = []
+item_names = []
+
+[[challenge]]
+id = "g09-4"
+gauntlet = "g09"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.1012"
+room_type = 1
+variant = 1012
+shape = 4
+room_name = "New Room"
+enemies = 8
+items = [53, 675]
+item_names = ["#MAGNETO_NAME", "#CRACKED_ORB_NAME"]
+
+[[challenge]]
+id = "g09-5"
+gauntlet = "g09"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.1070"
+room_type = 1
+variant = 1070
+shape = 10
+room_name = "New Room"
+enemies = 9
+items = [532, 369]
+item_names = ["#LACHRYPHAGY_NAME", "#CONTINUUM_NAME"]
+
+[[challenge]]
+id = "g09-6"
+gauntlet = "g09"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.490"
+room_type = 1
+variant = 490
+shape = 1
+room_name = "Cellar Copy2"
+enemies = 3
+items = []
+item_names = []
+
+[[challenge]]
+id = "g09-7"
+gauntlet = "g09"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.457"
+room_type = 1
+variant = 457
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [576, 80]
+item_names = ["#DIRTY_MIND_NAME", "#THE_PACT_NAME"]
+
+[[challenge]]
+id = "g09-8"
+gauntlet = "g09"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "s.boss.6010"
+room_type = 5
+variant = 6010
+shape = 1
+room_name = "Horny Boys"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g10-1"
+gauntlet = "g10"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 5
+seed = "QCBA 7DNQ"
+goto = "d.683"
+room_type = 1
+variant = 683
+shape = 4
+room_name = "New Room (Tall)"
+enemies = 5
+items = [291]
+item_names = ["#FLUSH_NAME"]
+
+[[challenge]]
+id = "g10-2"
+gauntlet = "g10"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.127"
+room_type = 1
+variant = 127
+shape = 1
+room_name = ""
+enemies = 6
+items = [528, 236]
+item_names = ["#ANGELIC_PRISM_NAME", "#E_COLI_NAME"]
+
+[[challenge]]
+id = "g10-3"
+gauntlet = "g10"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.292"
+room_type = 1
+variant = 292
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = []
+item_names = []
+
+[[challenge]]
+id = "g10-4"
+gauntlet = "g10"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.214"
+room_type = 1
+variant = 214
+shape = 1
+room_name = "New Room"
+enemies = 6
+items = [572, 447]
+item_names = ["#EYE_OF_THE_OCCULT_NAME", "#LINGER_BEAN_NAME"]
+
+[[challenge]]
+id = "g10-5"
+gauntlet = "g10"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 5
+seed = "QCBA 7DNQ"
+goto = "d.378"
+room_type = 1
+variant = 378
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [491, 247]
+item_names = ["#ACID_BABY_NAME", "#BFFS_NAME"]
+
+[[challenge]]
+id = "g10-6"
+gauntlet = "g10"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 5
+seed = "QCBA 7DNQ"
+goto = "d.277"
+room_type = 1
+variant = 277
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = []
+item_names = []
+
+[[challenge]]
+id = "g10-7"
+gauntlet = "g10"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.914"
+room_type = 1
+variant = 914
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = [310, 470]
+item_names = ["#EVES_MASCARA_NAME", "#HUSHY_NAME"]
+
+[[challenge]]
+id = "g10-8"
+gauntlet = "g10"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "s.boss.3352"
+room_type = 5
+variant = 3352
+shape = 1
+room_name = "Mask of Infamy"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g11-1"
+gauntlet = "g11"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.204"
+room_type = 1
+variant = 204
+shape = 1
+room_name = "New Room"
+enemies = 6
+items = [360]
+item_names = ["#INCUBUS_NAME"]
+
+[[challenge]]
+id = "g11-2"
+gauntlet = "g11"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.374"
+room_type = 1
+variant = 374
+shape = 4
+room_name = "New Room"
+enemies = 2
+items = [682, 82]
+item_names = ["#WORM_FRIEND_NAME", "#LORD_OF_THE_PIT_NAME"]
+
+[[challenge]]
+id = "g11-3"
+gauntlet = "g11"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.816"
+room_type = 1
+variant = 816
+shape = 9
+room_name = "New Room (copy)"
+enemies = 9
+items = []
+item_names = []
+
+[[challenge]]
+id = "g11-4"
+gauntlet = "g11"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.159"
+room_type = 1
+variant = 159
+shape = 1
+room_name = ""
+enemies = 7
+items = [207, 189]
+item_names = ["#BALL_OF_BANDAGES_NAME", "#SMB_SUPER_FAN_NAME"]
+
+[[challenge]]
+id = "g11-5"
+gauntlet = "g11"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.160"
+room_type = 1
+variant = 160
+shape = 1
+room_name = ""
+enemies = 5
+items = [250, 477]
+item_names = ["#BOGO_BOMBS_NAME", "#VOID_NAME"]
+
+[[challenge]]
+id = "g11-6"
+gauntlet = "g11"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.434"
+room_type = 1
+variant = 434
+shape = 8
+room_name = "Cellar Copy"
+enemies = 10
+items = []
+item_names = []
+
+[[challenge]]
+id = "g11-7"
+gauntlet = "g11"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.338"
+room_type = 1
+variant = 338
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [671, 547]
+item_names = ["#CANDY_HEART_NAME", "#DIVORCE_PAPERS_NAME"]
+
+[[challenge]]
+id = "g11-8"
+gauntlet = "g11"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "s.boss.5370"
+room_type = 5
+variant = 5370
+shape = 1
+room_name = "Siren"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g12-1"
+gauntlet = "g12"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 0
+seed = "P4JP 46BY"
+goto = "d.532"
+room_type = 1
+variant = 532
+shape = 8
+room_name = "New Room"
+enemies = 12
+items = [431]
+item_names = ["#MULTIDIMENSIONAL_BABY_NAME"]
+
+[[challenge]]
+id = "g12-2"
+gauntlet = "g12"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "P4JP 46BY"
+goto = "d.450"
+room_type = 1
+variant = 450
+shape = 1
+room_name = "New Room"
+enemies = 6
+items = [274, 375]
+item_names = ["#BEST_BUD_NAME", "#HOST_HAT_NAME"]
+
+[[challenge]]
+id = "g12-3"
+gauntlet = "g12"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "P4JP 46BY"
+goto = "d.61"
+room_type = 1
+variant = 61
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = []
+item_names = []
+
+[[challenge]]
+id = "g12-4"
+gauntlet = "g12"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 2
+seed = "P4JP 46BY"
+goto = "d.910"
+room_type = 1
+variant = 910
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [476, 404]
+item_names = ["#D1_NAME", "#FARTING_BABY_NAME"]
+
+[[challenge]]
+id = "g12-5"
+gauntlet = "g12"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 5
+seed = "P4JP 46BY"
+goto = "d.10010"
+room_type = 1
+variant = 10010
+shape = 1
+room_name = "Mineshaft Lobby"
+enemies = 1
+items = [598, 725]
+item_names = ["#PLUTO_NAME", "#IBS_NAME"]
+
+[[challenge]]
+id = "g12-6"
+gauntlet = "g12"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 5
+seed = "P4JP 46BY"
+goto = "d.389"
+room_type = 1
+variant = 389
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = []
+item_names = []
+
+[[challenge]]
+id = "g12-7"
+gauntlet = "g12"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 5
+seed = "P4JP 46BY"
+goto = "d.380"
+room_type = 1
+variant = 380
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = [266, 217]
+item_names = ["#JUICY_SACK_NAME", "#MOMS_WIG_NAME"]
+
+[[challenge]]
+id = "g12-8"
+gauntlet = "g12"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 5
+seed = "P4JP 46BY"
+goto = "s.boss.6012"
+room_type = 5
+variant = 6012
+shape = 1
+room_name = "Horny Boys"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g13-1"
+gauntlet = "g13"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.114"
+room_type = 1
+variant = 114
+shape = 1
+room_name = ""
+enemies = 5
+items = [170]
+item_names = ["#DADDY_LONGLEGS_NAME"]
+
+[[challenge]]
+id = "g13-2"
+gauntlet = "g13"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.730"
+room_type = 1
+variant = 730
+shape = 6
+room_name = "New Room (Wide)"
+enemies = 5
+items = [122, 492]
+item_names = ["#WHORE_OF_BABYLON_NAME", "#YO_LISTEN_NAME"]
+
+[[challenge]]
+id = "g13-3"
+gauntlet = "g13"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.358"
+room_type = 1
+variant = 358
+shape = 1
+room_name = "New Room"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g13-4"
+gauntlet = "g13"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.135"
+room_type = 1
+variant = 135
+shape = 1
+room_name = ""
+enemies = 5
+items = [405, 583]
+item_names = ["#GB_BUG_NAME", "#ROCKET_IN_A_JAR_NAME"]
+
+[[challenge]]
+id = "g13-5"
+gauntlet = "g13"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.775"
+room_type = 1
+variant = 775
+shape = 1
+room_name = "New Room (copy)"
+enemies = 6
+items = [259, 418]
+item_names = ["#DARK_MATTER_NAME", "#FRUIT_CAKE_NAME"]
+
+[[challenge]]
+id = "g13-6"
+gauntlet = "g13"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.982"
+room_type = 1
+variant = 982
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = []
+item_names = []
+
+[[challenge]]
+id = "g13-7"
+gauntlet = "g13"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.464"
+room_type = 1
+variant = 464
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [691, 603]
+item_names = ["#SACRED_ORB_NAME", "#BATTERY_PACK_NAME"]
+
+[[challenge]]
+id = "g13-8"
+gauntlet = "g13"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "s.boss.6010"
+room_type = 5
+variant = 6010
+shape = 1
+room_name = "Horny Boys"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g14-1"
+gauntlet = "g14"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.640"
+room_type = 1
+variant = 640
+shape = 9
+room_name = "New Room (L1)"
+enemies = 5
+items = [542]
+item_names = ["#SLIPPED_RIB_NAME"]
+
+[[challenge]]
+id = "g14-2"
+gauntlet = "g14"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.378"
+room_type = 1
+variant = 378
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = [523, 443]
+item_names = ["#MOVING_BOX_NAME", "#APPLE_NAME"]
+
+[[challenge]]
+id = "g14-3"
+gauntlet = "g14"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.608"
+room_type = 1
+variant = 608
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = []
+item_names = []
+
+[[challenge]]
+id = "g14-4"
+gauntlet = "g14"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.532"
+room_type = 1
+variant = 532
+shape = 1
+room_name = "New Room"
+enemies = 7
+items = [414, 590]
+item_names = ["#MORE_OPTIONS_NAME", "#MERCURIUS_NAME"]
+
+[[challenge]]
+id = "g14-5"
+gauntlet = "g14"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.932"
+room_type = 1
+variant = 932
+shape = 6
+room_name = "New Room"
+enemies = 7
+items = [339, 215]
+item_names = ["#SAFETY_PIN_NAME", "#GOAT_HEAD_NAME"]
+
+[[challenge]]
+id = "g14-6"
+gauntlet = "g14"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.124"
+room_type = 1
+variant = 124
+shape = 1
+room_name = ""
+enemies = 6
+items = []
+item_names = []
+
+[[challenge]]
+id = "g14-7"
+gauntlet = "g14"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.457"
+room_type = 1
+variant = 457
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [377, 366]
+item_names = ["#BURSTING_SACK_NAME", "#SCATTER_BOMBS_NAME"]
+
+[[challenge]]
+id = "g14-8"
+gauntlet = "g14"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "s.boss.5292"
+room_type = 5
+variant = 5292
+shape = 1
+room_name = "The Heretic"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g15-1"
+gauntlet = "g15"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.985"
+room_type = 1
+variant = 985
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [217]
+item_names = ["#MOMS_WIG_NAME"]
+
+[[challenge]]
+id = "g15-2"
+gauntlet = "g15"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.5010"
+room_type = 1
+variant = 5010
+shape = 1
+room_name = "White Fire Room"
+enemies = 5
+items = [671, 7]
+item_names = ["#CANDY_HEART_NAME", "#BLOOD_OF_THE_MARTYR_NAME"]
+
+[[challenge]]
+id = "g15-3"
+gauntlet = "g15"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.430"
+room_type = 1
+variant = 430
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = []
+item_names = []
+
+[[challenge]]
+id = "g15-4"
+gauntlet = "g15"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.680"
+room_type = 1
+variant = 680
+shape = 7
+room_name = "New Room (copy)"
+enemies = 6
+items = [401, 237]
+item_names = ["#EXPLOSIVO_NAME", "#DEATHS_TOUCH_NAME"]
+
+[[challenge]]
+id = "g15-5"
+gauntlet = "g15"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.606"
+room_type = 1
+variant = 606
+shape = 1
+room_name = "New Room (copy)"
+enemies = 4
+items = [434, 684]
+item_names = ["#JAR_OF_FLIES_NAME", "#HUNGRY_SOUL_NAME"]
+
+[[challenge]]
+id = "g15-6"
+gauntlet = "g15"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.835"
+room_type = 1
+variant = 835
+shape = 1
+room_name = "New Room (copy)"
+enemies = 3
+items = []
+item_names = []
+
+[[challenge]]
+id = "g15-7"
+gauntlet = "g15"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.281"
+room_type = 1
+variant = 281
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [50, 335]
+item_names = ["#STEVEN_NAME", "#THE_SOUL_NAME"]
+
+[[challenge]]
+id = "g15-8"
+gauntlet = "g15"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "s.boss.5291"
+room_type = 5
+variant = 5291
+shape = 1
+room_name = "The Heretic"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g16-1"
+gauntlet = "g16"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.114"
+room_type = 1
+variant = 114
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = [156]
+item_names = ["#HABIT_NAME"]
+
+[[challenge]]
+id = "g16-2"
+gauntlet = "g16"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.135"
+room_type = 1
+variant = 135
+shape = 1
+room_name = ""
+enemies = 8
+items = [294, 208]
+item_names = ["#BUTTER_BEAN_NAME", "#CHAMPION_BELT_NAME"]
+
+[[challenge]]
+id = "g16-3"
+gauntlet = "g16"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.311"
+room_type = 1
+variant = 311
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = []
+item_names = []
+
+[[challenge]]
+id = "g16-4"
+gauntlet = "g16"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.545"
+room_type = 1
+variant = 545
+shape = 1
+room_name = "New Room (copy)"
+enemies = 4
+items = [366, 155]
+item_names = ["#SCATTER_BOMBS_NAME", "#THE_PEEPER_NAME"]
+
+[[challenge]]
+id = "g16-5"
+gauntlet = "g16"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.583"
+room_type = 1
+variant = 583
+shape = 1
+room_name = "New Room (copy)"
+enemies = 4
+items = [79, 141]
+item_names = ["#THE_MARK_NAME", "#PAGEANT_BOY_NAME"]
+
+[[challenge]]
+id = "g16-6"
+gauntlet = "g16"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.288"
+room_type = 1
+variant = 288
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = []
+item_names = []
+
+[[challenge]]
+id = "g16-7"
+gauntlet = "g16"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.74"
+room_type = 1
+variant = 74
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [74, 553]
+item_names = ["#A_QUARTER_NAME", "#MUCORMYCOSIS_NAME"]
+
+[[challenge]]
+id = "g16-8"
+gauntlet = "g16"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "s.boss.6010"
+room_type = 5
+variant = 6010
+shape = 1
+room_name = "Horny Boys"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g17-1"
+gauntlet = "g17"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.501"
+room_type = 1
+variant = 501
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [485]
+item_names = ["#CROOKED_PENNY_NAME"]
+
+[[challenge]]
+id = "g17-2"
+gauntlet = "g17"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.893"
+room_type = 1
+variant = 893
+shape = 1
+room_name = "New Room (copy)"
+enemies = 6
+items = [303, 692]
+item_names = ["#VIRGO_NAME", "#SANGUINE_BOND_NAME"]
+
+[[challenge]]
+id = "g17-3"
+gauntlet = "g17"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.316"
+room_type = 1
+variant = 316
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = []
+item_names = []
+
+[[challenge]]
+id = "g17-4"
+gauntlet = "g17"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.83"
+room_type = 1
+variant = 83
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [95, 121]
+item_names = ["#ROBOBABY_NAME", "#ODD_MUSHROOM_LARGE_NAME"]
+
+[[challenge]]
+id = "g17-5"
+gauntlet = "g17"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.4"
+room_type = 1
+variant = 4
+shape = 1
+room_name = ""
+enemies = 4
+items = [500, 75]
+item_names = ["#SACK_OF_SACKS_NAME", "#PHD_NAME"]
+
+[[challenge]]
+id = "g17-6"
+gauntlet = "g17"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.1158"
+room_type = 1
+variant = 1158
+shape = 6
+room_name = "New Room"
+enemies = 6
+items = []
+item_names = []
+
+[[challenge]]
+id = "g17-7"
+gauntlet = "g17"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.790"
+room_type = 1
+variant = 790
+shape = 10
+room_name = "New Room (L2)"
+enemies = 9
+items = [562, 616]
+item_names = ["#ROCK_BOTTOM_NAME", "#BIRDS_EYE_NAME"]
+
+[[challenge]]
+id = "g17-8"
+gauntlet = "g17"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "s.boss.6010"
+room_type = 5
+variant = 6010
+shape = 1
+room_name = "Horny Boys"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g18-1"
+gauntlet = "g18"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.1132"
+room_type = 1
+variant = 1132
+shape = 1
+room_name = "New Room"
+enemies = 1
+items = [325]
+item_names = ["#SCISSORS_NAME"]
+
+[[challenge]]
+id = "g18-2"
+gauntlet = "g18"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.91"
+room_type = 1
+variant = 91
+shape = 1
+room_name = "New Room"
+enemies = 1
+items = [584, 31]
+item_names = ["#BOOK_OF_VIRTUES_NAME", "#MOMS_LIPSTICK_NAME"]
+
+[[challenge]]
+id = "g18-3"
+gauntlet = "g18"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.822"
+room_type = 1
+variant = 822
+shape = 11
+room_name = "New Room (L3)"
+enemies = 4
+items = []
+item_names = []
+
+[[challenge]]
+id = "g18-4"
+gauntlet = "g18"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.191"
+room_type = 1
+variant = 191
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [108, 615]
+item_names = ["#THE_WAFER_NAME", "#LIL_DUMPY_NAME"]
+
+[[challenge]]
+id = "g18-5"
+gauntlet = "g18"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.281"
+room_type = 1
+variant = 281
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [19, 178]
+item_names = ["#BOOM_NAME", "#HOLY_WATER_NAME"]
+
+[[challenge]]
+id = "g18-6"
+gauntlet = "g18"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.925"
+room_type = 1
+variant = 925
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = []
+item_names = []
+
+[[challenge]]
+id = "g18-7"
+gauntlet = "g18"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.4"
+room_type = 1
+variant = 4
+shape = 1
+room_name = "New Room"
+enemies = 1
+items = [644, 497]
+item_names = ["#CONSOLATION_PRIZE_NAME", "#CAMO_UNDIES_NAME"]
+
+[[challenge]]
+id = "g18-8"
+gauntlet = "g18"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "s.boss.5291"
+room_type = 5
+variant = 5291
+shape = 1
+room_name = "The Heretic"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g19-1"
+gauntlet = "g19"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.338"
+room_type = 1
+variant = 338
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [92]
+item_names = ["#SUPER_BANDAGE_NAME"]
+
+[[challenge]]
+id = "g19-2"
+gauntlet = "g19"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.815"
+room_type = 1
+variant = 815
+shape = 11
+room_name = "New Room (L3)"
+enemies = 4
+items = [16, 606]
+item_names = ["#RAW_LIVER_NAME", "#OCULAR_RIFT_NAME"]
+
+[[challenge]]
+id = "g19-3"
+gauntlet = "g19"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.10000"
+room_type = 1
+variant = 10000
+shape = 1
+room_name = "Mirror Room"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g19-4"
+gauntlet = "g19"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.69"
+room_type = 1
+variant = 69
+shape = 1
+room_name = ""
+enemies = 4
+items = [4, 556]
+item_names = ["#CRICKETS_HEAD_NAME", "#SULFUR_NAME"]
+
+[[challenge]]
+id = "g19-5"
+gauntlet = "g19"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.286"
+room_type = 1
+variant = 286
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [663, 456]
+item_names = ["#TOOTH_AND_NAIL_NAME", "#MIDNIGHT_SNACK_NAME"]
+
+[[challenge]]
+id = "g19-6"
+gauntlet = "g19"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.951"
+room_type = 1
+variant = 951
+shape = 1
+room_name = "New Room"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g19-7"
+gauntlet = "g19"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.383"
+room_type = 1
+variant = 383
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [702, 455]
+item_names = ["#VENGEFUL_SPIRIT_NAME", "#DADS_LOST_COIN_NAME"]
+
+[[challenge]]
+id = "g19-8"
+gauntlet = "g19"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "s.boss.5292"
+room_type = 5
+variant = 5292
+shape = 1
+room_name = "The Heretic"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g20-1"
+gauntlet = "g20"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.285"
+room_type = 1
+variant = 285
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [173]
+item_names = ["#MITRE_NAME"]
+
+[[challenge]]
+id = "g20-2"
+gauntlet = "g20"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.164"
+room_type = 1
+variant = 164
+shape = 1
+room_name = ""
+enemies = 4
+items = [297, 95]
+item_names = ["#PANDORAS_BOX_NAME", "#ROBOBABY_NAME"]
+
+[[challenge]]
+id = "g20-3"
+gauntlet = "g20"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.931"
+room_type = 1
+variant = 931
+shape = 1
+room_name = "New Room (copy)"
+enemies = 6
+items = []
+item_names = []
+
+[[challenge]]
+id = "g20-4"
+gauntlet = "g20"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.426"
+room_type = 1
+variant = 426
+shape = 6
+room_name = "New Room"
+enemies = 3
+items = [641, 303]
+item_names = ["#AKELDAMA_NAME", "#VIRGO_NAME"]
+
+[[challenge]]
+id = "g20-5"
+gauntlet = "g20"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.963"
+room_type = 1
+variant = 963
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [500, 533]
+item_names = ["#SACK_OF_SACKS_NAME", "#TRISAGION_NAME"]
+
+[[challenge]]
+id = "g20-6"
+gauntlet = "g20"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.289"
+room_type = 1
+variant = 289
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = []
+item_names = []
+
+[[challenge]]
+id = "g20-7"
+gauntlet = "g20"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.302"
+room_type = 1
+variant = 302
+shape = 1
+room_name = "New Room"
+enemies = 1
+items = [443, 435]
+item_names = ["#APPLE_NAME", "#LIL_LOKI_NAME"]
+
+[[challenge]]
+id = "g20-8"
+gauntlet = "g20"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "s.boss.5291"
+room_type = 5
+variant = 5291
+shape = 1
+room_name = "The Heretic"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g21-1"
+gauntlet = "g21"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.555"
+room_type = 1
+variant = 555
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [219]
+item_names = ["#OLD_BANDAGE_NAME"]
+
+[[challenge]]
+id = "g21-2"
+gauntlet = "g21"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.409"
+room_type = 1
+variant = 409
+shape = 1
+room_name = "New Room"
+enemies = 7
+items = [73, 393]
+item_names = ["#CUBE_OF_MEAT_NAME", "#SERPENTS_KISS_NAME"]
+
+[[challenge]]
+id = "g21-3"
+gauntlet = "g21"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.5003"
+room_type = 1
+variant = 5003
+shape = 1
+room_name = "White Fire Room"
+enemies = 5
+items = []
+item_names = []
+
+[[challenge]]
+id = "g21-4"
+gauntlet = "g21"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.227"
+room_type = 1
+variant = 227
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [245, 319]
+item_names = ["#2020_NAME", "#CAINS_OTHER_EYE_NAME"]
+
+[[challenge]]
+id = "g21-5"
+gauntlet = "g21"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.833"
+room_type = 1
+variant = 833
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [83, 727]
+item_names = ["#THE_NAIL_NAME", "#GHOST_BOMBS_NAME"]
+
+[[challenge]]
+id = "g21-6"
+gauntlet = "g21"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.281"
+room_type = 1
+variant = 281
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = []
+item_names = []
+
+[[challenge]]
+id = "g21-7"
+gauntlet = "g21"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.401"
+room_type = 1
+variant = 401
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [466, 697]
+item_names = ["#CONTAGION_NAME", "#VANISHING_TWIN_NAME"]
+
+[[challenge]]
+id = "g21-8"
+gauntlet = "g21"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "s.boss.5372"
+room_type = 5
+variant = 5372
+shape = 1
+room_name = "Siren"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g22-1"
+gauntlet = "g22"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 5
+seed = "QCBA 7DNQ"
+goto = "d.281"
+room_type = 1
+variant = 281
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [493]
+item_names = ["#ADRENALINE_NAME"]
+
+[[challenge]]
+id = "g22-2"
+gauntlet = "g22"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.592"
+room_type = 1
+variant = 592
+shape = 6
+room_name = "New Room (Wide)"
+enemies = 7
+items = [279, 548]
+item_names = ["#BIG_FAN_NAME", "#JAW_BONE_NAME"]
+
+[[challenge]]
+id = "g22-3"
+gauntlet = "g22"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.642"
+room_type = 1
+variant = 642
+shape = 9
+room_name = "New Room (L1)"
+enemies = 9
+items = []
+item_names = []
+
+[[challenge]]
+id = "g22-4"
+gauntlet = "g22"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.417"
+room_type = 1
+variant = 417
+shape = 4
+room_name = "Cellar Copy"
+enemies = 2
+items = [545, 508]
+item_names = ["#BOOK_OF_THE_DEAD_NAME", "#MOMS_RAZOR_NAME"]
+
+[[challenge]]
+id = "g22-5"
+gauntlet = "g22"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 5
+seed = "QCBA 7DNQ"
+goto = "d.10126"
+room_type = 1
+variant = 10126
+shape = 1
+room_name = "Mineshaft Room (normal straight)"
+enemies = 2
+items = [616, 725]
+item_names = ["#BIRDS_EYE_NAME", "#IBS_NAME"]
+
+[[challenge]]
+id = "g22-6"
+gauntlet = "g22"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 5
+seed = "QCBA 7DNQ"
+goto = "d.10040"
+room_type = 1
+variant = 10040
+shape = 8
+room_name = "Mineshaft Room (big straight)"
+enemies = 2
+items = []
+item_names = []
+
+[[challenge]]
+id = "g22-7"
+gauntlet = "g22"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.484"
+room_type = 1
+variant = 484
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [121, 466]
+item_names = ["#ODD_MUSHROOM_LARGE_NAME", "#CONTAGION_NAME"]
+
+[[challenge]]
+id = "g22-8"
+gauntlet = "g22"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "s.boss.5372"
+room_type = 5
+variant = 5372
+shape = 1
+room_name = "Siren"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g23-1"
+gauntlet = "g23"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.262"
+room_type = 1
+variant = 262
+shape = 1
+room_name = "New Room"
+enemies = 7
+items = [262]
+item_names = ["#MISSING_PAGE_2_NAME"]
+
+[[challenge]]
+id = "g23-2"
+gauntlet = "g23"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.226"
+room_type = 1
+variant = 226
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = [307, 15]
+item_names = ["#CAPRICORN_NAME", "#HEART_NAME"]
+
+[[challenge]]
+id = "g23-3"
+gauntlet = "g23"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.214"
+room_type = 1
+variant = 214
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = []
+item_names = []
+
+[[challenge]]
+id = "g23-4"
+gauntlet = "g23"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.139"
+room_type = 1
+variant = 139
+shape = 1
+room_name = ""
+enemies = 4
+items = [152, 245]
+item_names = ["#TECHNOLOGY_2_NAME", "#2020_NAME"]
+
+[[challenge]]
+id = "g23-5"
+gauntlet = "g23"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.258"
+room_type = 1
+variant = 258
+shape = 1
+room_name = "New Room"
+enemies = 1
+items = [359, 375]
+item_names = ["#8_INCH_NAILS_NAME", "#HOST_HAT_NAME"]
+
+[[challenge]]
+id = "g23-6"
+gauntlet = "g23"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.1013"
+room_type = 1
+variant = 1013
+shape = 7
+room_name = "New Room"
+enemies = 2
+items = []
+item_names = []
+
+[[challenge]]
+id = "g23-7"
+gauntlet = "g23"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.355"
+room_type = 1
+variant = 355
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [139, 282]
+item_names = ["#MOMS_PURSE_NAME", "#HOW_TO_JUMP_NAME"]
+
+[[challenge]]
+id = "g23-8"
+gauntlet = "g23"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "s.boss.6012"
+room_type = 5
+variant = 6012
+shape = 1
+room_name = "Horny Boys"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g24-1"
+gauntlet = "g24"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 5
+seed = "DCZG 9PX1"
+goto = "d.667"
+room_type = 1
+variant = 667
+shape = 4
+room_name = "New Room (Tall)"
+enemies = 4
+items = [356]
+item_names = ["#CAR_BATTERY_NAME"]
+
+[[challenge]]
+id = "g24-2"
+gauntlet = "g24"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 2
+seed = "DCZG 9PX1"
+goto = "d.387"
+room_type = 1
+variant = 387
+shape = 4
+room_name = "New Room"
+enemies = 12
+items = [297, 280]
+item_names = ["#PANDORAS_BOX_NAME", "#SISSY_LONGLEGS_NAME"]
+
+[[challenge]]
+id = "g24-3"
+gauntlet = "g24"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 2
+seed = "DCZG 9PX1"
+goto = "d.1122"
+room_type = 1
+variant = 1122
+shape = 1
+room_name = "New Room"
+enemies = 9
+items = []
+item_names = []
+
+[[challenge]]
+id = "g24-4"
+gauntlet = "g24"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 5
+seed = "DCZG 9PX1"
+goto = "d.360"
+room_type = 1
+variant = 360
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [518, 342]
+item_names = ["#BUDDY_IN_A_BOX_NAME", "#BLUE_CAP_NAME"]
+
+[[challenge]]
+id = "g24-5"
+gauntlet = "g24"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 4
+seed = "DCZG 9PX1"
+goto = "d.625"
+room_type = 1
+variant = 625
+shape = 10
+room_name = "New Room (L2)"
+enemies = 4
+items = [387, 321]
+item_names = ["#CENSER_NAME", "#SAMSONS_CHAINS_NAME"]
+
+[[challenge]]
+id = "g24-6"
+gauntlet = "g24"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 4
+seed = "DCZG 9PX1"
+goto = "d.116"
+room_type = 1
+variant = 116
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = []
+item_names = []
+
+[[challenge]]
+id = "g24-7"
+gauntlet = "g24"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 5
+seed = "DCZG 9PX1"
+goto = "d.243"
+room_type = 1
+variant = 243
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [271, 270]
+item_names = ["#MYSTERY_SACK_NAME", "#LEECH_NAME"]
+
+[[challenge]]
+id = "g24-8"
+gauntlet = "g24"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 5
+seed = "DCZG 9PX1"
+goto = "s.boss.6010"
+room_type = 5
+variant = 6010
+shape = 1
+room_name = "Horny Boys"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g25-1"
+gauntlet = "g25"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.1107"
+room_type = 1
+variant = 1107
+shape = 10
+room_name = "New Room"
+enemies = 6
+items = [674]
+item_names = ["#SPIRIT_SHACKLES_NAME"]
+
+[[challenge]]
+id = "g25-2"
+gauntlet = "g25"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.322"
+room_type = 1
+variant = 322
+shape = 1
+room_name = "New Room"
+enemies = 6
+items = [359, 319]
+item_names = ["#8_INCH_NAILS_NAME", "#CAINS_OTHER_EYE_NAME"]
+
+[[challenge]]
+id = "g25-3"
+gauntlet = "g25"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.154"
+room_type = 1
+variant = 154
+shape = 1
+room_name = ""
+enemies = 4
+items = []
+item_names = []
+
+[[challenge]]
+id = "g25-4"
+gauntlet = "g25"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.498"
+room_type = 1
+variant = 498
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [556, 82]
+item_names = ["#SULFUR_NAME", "#LORD_OF_THE_PIT_NAME"]
+
+[[challenge]]
+id = "g25-5"
+gauntlet = "g25"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.459"
+room_type = 1
+variant = 459
+shape = 8
+room_name = "New Room"
+enemies = 8
+items = [672, 96]
+item_names = ["#A_POUND_OF_FLESH_NAME", "#LITTLE_CHAD_NAME"]
+
+[[challenge]]
+id = "g25-6"
+gauntlet = "g25"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.343"
+room_type = 1
+variant = 343
+shape = 6
+room_name = "Cellar Copy"
+enemies = 6
+items = []
+item_names = []
+
+[[challenge]]
+id = "g25-7"
+gauntlet = "g25"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.606"
+room_type = 1
+variant = 606
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [455, 415]
+item_names = ["#DADS_LOST_COIN_NAME", "#CROWN_OF_LIGHT_NAME"]
+
+[[challenge]]
+id = "g25-8"
+gauntlet = "g25"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "s.boss.5301"
+room_type = 5
+variant = 5301
+shape = 1
+room_name = "The Visage"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g26-1"
+gauntlet = "g26"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.1038"
+room_type = 1
+variant = 1038
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [320]
+item_names = ["#S_ONLY_FRIEND_NAME"]
+
+[[challenge]]
+id = "g26-2"
+gauntlet = "g26"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.184"
+room_type = 1
+variant = 184
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = [104, 86]
+item_names = ["#THE_PARASITE_NAME", "#MONSTROS_TOOTH_NAME"]
+
+[[challenge]]
+id = "g26-3"
+gauntlet = "g26"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.5002"
+room_type = 1
+variant = 5002
+shape = 1
+room_name = "White Fire Room"
+enemies = 2
+items = []
+item_names = []
+
+[[challenge]]
+id = "g26-4"
+gauntlet = "g26"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.747"
+room_type = 1
+variant = 747
+shape = 9
+room_name = "New Room (L1)"
+enemies = 5
+items = [393, 567]
+item_names = ["#SERPENTS_KISS_NAME", "#PASCHAL_CANDLE_NAME"]
+
+[[challenge]]
+id = "g26-5"
+gauntlet = "g26"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.130"
+room_type = 1
+variant = 130
+shape = 1
+room_name = ""
+enemies = 6
+items = [194, 594]
+item_names = ["#MAGIC_8_BALL_NAME", "#JUPITER_NAME"]
+
+[[challenge]]
+id = "g26-6"
+gauntlet = "g26"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.390"
+room_type = 1
+variant = 390
+shape = 6
+room_name = "New Room"
+enemies = 4
+items = []
+item_names = []
+
+[[challenge]]
+id = "g26-7"
+gauntlet = "g26"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.760"
+room_type = 1
+variant = 760
+shape = 8
+room_name = "New Room (Large)"
+enemies = 12
+items = [542, 413]
+item_names = ["#SLIPPED_RIB_NAME", "#IMMACULATE_CONCEPTION_NAME"]
+
+[[challenge]]
+id = "g26-8"
+gauntlet = "g26"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "s.boss.6010"
+room_type = 5
+variant = 6010
+shape = 1
+room_name = "Horny Boys"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g27-1"
+gauntlet = "g27"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.1270"
+room_type = 1
+variant = 1270
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [161]
+item_names = ["#ANKH_NAME"]
+
+[[challenge]]
+id = "g27-2"
+gauntlet = "g27"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.5008"
+room_type = 1
+variant = 5008
+shape = 1
+room_name = "White Fire Room"
+enemies = 3
+items = [692, 581]
+item_names = ["#SANGUINE_BOND_NAME", "#PSY_FLY_NAME"]
+
+[[challenge]]
+id = "g27-3"
+gauntlet = "g27"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.207"
+room_type = 1
+variant = 207
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = []
+item_names = []
+
+[[challenge]]
+id = "g27-4"
+gauntlet = "g27"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.60"
+room_type = 1
+variant = 60
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [308, 673]
+item_names = ["#AQUARIUS_NAME", "#REDEMPTION_NAME"]
+
+[[challenge]]
+id = "g27-5"
+gauntlet = "g27"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.489"
+room_type = 1
+variant = 489
+shape = 1
+room_name = "Cellar Copy2"
+enemies = 5
+items = [521, 674]
+item_names = ["#COUPON_NAME", "#SPIRIT_SHACKLES_NAME"]
+
+[[challenge]]
+id = "g27-6"
+gauntlet = "g27"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.589"
+room_type = 1
+variant = 589
+shape = 1
+room_name = "New Room (copy)"
+enemies = 5
+items = []
+item_names = []
+
+[[challenge]]
+id = "g27-7"
+gauntlet = "g27"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.384"
+room_type = 1
+variant = 384
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [371, 531]
+item_names = ["#CURSE_OF_THE_TOWER_NAME", "#HAEMOLACRIA_NAME"]
+
+[[challenge]]
+id = "g27-8"
+gauntlet = "g27"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "s.boss.5372"
+room_type = 5
+variant = 5372
+shape = 1
+room_name = "Siren"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g28-1"
+gauntlet = "g28"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.644"
+room_type = 1
+variant = 644
+shape = 1
+room_name = "New Room (copy)"
+enemies = 4
+items = [373]
+item_names = ["#DEAD_EYE_NAME"]
+
+[[challenge]]
+id = "g28-2"
+gauntlet = "g28"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.988"
+room_type = 1
+variant = 988
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [122, 521]
+item_names = ["#WHORE_OF_BABYLON_NAME", "#COUPON_NAME"]
+
+[[challenge]]
+id = "g28-3"
+gauntlet = "g28"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.843"
+room_type = 1
+variant = 843
+shape = 1
+room_name = "New Room (copy)"
+enemies = 5
+items = []
+item_names = []
+
+[[challenge]]
+id = "g28-4"
+gauntlet = "g28"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.1017"
+room_type = 1
+variant = 1017
+shape = 4
+room_name = "New Room"
+enemies = 7
+items = [460, 667]
+item_names = ["#GLAUCOMA_NAME", "#STRAWMAN_NAME"]
+
+[[challenge]]
+id = "g28-5"
+gauntlet = "g28"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.287"
+room_type = 1
+variant = 287
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [129, 393]
+item_names = ["#BUCKET_OF_LARD_NAME", "#SERPENTS_KISS_NAME"]
+
+[[challenge]]
+id = "g28-6"
+gauntlet = "g28"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.811"
+room_type = 1
+variant = 811
+shape = 1
+room_name = "New Room (copy)"
+enemies = 8
+items = []
+item_names = []
+
+[[challenge]]
+id = "g28-7"
+gauntlet = "g28"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.218"
+room_type = 1
+variant = 218
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [560, 345]
+item_names = ["#IT_HURTS_NAME", "#SYNTHOIL_NAME"]
+
+[[challenge]]
+id = "g28-8"
+gauntlet = "g28"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "s.boss.5370"
+room_type = 5
+variant = 5370
+shape = 1
+room_name = "Siren"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g29-1"
+gauntlet = "g29"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.1010"
+room_type = 1
+variant = 1010
+shape = 5
+room_name = "New Room"
+enemies = 3
+items = [219]
+item_names = ["#OLD_BANDAGE_NAME"]
+
+[[challenge]]
+id = "g29-2"
+gauntlet = "g29"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.548"
+room_type = 1
+variant = 548
+shape = 1
+room_name = "New Room"
+enemies = 7
+items = [150, 590]
+item_names = ["#TOUGH_LOVE_NAME", "#MERCURIUS_NAME"]
+
+[[challenge]]
+id = "g29-3"
+gauntlet = "g29"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.489"
+room_type = 1
+variant = 489
+shape = 1
+room_name = "New Room"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g29-4"
+gauntlet = "g29"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.1102"
+room_type = 1
+variant = 1102
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [640, 241]
+item_names = ["#URN_OF_SOULS_NAME", "#CONTRACT_FROM_BELOW_NAME"]
+
+[[challenge]]
+id = "g29-5"
+gauntlet = "g29"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.959"
+room_type = 1
+variant = 959
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [154, 108]
+item_names = ["#CHEMICAL_PEEL_NAME", "#THE_WAFER_NAME"]
+
+[[challenge]]
+id = "g29-6"
+gauntlet = "g29"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.291"
+room_type = 1
+variant = 291
+shape = 1
+room_name = "New Room"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g29-7"
+gauntlet = "g29"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.658"
+room_type = 1
+variant = 658
+shape = 4
+room_name = "New Room (Tall)"
+enemies = 4
+items = [468, 194]
+item_names = ["#SHADE_NAME", "#MAGIC_8_BALL_NAME"]
+
+[[challenge]]
+id = "g29-8"
+gauntlet = "g29"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "s.boss.6010"
+room_type = 5
+variant = 6010
+shape = 1
+room_name = "Horny Boys"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g30-1"
+gauntlet = "g30"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 5
+seed = "QCBA 7DNQ"
+goto = "d.275"
+room_type = 1
+variant = 275
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [528]
+item_names = ["#ANGELIC_PRISM_NAME"]
+
+[[challenge]]
+id = "g30-2"
+gauntlet = "g30"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.157"
+room_type = 1
+variant = 157
+shape = 1
+room_name = ""
+enemies = 6
+items = [386, 517]
+item_names = ["#D12_NAME", "#FAST_BOMBS_NAME"]
+
+[[challenge]]
+id = "g30-3"
+gauntlet = "g30"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.477"
+room_type = 1
+variant = 477
+shape = 4
+room_name = "Copy from Basement"
+enemies = 4
+items = []
+item_names = []
+
+[[challenge]]
+id = "g30-4"
+gauntlet = "g30"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 0
+seed = "QCBA 7DNQ"
+goto = "d.879"
+room_type = 1
+variant = 879
+shape = 1
+room_name = "New Room (copy)"
+enemies = 7
+items = [444, 50]
+item_names = ["#LEAD_PENCIL_NAME", "#STEVEN_NAME"]
+
+[[challenge]]
+id = "g30-5"
+gauntlet = "g30"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.352"
+room_type = 1
+variant = 352
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [306, 131]
+item_names = ["#SAGITTARIUS_NAME", "#BOMB_BAG_NAME"]
+
+[[challenge]]
+id = "g30-6"
+gauntlet = "g30"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.10100"
+room_type = 1
+variant = 10100
+shape = 7
+room_name = "Mineshaft Room (corridor long)"
+enemies = 2
+items = []
+item_names = []
+
+[[challenge]]
+id = "g30-7"
+gauntlet = "g30"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.742"
+room_type = 1
+variant = 742
+shape = 11
+room_name = "LBL hard"
+enemies = 10
+items = [418, 726]
+item_names = ["#FRUIT_CAKE_NAME", "#HEMOPTYSIS_NAME"]
+
+[[challenge]]
+id = "g30-8"
+gauntlet = "g30"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "s.boss.3303"
+room_type = 5
+variant = 3303
+shape = 1
+room_name = "The Bloat"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g31-1"
+gauntlet = "g31"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.906"
+room_type = 1
+variant = 906
+shape = 1
+room_name = "New Room (copy)"
+enemies = 9
+items = [58]
+item_names = ["#BOOK_OF_SHADOWS_NAME"]
+
+[[challenge]]
+id = "g31-2"
+gauntlet = "g31"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.192"
+room_type = 1
+variant = 192
+shape = 3
+room_name = "New Room"
+enemies = 2
+items = [32, 368]
+item_names = ["#WIRE_COAT_HANGER_NAME", "#EPIPHORA_NAME"]
+
+[[challenge]]
+id = "g31-3"
+gauntlet = "g31"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.447"
+room_type = 1
+variant = 447
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = []
+item_names = []
+
+[[challenge]]
+id = "g31-4"
+gauntlet = "g31"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.1196"
+room_type = 1
+variant = 1196
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [681, 603]
+item_names = ["#LIL_PORTAL_NAME", "#BATTERY_PACK_NAME"]
+
+[[challenge]]
+id = "g31-5"
+gauntlet = "g31"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.469"
+room_type = 1
+variant = 469
+shape = 8
+room_name = "New Room"
+enemies = 6
+items = [530, 156]
+item_names = ["#DEATHS_LIST_NAME", "#HABIT_NAME"]
+
+[[challenge]]
+id = "g31-6"
+gauntlet = "g31"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.178"
+room_type = 1
+variant = 178
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = []
+item_names = []
+
+[[challenge]]
+id = "g31-7"
+gauntlet = "g31"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.138"
+room_type = 1
+variant = 138
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [333, 370]
+item_names = ["#THE_MIND_NAME", "#MR_DOLLY_NAME"]
+
+[[challenge]]
+id = "g31-8"
+gauntlet = "g31"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "s.boss.5370"
+room_type = 5
+variant = 5370
+shape = 1
+room_name = "Siren"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g32-1"
+gauntlet = "g32"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.433"
+room_type = 1
+variant = 433
+shape = 8
+room_name = "New Room"
+enemies = 20
+items = [194]
+item_names = ["#MAGIC_8_BALL_NAME"]
+
+[[challenge]]
+id = "g32-2"
+gauntlet = "g32"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.480"
+room_type = 1
+variant = 480
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = [350, 542]
+item_names = ["#TOXIC_SHOCK_NAME", "#SLIPPED_RIB_NAME"]
+
+[[challenge]]
+id = "g32-3"
+gauntlet = "g32"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.458"
+room_type = 1
+variant = 458
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = []
+item_names = []
+
+[[challenge]]
+id = "g32-4"
+gauntlet = "g32"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.962"
+room_type = 1
+variant = 962
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [355, 641]
+item_names = ["#MOMS_PEARLS_NAME", "#AKELDAMA_NAME"]
+
+[[challenge]]
+id = "g32-5"
+gauntlet = "g32"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.959"
+room_type = 1
+variant = 959
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = [592, 62]
+item_names = ["#TERRA_NAME", "#CHARM_OF_THE_VAMPIRE_NAME"]
+
+[[challenge]]
+id = "g32-6"
+gauntlet = "g32"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.651"
+room_type = 1
+variant = 651
+shape = 5
+room_name = "New Room (copy)"
+enemies = 4
+items = []
+item_names = []
+
+[[challenge]]
+id = "g32-7"
+gauntlet = "g32"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.421"
+room_type = 1
+variant = 421
+shape = 1
+room_name = "New Room"
+enemies = 6
+items = [25, 146]
+item_names = ["#BREAKFAST_NAME", "#PRAYER_CARD_NAME"]
+
+[[challenge]]
+id = "g32-8"
+gauntlet = "g32"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "s.boss.6030"
+room_type = 5
+variant = 6030
+shape = 1
+room_name = "Mom (mausoleum)"
+enemies = 5
+items = []
+item_names = []
+
+[[challenge]]
+id = "g33-1"
+gauntlet = "g33"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.233"
+room_type = 1
+variant = 233
+shape = 1
+room_name = "New Room"
+enemies = 6
+items = [136]
+item_names = ["#BEST_FRIEND_NAME"]
+
+[[challenge]]
+id = "g33-2"
+gauntlet = "g33"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.10001"
+room_type = 1
+variant = 10001
+shape = 1
+room_name = "Mirror Room"
+enemies = 1
+items = [583, 420]
+item_names = ["#ROCKET_IN_A_JAR_NAME", "#BLACK_POWDER_NAME"]
+
+[[challenge]]
+id = "g33-3"
+gauntlet = "g33"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.259"
+room_type = 1
+variant = 259
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = []
+item_names = []
+
+[[challenge]]
+id = "g33-4"
+gauntlet = "g33"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.994"
+room_type = 1
+variant = 994
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [454, 548]
+item_names = ["#POLYDACTYLY_NAME", "#JAW_BONE_NAME"]
+
+[[challenge]]
+id = "g33-5"
+gauntlet = "g33"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.139"
+room_type = 1
+variant = 139
+shape = 1
+room_name = ""
+enemies = 4
+items = [74, 26]
+item_names = ["#A_QUARTER_NAME", "#ROTTEN_MEAT_NAME"]
+
+[[challenge]]
+id = "g33-6"
+gauntlet = "g33"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.1146"
+room_type = 1
+variant = 1146
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = []
+item_names = []
+
+[[challenge]]
+id = "g33-7"
+gauntlet = "g33"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.408"
+room_type = 1
+variant = 408
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [354, 20]
+item_names = ["#CRACK_JACKS_NAME", "#TRANSCENDENCE_NAME"]
+
+[[challenge]]
+id = "g33-8"
+gauntlet = "g33"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "s.boss.5301"
+room_type = 5
+variant = 5301
+shape = 1
+room_name = "The Visage"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g34-1"
+gauntlet = "g34"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 2
+seed = "QCBA 7DNQ"
+goto = "d.694"
+room_type = 1
+variant = 694
+shape = 1
+room_name = "New Room (copy)"
+enemies = 5
+items = [167]
+item_names = ["#HARLEQUIN_BABY_NAME"]
+
+[[challenge]]
+id = "g34-2"
+gauntlet = "g34"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.449"
+room_type = 1
+variant = 449
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [687, 511]
+item_names = ["#FRIEND_FINDER_NAME", "#ANGRY_FLY_NAME"]
+
+[[challenge]]
+id = "g34-3"
+gauntlet = "g34"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.428"
+room_type = 1
+variant = 428
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = []
+item_names = []
+
+[[challenge]]
+id = "g34-4"
+gauntlet = "g34"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.935"
+room_type = 1
+variant = 935
+shape = 2
+room_name = "New Room"
+enemies = 2
+items = [300, 462]
+item_names = ["#ARIES_NAME", "#EYE_OF_BELIAL_NAME"]
+
+[[challenge]]
+id = "g34-5"
+gauntlet = "g34"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.468"
+room_type = 1
+variant = 468
+shape = 1
+room_name = "Cellar Copy2"
+enemies = 4
+items = [19, 179]
+item_names = ["#BOOM_NAME", "#FATE_NAME"]
+
+[[challenge]]
+id = "g34-6"
+gauntlet = "g34"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.122"
+room_type = 1
+variant = 122
+shape = 1
+room_name = ""
+enemies = 4
+items = []
+item_names = []
+
+[[challenge]]
+id = "g34-7"
+gauntlet = "g34"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.497"
+room_type = 1
+variant = 497
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [208, 567]
+item_names = ["#CHAMPION_BELT_NAME", "#PASCHAL_CANDLE_NAME"]
+
+[[challenge]]
+id = "g34-8"
+gauntlet = "g34"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "s.boss.5292"
+room_type = 5
+variant = 5292
+shape = 1
+room_name = "The Heretic"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g35-1"
+gauntlet = "g35"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 5
+seed = "6RJW LZEG"
+goto = "d.412"
+room_type = 1
+variant = 412
+shape = 1
+room_name = "New Room"
+enemies = 9
+items = [121]
+item_names = ["#ODD_MUSHROOM_LARGE_NAME"]
+
+[[challenge]]
+id = "g35-2"
+gauntlet = "g35"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.314"
+room_type = 1
+variant = 314
+shape = 1
+room_name = "New Room"
+enemies = 6
+items = [388, 701]
+item_names = ["#KEY_BUM_NAME", "#ISAACS_TOMB_NAME"]
+
+[[challenge]]
+id = "g35-3"
+gauntlet = "g35"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 0
+seed = "6RJW LZEG"
+goto = "d.327"
+room_type = 1
+variant = 327
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = []
+item_names = []
+
+[[challenge]]
+id = "g35-4"
+gauntlet = "g35"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 1
+seed = "6RJW LZEG"
+goto = "d.1040"
+room_type = 1
+variant = 1040
+shape = 1
+room_name = "New Room"
+enemies = 5
+items = [285, 404]
+item_names = ["#D10_NAME", "#FARTING_BABY_NAME"]
+
+[[challenge]]
+id = "g35-5"
+gauntlet = "g35"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.841"
+room_type = 1
+variant = 841
+shape = 1
+room_name = "New Room (copy)"
+enemies = 5
+items = [513, 221]
+item_names = ["#BOZO_NAME", "#RUBBER_CEMENT_NAME"]
+
+[[challenge]]
+id = "g35-6"
+gauntlet = "g35"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 2
+seed = "6RJW LZEG"
+goto = "d.1236"
+room_type = 1
+variant = 1236
+shape = 10
+room_name = "New Room"
+enemies = 9
+items = []
+item_names = []
+
+[[challenge]]
+id = "g35-7"
+gauntlet = "g35"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "d.340"
+room_type = 1
+variant = 340
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [156, 64]
+item_names = ["#HABIT_NAME", "#STEAM_SALE_NAME"]
+
+[[challenge]]
+id = "g35-8"
+gauntlet = "g35"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 4
+seed = "6RJW LZEG"
+goto = "s.boss.5290"
+room_type = 5
+variant = 5290
+shape = 1
+room_name = "The Heretic"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g36-1"
+gauntlet = "g36"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 0
+seed = "DCZG 9PX1"
+goto = "d.299"
+room_type = 1
+variant = 299
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [385]
+item_names = ["#BUMBO_NAME"]
+
+[[challenge]]
+id = "g36-2"
+gauntlet = "g36"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 2
+seed = "DCZG 9PX1"
+goto = "d.1001"
+room_type = 1
+variant = 1001
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [608, 576]
+item_names = ["#FREEZER_BABY_NAME", "#DIRTY_MIND_NAME"]
+
+[[challenge]]
+id = "g36-3"
+gauntlet = "g36"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 2
+seed = "DCZG 9PX1"
+goto = "d.380"
+room_type = 1
+variant = 380
+shape = 4
+room_name = "New Room"
+enemies = 10
+items = []
+item_names = []
+
+[[challenge]]
+id = "g36-4"
+gauntlet = "g36"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 5
+seed = "DCZG 9PX1"
+goto = "d.153"
+room_type = 1
+variant = 153
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [729, 467]
+item_names = ["#DECAP_ATTACK_NAME", "#FINGER_NAME"]
+
+[[challenge]]
+id = "g36-5"
+gauntlet = "g36"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 4
+seed = "DCZG 9PX1"
+goto = "d.10130"
+room_type = 1
+variant = 10130
+shape = 1
+room_name = "Mineshaft Room (normal straight)"
+enemies = 3
+items = [641, 564]
+item_names = ["#AKELDAMA_NAME", "#A_BAR_OF_SOAP_NAME"]
+
+[[challenge]]
+id = "g36-6"
+gauntlet = "g36"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 4
+seed = "DCZG 9PX1"
+goto = "d.77"
+room_type = 1
+variant = 77
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = []
+item_names = []
+
+[[challenge]]
+id = "g36-7"
+gauntlet = "g36"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 4
+seed = "DCZG 9PX1"
+goto = "d.537"
+room_type = 1
+variant = 537
+shape = 4
+room_name = "New Room (Tall)"
+enemies = 3
+items = [212, 675]
+item_names = ["#GUPPYS_COLLAR_NAME", "#CRACKED_ORB_NAME"]
+
+[[challenge]]
+id = "g36-8"
+gauntlet = "g36"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 4
+seed = "DCZG 9PX1"
+goto = "s.boss.5370"
+room_type = 5
+variant = 5370
+shape = 1
+room_name = "Siren"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g37-1"
+gauntlet = "g37"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 0
+seed = "QCBA 7DNQ"
+goto = "d.1159"
+room_type = 1
+variant = 1159
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [146]
+item_names = ["#PRAYER_CARD_NAME"]
+
+[[challenge]]
+id = "g37-2"
+gauntlet = "g37"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.533"
+room_type = 1
+variant = 533
+shape = 1
+room_name = "Basement Copy2"
+enemies = 1
+items = [212, 356]
+item_names = ["#GUPPYS_COLLAR_NAME", "#CAR_BATTERY_NAME"]
+
+[[challenge]]
+id = "g37-3"
+gauntlet = "g37"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.423"
+room_type = 1
+variant = 423
+shape = 8
+room_name = "Copy from Basement"
+enemies = 12
+items = []
+item_names = []
+
+[[challenge]]
+id = "g37-4"
+gauntlet = "g37"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.431"
+room_type = 1
+variant = 431
+shape = 6
+room_name = "Cellar Copy"
+enemies = 6
+items = [369, 231]
+item_names = ["#CONTINUUM_NAME", "#BALL_OF_TAR_NAME"]
+
+[[challenge]]
+id = "g37-5"
+gauntlet = "g37"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.10054"
+room_type = 1
+variant = 10054
+shape = 8
+room_name = "Mineshaft Room (big curve)"
+enemies = 2
+items = [665, 534]
+item_names = ["#GUPPYS_EYE_NAME", "#SCHOOLBAG_NAME"]
+
+[[challenge]]
+id = "g37-6"
+gauntlet = "g37"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.383"
+room_type = 1
+variant = 383
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = []
+item_names = []
+
+[[challenge]]
+id = "g37-7"
+gauntlet = "g37"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.1103"
+room_type = 1
+variant = 1103
+shape = 10
+room_name = "New Room"
+enemies = 5
+items = [669, 207]
+item_names = ["#SAUSAGE_NAME", "#BALL_OF_BANDAGES_NAME"]
+
+[[challenge]]
+id = "g37-8"
+gauntlet = "g37"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "s.boss.1105"
+room_type = 5
+variant = 1105
+shape = 1
+room_name = "Dingle 2 (copy)"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g38-1"
+gauntlet = "g38"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 0
+seed = "QCBA 7DNQ"
+goto = "d.99"
+room_type = 1
+variant = 99
+shape = 1
+room_name = ""
+enemies = 4
+items = [473]
+item_names = ["#BIG_CHUBBY_NAME"]
+
+[[challenge]]
+id = "g38-2"
+gauntlet = "g38"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.5009"
+room_type = 1
+variant = 5009
+shape = 1
+room_name = "White Fire Room"
+enemies = 4
+items = [130, 428]
+item_names = ["#A_PONY_NAME", "#PJS_NAME"]
+
+[[challenge]]
+id = "g38-3"
+gauntlet = "g38"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.267"
+room_type = 1
+variant = 267
+shape = 1
+room_name = "New Room"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g38-4"
+gauntlet = "g38"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.748"
+room_type = 1
+variant = 748
+shape = 9
+room_name = "LTL hard"
+enemies = 8
+items = [179, 106]
+item_names = ["#FATE_NAME", "#MR_MEGA_NAME"]
+
+[[challenge]]
+id = "g38-5"
+gauntlet = "g38"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 5
+seed = "QCBA 7DNQ"
+goto = "d.536"
+room_type = 1
+variant = 536
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = [159, 318]
+item_names = ["#SPIRIT_OF_THE_NIGHT_NAME", "#GEMINI_NAME"]
+
+[[challenge]]
+id = "g38-6"
+gauntlet = "g38"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 5
+seed = "QCBA 7DNQ"
+goto = "d.10130"
+room_type = 1
+variant = 10130
+shape = 1
+room_name = "Mineshaft Room (normal straight)"
+enemies = 3
+items = []
+item_names = []
+
+[[challenge]]
+id = "g38-7"
+gauntlet = "g38"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.563"
+room_type = 1
+variant = 563
+shape = 1
+room_name = "New Room"
+enemies = 1
+items = [663, 606]
+item_names = ["#TOOTH_AND_NAIL_NAME", "#OCULAR_RIFT_NAME"]
+
+[[challenge]]
+id = "g38-8"
+gauntlet = "g38"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "s.boss.3303"
+room_type = 5
+variant = 3303
+shape = 1
+room_name = "The Bloat"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g39-1"
+gauntlet = "g39"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 5
+seed = "QCBA 7DNQ"
+goto = "d.646"
+room_type = 1
+variant = 646
+shape = 4
+room_name = "New Room (Tall)"
+enemies = 7
+items = [292]
+item_names = ["#SATANIC_BIBLE_NAME"]
+
+[[challenge]]
+id = "g39-2"
+gauntlet = "g39"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 0
+seed = "QCBA 7DNQ"
+goto = "d.125"
+room_type = 1
+variant = 125
+shape = 1
+room_name = ""
+enemies = 8
+items = [665, 496]
+item_names = ["#GUPPYS_EYE_NAME", "#EUTHANASIA_NAME"]
+
+[[challenge]]
+id = "g39-3"
+gauntlet = "g39"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 0
+seed = "QCBA 7DNQ"
+goto = "d.371"
+room_type = 1
+variant = 371
+shape = 4
+room_name = "New Room"
+enemies = 6
+items = []
+item_names = []
+
+[[challenge]]
+id = "g39-4"
+gauntlet = "g39"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 0
+seed = "QCBA 7DNQ"
+goto = "d.1072"
+room_type = 1
+variant = 1072
+shape = 12
+room_name = "New Room"
+enemies = 6
+items = [462, 31]
+item_names = ["#EYE_OF_BELIAL_NAME", "#MOMS_LIPSTICK_NAME"]
+
+[[challenge]]
+id = "g39-5"
+gauntlet = "g39"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.229"
+room_type = 1
+variant = 229
+shape = 1
+room_name = "New Room"
+enemies = 3
+items = [413, 603]
+item_names = ["#IMMACULATE_CONCEPTION_NAME", "#BATTERY_PACK_NAME"]
+
+[[challenge]]
+id = "g39-6"
+gauntlet = "g39"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.10134"
+room_type = 1
+variant = 10134
+shape = 1
+room_name = "Mineshaft Room (normal straight)"
+enemies = 2
+items = []
+item_names = []
+
+[[challenge]]
+id = "g39-7"
+gauntlet = "g39"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.551"
+room_type = 1
+variant = 551
+shape = 1
+room_name = "New Room (copy)"
+enemies = 4
+items = [82, 108]
+item_names = ["#LORD_OF_THE_PIT_NAME", "#THE_WAFER_NAME"]
+
+[[challenge]]
+id = "g39-8"
+gauntlet = "g39"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "s.boss.1105"
+room_type = 5
+variant = 1105
+shape = 1
+room_name = "Dingle 2 (copy)"
+enemies = 1
+items = []
+item_names = []
+
+[[challenge]]
+id = "g40-1"
+gauntlet = "g40"
+leg = 1
+boss = false
+depth = 1
+stage = 1
+stage_type = 5
+seed = "QCBA 7DNQ"
+goto = "d.484"
+room_type = 1
+variant = 484
+shape = 1
+room_name = "New Room"
+enemies = 2
+items = [351]
+item_names = ["#MEGA_BEAN_NAME"]
+
+[[challenge]]
+id = "g40-2"
+gauntlet = "g40"
+leg = 2
+boss = false
+depth = 1
+stage = 2
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.994"
+room_type = 1
+variant = 994
+shape = 1
+room_name = "New Room"
+enemies = 1
+items = [409, 588]
+item_names = ["#EMPTY_VESSEL_NAME", "#SOL_NAME"]
+
+[[challenge]]
+id = "g40-3"
+gauntlet = "g40"
+leg = 3
+boss = false
+depth = 1
+stage = 2
+stage_type = 1
+seed = "QCBA 7DNQ"
+goto = "d.923"
+room_type = 1
+variant = 923
+shape = 1
+room_name = "New Room (copy)"
+enemies = 6
+items = []
+item_names = []
+
+[[challenge]]
+id = "g40-4"
+gauntlet = "g40"
+leg = 4
+boss = false
+depth = 2
+stage = 3
+stage_type = 0
+seed = "QCBA 7DNQ"
+goto = "d.1002"
+room_type = 1
+variant = 1002
+shape = 10
+room_name = "New Room"
+enemies = 8
+items = [657, 122]
+item_names = ["#VASCULITIS_NAME", "#WHORE_OF_BABYLON_NAME"]
+
+[[challenge]]
+id = "g40-5"
+gauntlet = "g40"
+leg = 5
+boss = false
+depth = 2
+stage = 4
+stage_type = 5
+seed = "QCBA 7DNQ"
+goto = "d.686"
+room_type = 1
+variant = 686
+shape = 6
+room_name = "New Room (wide)"
+enemies = 5
+items = [688, 571]
+item_names = ["#INNER_CHILD_NAME", "#ORPHAN_SOCKS_NAME"]
+
+[[challenge]]
+id = "g40-6"
+gauntlet = "g40"
+leg = 6
+boss = false
+depth = 2
+stage = 4
+stage_type = 5
+seed = "QCBA 7DNQ"
+goto = "d.353"
+room_type = 1
+variant = 353
+shape = 1
+room_name = "New Room"
+enemies = 4
+items = []
+item_names = []
+
+[[challenge]]
+id = "g40-7"
+gauntlet = "g40"
+leg = 7
+boss = false
+depth = 3
+stage = 5
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "d.660"
+room_type = 1
+variant = 660
+shape = 11
+room_name = "New Room (L3)"
+enemies = 4
+items = [465, 112]
+item_names = ["#ANALOG_STICK_NAME", "#GUARDIAN_ANGEL_NAME"]
+
+[[challenge]]
+id = "g40-8"
+gauntlet = "g40"
+leg = 8
+boss = true
+depth = 3
+stage = 5
+stage_type = 4
+seed = "QCBA 7DNQ"
+goto = "s.boss.5292"
+room_type = 5
+variant = 5292
+shape = 1
+room_name = "The Heretic"
+enemies = 1
+items = []
+item_names = []

@@ -12,7 +12,8 @@ clears the room. It ends on: success (room cleared), death, timeout, the player
 leaving the room, or setup trouble; then the next challenge starts by itself.
 
 Bot mode logs to data/eval/<ts>/ and runs the scripted agent's `fight` task.
-Human mode (`--human`) starts in record mode and logs to data/demos/<ts>/, so
+Human mode (`--human`) starts in record mode and logs to data/demos/<ts>/ (data/human/
+on an eval suite, which must not become training data), so
 `python -m train.dataset data/demos` picks the session up: setup steps happen
 in a cleared room, which the dataset already drops. F5 still hands control to
 the bot and back.
@@ -22,6 +23,11 @@ Both write eval/results/<ts>/{results.jsonl,summary.md}, which
 dir (aggregate and the dashboard treat them as separate runs), and prints the
 aggregate command for all of them at the end. One run is too noisy to rank two
 fighters: compare 3.
+
+A gauntlet suite (`eval/suites/gauntlet.toml`, made by eval.gauntlet) strings its
+challenges into runs of 8 rooms: only the first room starts a new run, so health and
+items carry over, and a death ends that gauntlet. Compare two with eval.gauntlet.
+Type `finish` to stop cleanly after the current challenge (or gauntlet).
 
 In-game: F8 skips the current challenge, F7 retries it (human mode).
 """
@@ -118,6 +124,8 @@ class RoomEvalController(Controller):
         # init|restarting|seeding|staging|entering|running|next|finishing|done
         self.state = "init"
         self.finish_tries, self.finish_t = 0, 0.0
+        self.gauntlet = ""             # the gauntlet still going: its next leg may start
+        self.stopping = False          # `finish`: nothing new after this challenge
         self._rev: str | None = None   # git commit for summary.md, read once
         self.commands: list[str | dict] = []
         self.last_note = ""
@@ -138,6 +146,7 @@ class RoomEvalController(Controller):
         self.control_steps = 0
         self.human_steps = 0
         self.health: dict = {}
+        self.health_start: dict = {}
         self.damage = DamageLog()
         self.t0 = time.monotonic()
 
@@ -233,6 +242,10 @@ class RoomEvalController(Controller):
                 self._record("retried")
                 self._start_next()
             return True
+        if cmd == "finish":
+            self.stopping = True
+            print("stopping after this " + ("gauntlet" if self.gauntlet else "challenge"))
+            return True
         return self.agent.user_command(line)
 
     def status(self) -> str:
@@ -310,6 +323,7 @@ class RoomEvalController(Controller):
             self.human_steps += 1
         p = msg.get("player", {})
         self.health = {k: p.get(k) for k in ("hearts", "max_hearts", "soul")}
+        self.health_start = self.health_start or self.health
         self.foes_left = sum(1 for n in msg.get("npcs", [])
                              if n.get("active") and float(n.get("max_hp", 0)) > 0
                              and float(n.get("hp", 0)) > 0 and int(n.get("type", 0)) < 1000
@@ -359,9 +373,17 @@ class RoomEvalController(Controller):
 
     def _start_next(self) -> None:
         self._reset_challenge()
-        if self.challenge is None:
+        while (c := self.challenge) and int(c.get("leg", 1)) > 1:
+            if c["gauntlet"] == self.gauntlet:     # same run: health and items stay
+                self._set("staging")
+                self.commands.append(stage_command(c["stage"], c.get("stage_type", 0)))
+                return
+            self.index += 1                        # that gauntlet is over
+        if self.challenge is None or self.stopping:
+            self.repeat = self.run if self.stopping else self.repeat
             self._done()
             return
+        self.gauntlet = str(self.challenge.get("gauntlet", ""))
         self._set("restarting")
         self.commands.append(f"restart {self.suite.character}")
 
@@ -369,6 +391,8 @@ class RoomEvalController(Controller):
         boss_win = outcome == "success" and bool((self.challenge or {}).get("boss"))
         self._record(outcome)
         self.index += 1
+        if outcome not in ("success", "empty"):
+            self.gauntlet = ""
         # Obs may stop at once: the death screen, or a final boss's ending (The Lamb's
         # "victory lap?" prompt pauses the game, and the mod with it, until a key is pressed).
         if outcome in ("death", "ended", "setup_failed") or boss_win:
@@ -398,6 +422,8 @@ class RoomEvalController(Controller):
             "half_hearts_lost": self.damage.half_hearts, "health_end": self.health,
             "counts": {k: v for k, v in counts.items() if v},
         }
+        if c.get("gauntlet"):
+            r |= {"gauntlet": c["gauntlet"], "leg": c["leg"], "health_start": self.health_start}
         self.results.append(r)
         print(f"--- {c['id']} {outcome}: {'boss' if c['boss'] else 'room'} depth {c['depth']} "
               f"{c['goto']}, hits {r['hits_total']}, {r['steps'] // 15} s")
@@ -541,9 +567,10 @@ def main(argv: list[str] | None = None) -> None:
     if not suite.challenges:
         p.error(f"{suite.path} has no challenges")
     player = "human" if args.human else "bot"
-    if args.human and suite.purpose == "eval":
-        print(f"WARNING: {suite.path.name} is an EVAL suite. Demos recorded on it leak into the "
-              "eval; for training data use a train suite (eval/suites/rooms-train.toml).")
+    measuring = args.human and suite.purpose == "eval"      # you as the yardstick, not demos
+    if measuring:
+        print(f"{suite.path.name} is an eval suite: your play is logged to data/human, which no "
+              "training dataset reads. For demos use a train suite.")
     if args.takeover and args.human:
         p.error("--takeover is for the bot playing; --human is you playing all of it")
     if args.takeover and suite.purpose == "eval":
@@ -561,7 +588,8 @@ def main(argv: list[str] | None = None) -> None:
           f"results -> {out_dir}")
 
     args.mode = "record" if args.human else "control"
-    args.out = "data/demos" if args.human else ("data/takeover" if args.takeover else "data/eval")
+    args.out = ("data/human" if measuring else "data/demos" if args.human
+                else "data/takeover" if args.takeover else "data/eval")
     args.delay_ms = 0.0
     agent = AgentController("fight", combat=combat)
     serve(args, RoomEvalController(suite, out_dir, player, agent=agent, repeat=args.repeat,
