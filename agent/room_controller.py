@@ -1154,8 +1154,15 @@ class RoomController:
             at = (b["x"], b["y"])
             if math.dist(grid.center(*job.away), at) < CLEAR_OF_BLAST * scale - S.TILE / 4:
                 job.away = retreat(world, cost, grid.tile_of(p.x, p.y), at, scale) or job.away
-        if job.away is None or grid.tile_of(p.x, p.y) == job.away:
+        if job.away is None:
             return RoomOutput(0, 0, "bomb", "mid")
+        if grid.tile_of(p.x, p.y) == job.away:
+            # Not at the near edge of the tile, up to 20 units closer to the bomb.
+            x, y = grid.center(*job.away)
+            at = (b["x"], b["y"]) if b else grid.center(*job.stand)
+            if math.dist((p.x, p.y), at) >= math.dist((x, y), at) - 6:
+                return RoomOutput(0, 0, "bomb", "mid")
+            return RoomOutput(direction_to_move(x - p.x, y - p.y), 0, "bomb", "mid")
         res = self.nav.to_tile(world, cost, job.away, step, allow_spikes=False)
         return RoomOutput(res.move, 0, "bomb", "mid")
 

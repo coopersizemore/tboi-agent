@@ -27,6 +27,8 @@ BREAKABLE = (GRID_ROCK, GRID_ROCK_TINTED, GRID_ROCK_BOMB, GRID_ROCK_ALT, GRID_RO
 
 BREAK_REACH = 60.0        # world units, bomb to rock center: a neighbor, diagonals included
 CLEAR_OF_BLAST = 115.0    # world units: he was hit from 86 away
+WELL_CLEAR = 130.0        # better, if he can make it: after he took Magic Mushroom, his own
+#                           bombs hit him 6 times from 107-115 away (bigger, but the logged size stays 10)
 CHAIN_REACH = 95.0        # a TNT barrel this close to an explosion goes off too
 RUN_TILES = 6.0           # path tiles he can cover before it goes off, per unit of speed
 BREACH_COST = 12.0        # A* cost of a rock he would have to bomb
@@ -91,7 +93,8 @@ def blasts(world: World, at: tuple[float, float]) -> list[tuple[float, float]]:
 
 def retreat(world: World, cost: np.ndarray, start: tuple[int, int],
             at: tuple[float, float], scale: float = 1.0) -> tuple[int, int] | None:
-    """The nearest tile out of reach of a bomb at `at`, or None if he can't make it."""
+    """The nearest tile well out of reach of a bomb at `at`, else one just out of it, or None if
+    he can't make it."""
     g = world.grid
     field = walk_field(world, cost, start)
     centers = blasts(world, at)
@@ -100,10 +103,11 @@ def retreat(world: World, cost: np.ndarray, start: tuple[int, int],
     for r, c in zip(*np.nonzero(field <= run), strict=True):
         if g.has(c, r, "door_open"):
             continue                                 # not into the next room
-        if min(math.dist(g.center(c, r), b) for b in centers) >= CLEAR_OF_BLAST * scale:
-            key = (field[r, c], int(c), int(r))
+        away = min(math.dist(g.center(c, r), b) for b in centers)
+        if away >= CLEAR_OF_BLAST * scale:
+            key = (away < WELL_CLEAR * scale, field[r, c], int(c), int(r))
             best = min(best, key) if best else key
-    return (best[1], best[2]) if best else None
+    return (best[2], best[3]) if best else None
 
 
 def bomb_spot(world: World, cost: np.ndarray, target: tuple[int, int],

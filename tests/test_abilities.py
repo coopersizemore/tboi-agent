@@ -11,7 +11,7 @@ from agent import bombing
 from agent.astar import room_cost
 from agent.controller import AgentController
 from agent.physics import FRICTION, MAX_VEL_PER_SPEED, VEL_TO_DISP, move_dir
-from agent.room_controller import Goal, ItemPolicy, RoomController
+from agent.room_controller import Goal, ItemPolicy, RoomController, _BombJob
 from agent.secrets import candidates
 from agent.use_items import ItemUser
 from agent.world import World
@@ -341,6 +341,42 @@ def test_bombs_a_tinted_rock_and_gets_clear():
     for step in range(302, 320):
         agent.act(sim.obs(), step)
     assert agent.goal.kind == "door"
+
+
+@pytest.mark.parametrize("start", [(9, 5), (3, 6), (6, 2), (1, 1), (4, 7)])
+def test_keeps_well_clear_of_his_own_bomb(start):
+    """Bigger with Magic Mushroom, his bombs hit him from up to 115 away (6 times in the first
+    won run)."""
+    sim = Sim(obs(player={"bombs": 2}, doors=[door(2, 2, cell=85)]),
+              {(3, 3): TINTED}, start)
+    play(sim, agent_act(AgentController("play")), 300,
+         until=lambda: not sim.cells and sim.bomb is None)
+    assert not sim.cells and sim.blast_dist[0] > 143
+
+
+@pytest.mark.parametrize("dx, moves", [(-18, True), (0, False), (15, False)])
+def test_does_not_stop_at_the_near_edge_of_the_tile(dx, moves):
+    """He coasted back towards the bomb and waited 107-115 away, in a tile 120 away."""
+    w, rc = World(), RoomController()
+    m = obs(player={"bombs": 1})
+    x, y = tile_center(6, 4)
+    m["player"].update(x=x + dx, y=y)
+    w.update(m)
+    bx, by = tile_center(3, 4)
+    job = _BombJob((3, 4), 0, away=(6, 4), seen={"x": bx, "y": by})
+    assert (rc._get_clear(w, rc._cost(w), job, 5).move == 3) == moves
+
+
+def test_a_shorter_way_out_will_do_where_there_is_no_better():
+    # A corridor of three tiles beyond the bomb: 120 away is all there is.
+    walls = {(c, r): ROCK for c in range(1, 14) for r in range(1, 8) if r != 4 or c > 5}
+    walls[(1, 4)] = TINTED
+    w = World()
+    m = obs(player={"bombs": 3}, cells=walls)
+    m["player"]["x"], m["player"]["y"] = tile_center(4, 4)
+    w.update(m)
+    cost = RoomController._cost(w)
+    assert bombing.retreat(w, cost, (2, 4), w.grid.center(2, 4)) == (5, 4)
 
 
 def test_no_bomb_where_he_cannot_get_away():
