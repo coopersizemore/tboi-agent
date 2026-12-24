@@ -35,6 +35,7 @@ PROJ_WIGGLE = 1 << 5        # ProjectileFlags.WIGGLE: one of schema.PROJ_CURVED
 # Vis by its number of beams, and Rage Creep for a clinger: in schema.BEAM_EMITTERS.
 ENTITY_VIS, VIS_VARIANT, ENTITY_RAGE_CREEP = 39, {1: 0, 2: 1, 4: 3}, 241
 PROJ_SMART = 1 << 0         # ProjectileFlags.SMART: one of schema.PROJ_HOMING
+PROJ_EXPLODE = 1 << 1       # ProjectileFlags.EXPLODE: one of schema.PROJ_EXPLODES
 
 
 def unbatch(state: State, i: int) -> State:
@@ -117,7 +118,8 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
         "vx": float(s.pr_vel[p, 0]) * orr, "vy": float(s.pr_vel[p, 1]) * orr,
         "size": float(s.pr_radius[p]), "height": float(s.pr_height[p]),
         "fall_speed": float(s.pr_fall_speed[p]), "fall_accel": float(s.pr_fall_accel[p]),
-        "flags": (PROJ_WIGGLE if s.pr_curved[p] else 0) | (PROJ_SMART if s.pr_homing[p] else 0),
+        "flags": ((PROJ_WIGGLE if s.pr_curved[p] else 0) | (PROJ_SMART if s.pr_homing[p] else 0)
+                  | (PROJ_EXPLODE if s.pr_boom[p] else 0)),
         "var": 0,
     } for p in np.flatnonzero(s.pr_alive)]
     tears = [{

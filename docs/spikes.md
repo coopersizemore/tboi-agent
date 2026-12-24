@@ -677,6 +677,35 @@ Hits outside fights in `20261224-051906`, `-060939` (to frame 60,566 of run 6) a
 - **"Stuck" while standing where he should:** the walk clock (45 steps without getting closer) ran on while he stood on his firing spot, and from one approach to the next. One step off the spot, or a new approach to the same tile, was "stuck" at once: 30 steps of random walk. 13 cases in the three sessions; at least the two of Famine (stage 1) and three more came after standing at the spot.
 - **C22, super troll bombs in corners, tried offline without success** (34 of 200 chases hit): preferring the middle of the room 31-35, looking 36 or 48 updates ahead instead of 24: 35 and 39.
 
+## Hosts under fire and exploding shots, for the sim (12-24, T17 and T15)
+
+Logs: v25's 75 endless runs and ten finished 12-24 sessions. The sim has both now, off by default (SPEC §16, after v1.17).
+
+**Closed Hosts (type 27, variants 0 and 3), him within 240 units:**
+
+| Updates since a tear was at it (closer than 40 units) | Updates watched | Opened | Per 100 updates |
+|---|---|---|---|
+| 0-12 | 13,510 | 52 | 0.4 |
+| 12-34 | 3,852 | 38 | 1.0 |
+| 34 and more | 6,382 | 122 | 1.9 |
+
+- Suggested `guard_tear_hold`: 12 updates. The rate goes on rising after that, so 34 would be the cautious other end. Still an association, not an experiment.
+- **It doesn't explain why v26's fewer standoffs don't show in the game.** 512 fixed sim rooms, 120 s, standoff steps per room and rooms unfinished:
+
+| | v25 | v26 |
+|---|---|---|
+| All rooms, off | 98, 5.9% | 69, 3.7% |
+| All rooms, hold 12 | 110, 6.4% | 71, 3.9% |
+| Only corridors with Hosts, off | 684, 42% | 392, 23% |
+| Only corridors with Hosts, hold 12 | 752, 47% | 462, 28% |
+
+- It costs both policies something, in Host corridors about 70 steps each, and v26 stays as far ahead as before. The tears he wastes on closed Hosts there double (v25 17 to 37 per room, v26 12 to 31), so in training the existing penalty for them would teach him to hold fire.
+- One sample of rooms: differences of 1-2 rooms in 100 are noise. Logged normal fights with a Host are rare (34 of 1,757) and last 5 / 19 / 39 s (p10 / p50 / p90), 6% over 60 s, so corridors full of Hosts are far harder than what he meets.
+
+**Shots with the EXPLODE flag:** 1,048, by 14 enemy types.
+- **When:** lobbed over everything, 25 / 29 / 39 updates in the air (p10 / p50 / p90), 2.9 / 4.7 / 7.0 units per update, one at a time (892 of 941 throws), roughly at him (median 12 degrees off). They go off on landing; 15% end earlier, in the air. In flight they pass over him: 12 of 12 times.
+- **Blast radius 75 units,** the same as a bomb (`BOMB_BLAST_RADIUS`). Of those that landed while he could be hurt, 80 of 88 closer than 70 units hit him, 33 of 68 at 70-80. Beyond that hits are rare and probably another explosion's. Always half a heart.
+
 ## Curse rooms, golden bombs and spiked bridges, all strategy sessions so far (12-24)
 
 7 sessions with the strategy layer (13 runs, at least 5 of them on the same seed, F3SL 87FM, so several rooms count more than once).

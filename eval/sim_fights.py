@@ -44,7 +44,7 @@ def _causes(s0, s):
     # A shot that hits is gone afterwards, but its slot keeps the position.
     was = s0.pr_alive | (s.pr_life == C.PROJ_LIFE - 1)
     c, r = R.tile_of(s.pr_pos)
-    shot = (was & (s.pr_life > 0) & ~R.solid_at(R.solid_masks(s0.tiles)[2], c, r)
+    shot = (was & ~s.pr_boom & (s.pr_life > 0) & ~R.solid_at(R.solid_masks(s0.tiles)[2], c, r)
             & (jnp.linalg.norm(s.pr_pos - s.pl_pos, axis=-1) < s.pr_radius + s.pl_radius))
     rel, a = s.pl_pos - s.lz_pos, jnp.deg2rad(s.lz_ang)
     u = jnp.stack([jnp.cos(a), jnp.sin(a)], -1)

@@ -178,6 +178,9 @@ LASER_OVERSHOOT = 16.0                  # past the first sample inside a wall
 # full one. Boom Flies (25) explode when they die.
 BM_MAX = 4
 BOMB_RADIUS = S.BOMB_BLAST_RADIUS
+# Arc of a lobbed shot as logged: each update the height changes by the fall speed, which
+# keeps 0.9 of itself and gains the acceleration.
+LOB_HEIGHT, LOB_ACCEL, LOB_DRAG = -30.0, 1.0, 0.9
 BOMB_VARIANT_TROLL = 3                  # raw `var` (replays only)
 ENTITY_LITTLE_HORN = 404                # raw bomb `spawner` (replays only)
 ENTITY_BOOMFLY = 25                     # raw type (variant 0) of anything that explodes when it
@@ -418,6 +421,11 @@ class SimConfig:
     guard_open: tuple[float, float] = (30.0, 90.0)    # updates hurtable
     guard_closed: tuple[float, float] = (40.0, 150.0) # updates closed (NEAR: least closed time)
     guard_trigger: tuple[float, float] = (100.0, 220.0)  # NEAR: player distance that opens it
+    # Off (0) by default, not trained with yet (task T17): a tear at a closed NEAR guard keeps
+    # it shut this many updates more. Logged Hosts within 240 units open at 0.4 per 100
+    # updates in the first 12 after a tear was at them, 1.0 from 12 to 34, 1.9 after that:
+    # suggested value 12.
+    guard_tear_hold: float = 0.0
     # Rock corridors (v1.8): a share of 1x1 rooms is a maze of 1-tile corridors (no pits),
     # where each enemy is a Host (stationary shooter, NEAR guard) with corridor_host_prob,
     # spawned far from the player when it can be, so reaching a line of fire takes a path.
@@ -510,6 +518,15 @@ class SimConfig:
     spike_cycle_density: tuple[float, float] = (0.03, 0.15)
     spike_wave_prob: float = 0.3
 
+    # Lobbed shots that explode where they come down (task T15: Gurgle, Roundy, some of Pin's
+    # and Boils'), off (0) by default, not trained with yet. Share of shooters and armed
+    # enemies, and of bosses that shoot, whose shots are single lobbed ones. Logged (1,048
+    # shots): 25 / 29 / 39 updates in the air, speed 2.9 / 4.7 / 7.0, thrown at the player,
+    # over his head; the blast reaches as far as a troll bomb's and costs half a heart.
+    lob_prob: float = 0.0
+    boss_lob_prob: float = 0.0
+    lob_time: tuple[float, float] = (24.0, 40.0)      # updates in the air
+    lob_speed: tuple[float, float] = (3.0, 7.0)
     # Explosive tears (v1.15; Ipecac, Dr. Fetus): shots explode where they end, and hurt the
     # player within the blast radius. [estimate: a full heart; no splash on enemies]
     explosive_prob: float = 0.03       # of runs

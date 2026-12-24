@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 jax = pytest.importorskip("jax")
@@ -18,15 +20,15 @@ CFG = C.SimConfig(rock_density=(0.0, 0.0), pit_density=(0.0, 0.0), poop_density=
                   lake_prob=0.0, cling_prob=0.0, boss_prob=0.0, explosive_prob=0.0)
 
 
-def hit_by(change) -> tuple[bool, str, int]:
+def hit_by(change, cfg=CFG) -> tuple[bool, str, int]:
     """One update with him in the middle of an open room, enemies far off, after `change`."""
-    s, _ = E.reset(jax.random.PRNGKey(3), CFG)
+    s, _ = E.reset(jax.random.PRNGKey(3), cfg)
     s = s._replace(pl_pos=jnp.array([240.0, 120.0]), pl_vel=jnp.zeros(2), pl_iframes=jnp.int32(0),
                    en_pos=jnp.full_like(s.en_pos, 9999.0))
     s = change(s)
     pc, pr = R.tile_of(s.pl_pos)
     field = R.walk_field(~R.solid_masks(s.tiles)[0], pc, pr)
-    after, _, hit, _, _ = E._update(s, jnp.int32(0), jnp.int32(0), jax.random.PRNGKey(0), CFG,
+    after, _, hit, _, _ = E._update(s, jnp.int32(0), jnp.int32(0), jax.random.PRNGKey(0), cfg,
                                     field)
     flags, who = _causes(s, after)
     return bool(hit), CAUSE_ORDER[int(jnp.argmax(flags))], int(who)
@@ -67,3 +69,13 @@ def test_a_bomb_is_what_is_left():
                           bm_fuse=s.bm_fuse.at[0].set(30.0), bm_dmg=s.bm_dmg.at[0].set(1),
                           bm_pos=s.bm_pos.at[0].set(s.pl_pos + 5.0))
     assert hit_by(change)[:2] == (True, "explosion")
+
+
+def test_a_lobbed_shot_that_lands_on_him_is_an_explosion():
+    lobs = dataclasses.replace(CFG, lob_prob=1.0)
+
+    def change(s):
+        return s._replace(pr_alive=s.pr_alive.at[2].set(True), pr_life=s.pr_life.at[2].set(1),
+                          pr_boom=s.pr_boom.at[2].set(True), pr_pos=s.pr_pos.at[2].set(s.pl_pos),
+                          pr_radius=s.pr_radius.at[2].set(C.PROJ_RADIUS))
+    assert hit_by(change, lobs)[:2] == (True, "explosion")
