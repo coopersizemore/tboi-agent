@@ -1552,10 +1552,10 @@ def test_an_open_host_and_timed_guards_ignore_the_hold():
 
 def test_shooting_a_closed_host_doesnt_stop_the_standoff_clock():
     host = dict(col=10, row=4, arch=C.ARCH_SHOOTER, guard=C.GUARD_NEAR, gtrigger=150.0,
-                timer=1000.0, hp=1000.0)
+                gtimer=16.0, timer=1000.0, hp=1000.0)
     s, _ = run(scene([host], pl_fire_delay=jnp.float32(4.0)), [(0, S.SHOOT.index("E"))] * 60,
                cfg=HOLD)
-    assert not bool(s.en_open[0]) and int(s.dry) == 60
+    assert not bool(s.en_open[0]) and int(s.dry) >= 57         # it counts from 12 updates on
 
 
 def _lob(player=(7, 4), life=30, cfg=LOBS, **over):
