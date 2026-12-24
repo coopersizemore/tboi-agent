@@ -43,6 +43,8 @@ BODY_MARGIN = 5.0
 FIRE_MARGIN = 3.0
 BLAST_MARGIN = 12.0         # hit from 86 units away; the blast radius is 75
 LASER_MARGIN = 5.0
+BEAM_TAIL = 10              # updates a beam goes on hurting after its timeout reaches 0
+BEAM_LENGTH = 1500.0        # world units: to the far wall of any room
 BOMB_FRICTION = 0.85        # rough: a pushed bomb slides to a stop
 BOMB_SUPERTROLL = 4         # comes straight after him, at half his speed
 CHASE_SPEED = 4.5           # world units per update (median of the logged ones)
@@ -82,11 +84,13 @@ class Dodger:
         self._volleys: Counter = Counter()          # (type, var, sub, anim) -> volleys seen
         # ... -> {velocity: [times seen, where it would have been at the animation's frame 0]}
         self._shots: dict[tuple, dict[tuple, list]] = {}
+        self._beams: dict[tuple, dict[float, list]] = {}  # ... {angle: [..., its width]}
 
     def reset(self) -> None:
         self._seen: dict[tuple, list[tuple[float, float]]] = {}   # (type, var, age) -> positions
         self._frame = -1
         self._shot_at: list[tuple[float, float]] = []             # shots at the last `watch`
+        self._beam_at: list[tuple[float, float, float]] = []      # and beams, with their angle
         self._watched = -1
 
     # ------------------------------------------------------------------ main
@@ -99,7 +103,9 @@ class Dodger:
         frame, shots = int(world.raw.get("frame", 0)), world.raw.get("projectiles", [])
         dt, seen = frame - self._watched, self._shot_at
         self._watched, self._shot_at = frame, [(q["x"], q["y"]) for q in shots]
-        if not shots or not 0 < dt <= 4:
+        beams, lit = [z for z in world.raw.get("lasers", []) if not z.get("circle")], self._beam_at
+        self._beam_at = [(z["x"], z["y"], z["angle"]) for z in beams]
+        if not (shots or beams) or not 0 < dt <= 4:
             return
         shooters = [n for n in world.raw.get("npcs", []) if _shooter(n)]
         volleys = set()
@@ -116,7 +122,35 @@ class Dodger:
             v = round(q["vx"], 1), round(q["vy"], 1)
             shot = self._shots.setdefault(key, {}).setdefault(v, [0, 0, 0.0, 0.0])
             shot[:] = (shot[0] + 1, at, q["x"] - n["x"], q["y"] - n["y"])
+        for z in beams if shooters else ():
+            if any(math.dist((z["x"], z["y"]), b[:2]) < 4 and abs(z["angle"] - b[2]) < 4
+                   for b in lit):
+                continue
+            i, n = min(enumerate(shooters),
+                       key=lambda k: math.dist((k[1]["x"], k[1]["y"]), (z["x"], z["y"])))
+            if math.dist((n["x"], n["y"]), (z["x"], z["y"])) > MUZZLE:
+                continue
+            key = _firing(n)
+            volleys.add((i, key))
+            beam = self._beams.setdefault(key, {}).setdefault(round(z["angle"]), [0])
+            beam[:] = (beam[0] + 1, n["anim_frame"], z["x"] - n["x"], z["y"] - n["y"],
+                       z.get("size", 6.0))
         self._volleys.update(key for _, key in volleys)
+
+    def _coming_beams(self, world: World) -> list[dict]:
+        """The beams about to be fired, as lasers with a `wait` until they are there."""
+        out = []
+        for n in world.raw.get("npcs", []) if self._beams else ():
+            key = _firing(n) if _shooter(n) else None
+            for angle, (times, at, dx, dy, size) in self._beams.get(key, {}).items():
+                wait = at - n["anim_frame"]
+                if wait <= 0 or times < SAME_SHOT or 2 * times < self._volleys[key]:
+                    continue
+                x, y, a = n["x"] + dx, n["y"] + dy, math.radians(angle)
+                out.append({"x": x, "y": y, "size": size, "wait": wait - 1,
+                            "ex": x + BEAM_LENGTH * math.cos(a),
+                            "ey": y + BEAM_LENGTH * math.sin(a)})
+        return out
 
     def _coming(self, world: World) -> list[tuple[np.ndarray, float, np.ndarray]]:
         """The shots about to be fired: (track, radius, when they are there)."""
@@ -134,19 +168,24 @@ class Dodger:
         return out
 
     def steer(self, world: World, move: int, door_idx: int | None = None,
-              only_bombs: bool = False, keep_off: np.ndarray | None = None) -> int:
+              only_bombs: bool = False, keep_off: np.ndarray | None = None,
+              machines: bool = False) -> int:
         """The move to play instead of `move` (the same one when it is safe).
 
         `door_idx`: grid index of the door being walked to, the only one he may leave by.
         `only_bombs`: ignore everything else (the way out of a standoff).
-        `keep_off`: (h, w) spike tiles he has no business on."""
+        `keep_off`: (h, w) spike tiles he has no business on.
+        `machines`: keep off machines and beggars, which take their price at a touch."""
         velocity = self._velocities(world)
         threats = self._threats(world, velocity, only_bombs)
         coming = [] if only_bombs else self._coming(world)
         if coming:
             threats.append(_discs(coming))
+        beams = [] if only_bombs else self._coming_beams(world)
+        if beams:
+            threats.append(_beams(beams))
         edges = _edges(world, keep_off)
-        rocks = np.empty((0, 2)) if only_bombs else _prickly(world)
+        rocks = np.empty((0, 2)) if only_bombs else _prickly(world, machines)
         if not threats and not len(edges) and not len(rocks):
             return move
         paths, left = _paths(world, door_idx)                 # (9, 9, H, 2), (9, 9, H)
@@ -367,8 +406,9 @@ def _beams(beams: list[dict]):
     a = np.array([[z["x"], z["y"]] for z in beams], np.float64)
     b = np.array([[z.get("ex", z["x"]), z.get("ey", z["y"])] for z in beams], np.float64)
     half = np.array([z.get("size", 6.0) for z in beams]) / 2 + LASER_MARGIN
-    left = np.array([z["timeout"] if z.get("timeout", -1) >= 0 else HORIZON for z in beams])
-    live = _T[:, None] <= left
+    left = np.array([z["timeout"] + BEAM_TAIL if z.get("timeout", -1) >= 0 else HORIZON
+                     for z in beams])
+    live = (_T[:, None] <= left) & (_T[:, None] >= [z.get("wait", 0) for z in beams])
     ab = b - a
 
     def spare(paths: np.ndarray) -> np.ndarray:
@@ -465,14 +505,16 @@ def _edges(world: World, keep_off: np.ndarray | None) -> np.ndarray:
     return none if off.min() < S.TILE / 2 else at[off < SPIKE_NEAR]
 
 
-def _prickly(world: World) -> np.ndarray:
-    """(N, 2) centers of the standing PRICKLY tiles close enough to matter."""
+def _prickly(world: World, machines: bool) -> np.ndarray:
+    """(N, 2) centers of the standing PRICKLY tiles (and machines) close enough to matter."""
     g, p = world.grid, world.player
     if world.stats.get("can_fly"):
         return np.empty((0, 2))
     stands = (g.classes[..., CH["rock"]] > 0) | (g.classes[..., CH["shootable"]] > 0)
     r, c = np.nonzero(np.isin(g.types, PRICKLY) & stands)
     at = np.stack([g.g0_x + c * S.TILE, g.g0_y + r * S.TILE], -1).astype(np.float64)
+    if machines and world.slots:
+        at = np.vstack([at, [(m.x, m.y) for m in world.slots]])
     return at[np.abs(at - (p.x, p.y)).max(-1) < SPIKE_NEAR]
 
 

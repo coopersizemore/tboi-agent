@@ -684,3 +684,10 @@ Hits outside fights in `20261224-051906`, `-060939` (to frame 60,566 of run 6) a
 - **From stage 7 on:** 6 visits, paid 22 half hearts. Got 2 half hearts of soul, 9 coins, 3 keys, a bomb; nothing in 4 of 6. One of them was the second visit that no longer happens (guess at a wall).
 - **Secret rooms:** 33 found with 55 ordinary bombs, 19 s of walking and bombing per room found. The one golden bomb: 13 walls in 135 s, the secret room on the 2nd and the super secret room on the 3rd. The other 10, about 80 s, could find nothing: no floor (of 61) had more than one of each. He now stops there.
 - **A spiked rock that falls into a gap leaves spikes on the bridge** (pit state 3 instead of 2): 2 half hearts per crossing, 3 of 3, damage source grid 7. The planner didn't know: 6 half hearts for three chests. Such bridges now count as spikes, and no bomb goes on one for a pickup.
+
+## Beams known ahead for the dodger, and machines (12-24)
+
+- **Brimstone Heads (type 203) fire at frame 28 of their shooting animation, always** (27 of 27 logged beams that started at a head), straight ahead and all at once. The dodger learned such things only for shots; now for beams as well: two alike from the same animation, then the line is avoided before the third. Three full hearts in one room (`20261224-060939`, stage 10, idx 71) are the case. The first two volleys are still not foreseen, and it learns again each run.
+- **Beams outlast their timeout:** these stay 26 updates and hurt at timeout -14. It runs from 13 to 0, then down by 2 per update to -18. The dodger took them for gone at 0; now it adds 10 updates.
+- **Blood donation machines take half a heart at a touch**, from about 30 units. Going after a key and the coins it dropped, he paid 4 half hearts in one room (`20261224-073746-p8125`, stage 1). Outside fights he now keeps off machines and beggars unless he is playing one. Three more such hits came in fights (since 12-23).
+- **Stood still for 235 s** in a cleared dead end (same session, stage 3, on `a4e6174`): on that log today's planner goes for the door after about 9 s.

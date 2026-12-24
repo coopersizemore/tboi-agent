@@ -294,6 +294,24 @@ def test_does_not_slide_into_a_spiked_rock(kind):
         assert w.world.grid.tile_of(w.x, w.y) == goal
 
 
+def test_does_not_brush_a_blood_donation_machine():
+    """v26, 12-24, stage 1: 4 half hearts in one room, after a key and the coins beside it."""
+    x, y = tile_center(0, 0)
+    machine = {"x": x + 280, "y": y + 160, "vx": 0, "vy": 0, "size": 13, "var": 2, "coll": 4}
+    for start, v, at in (((6.14, 3.18), (1.6, 1.8), (7, 5)),
+                         ((5.4, 3.6), (4.0, 1.0), (6.88, 4.07))):
+        w, gone = Walk(*start), False
+        w.vx, w.vy = v
+        coin = {"x": x + 40 * at[0], "y": y + 40 * at[1], "var": 20, "sub": 1, "price": 0}
+        for _ in range(150):
+            gone |= math.dist((coin["x"], coin["y"]), (w.x, w.y)) < 20
+            w.step(slots=[machine], pickups=[] if gone else [coin])
+            assert max(abs(w.x - machine["x"]), abs(w.y - machine["y"])) > 30
+            if w.left():
+                break
+        assert w.left()                              # nor does a coin he can't get at hold him
+
+
 def test_walks_between_spiked_rocks():
     gate = dict.fromkeys([(7, r) for r in range(1, 8) if r != 4], SPIKED)
     w = Walk(3, 6, gate)
@@ -425,6 +443,51 @@ def test_foresees_the_next_shots_of_a_stone_shooter():
             if w.world.grid.tile_of(w.x, w.y) == (6, 7):
                 break
         assert t < 400
+
+
+def _heads(t, rows, period=90):
+    """Brimstone Heads on column 5 firing right, as logged: the beam at frame 28 of the
+    animation, for 26 updates; its timeout runs from 13 to 0, then by 2 down to -18."""
+    x0, y0 = tile_center(0, 0)
+    at = t % period
+    anim = {"anim": "ShootRight", "anim_frame": at} if at < 34 else {"anim": "Idle",
+                                                                     "anim_frame": 0}
+    heads = [npc(5, r, type=203, sub=2, vuln=False, invinc=True, vx=0.0, vy=0.0, **anim)
+             for r in rows]
+    age = at - 28
+    beams = [{"x": x0 + 200, "y": y0 + 40 * r, "ex": x0 + 560, "ey": y0 + 40 * r, "size": 16.0,
+              "angle": 0.0, "timeout": 13 - age if age <= 13 else -2 * (age - 13),
+              "circle": False, "radius": 80.0, "var": 1} for r in rows] if 0 <= age < 26 else []
+    return heads, beams
+
+
+@pytest.mark.parametrize("wait", range(184, 274, 6))
+def test_foresees_the_next_beam(wait):
+    """Three full hearts in one room of stage 10, 12-24: they fire all at once, a tile or two
+    from him. Two volleys are seen before he has to cross their lines."""
+    rows = (2, 3, 5, 6)
+    cells = {(5, r): (GRID_ROCK, 1, COLL_SOLID) for r in rows}
+    w = Walk(9, 1, cells, Goal("tile", tile=(9, 1)))
+    y0 = tile_center(0, 0)[1]
+    for t in range(0, 700, 2):
+        if t == wait:
+            w.goal = Goal("tile", tile=(9, 7))
+        heads, beams = _heads(t, rows)
+        w.step(npcs=heads, lasers=beams)
+        if _heads(t + 2, rows)[1]:
+            assert min(abs(w.y - y0 - 40 * r) for r in rows) > 18, f"hit at {t}"
+        if w.world.grid.tile_of(w.x, w.y) == (9, 7):
+            break
+    assert t < 650
+
+
+@pytest.mark.parametrize("row,start", ((5.2, 2), (5.6, 0), (4.6, 6)))
+def test_a_beam_outlasts_its_timeout(row, start):
+    w = Walk(9, row, goal=Goal("tile", tile=(9, 1)))
+    y = tile_center(0, 0)[1] + 120
+    for age in range(start, 24, 2):
+        w.step(lasers=_heads(28 + age, (3,))[1])
+        assert abs(w.y - y) > 18
 
 
 def test_aimed_shots_are_not_foreseen():

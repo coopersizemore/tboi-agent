@@ -497,7 +497,8 @@ class RoomController:
                 or self.nav.over_spikes or out.mode == "tap"):
             clock = world.spike_clock
             spikes = world.grid.spikes if clock is None else world.grid.spikes & ~clock.cycling
-        move = self.dodger.steer(world, out.move, door, only_bombs=done, keep_off=spikes)
+        move = self.dodger.steer(world, out.move, door, only_bombs=done, keep_off=spikes,
+                                 machines=not (goal.kind == "play" and out.mode == "open"))
         if move == out.move:
             return
         out.wanted, out.move = out.move, move
