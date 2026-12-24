@@ -931,11 +931,17 @@ def text_overview(store: Store) -> str:
     return "\n".join(lines)
 
 
+def what_help(conf: dict) -> str:
+    """Everything `add` takes, as eval/protocols.toml has it."""
+    return ", ".join([*conf["protocol"], *(f"{i} ({' + '.join(p['steps'])})"
+                                           for i, p in conf["plan"].items())])
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Queue of standard evals (eval/protocols.toml)")
     sub = ap.add_subparsers(dest="cmd")
     a = sub.add_parser("add", help="queue a protocol or a plan for a policy")
-    a.add_argument("what", help="smoke, gauntlet, endless, or candidate (all three)")
+    a.add_argument("what", help=what_help(protocols()))
     a.add_argument("policy", help="runs/<run>[/best.npz], or a fighter's id (v25)")
     a.add_argument("--beams", action="store_true")
     a.add_argument("--shield", action="store_true")

@@ -546,3 +546,11 @@ def test_power_uses_the_paired_spread(tmp_path):
     sd, unit = power.spread([tmp_path / "a"], [tmp_path / "b"])
     assert "same seeds" in unit and sd == pytest.approx(0.5, abs=0.02)
     assert power.shown(sd, 100) == pytest.approx(0.14, abs=0.01)
+
+
+def test_add_help_names_every_protocol_and_plan(capsys):
+    with pytest.raises(SystemExit):
+        Q.main(["add", "--help"])
+    said = capsys.readouterr().out
+    conf = Q.protocols()
+    assert all(i in said for i in [*conf["protocol"], *conf["plan"]])

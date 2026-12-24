@@ -429,6 +429,22 @@ Who fixes a firing line when the charge starts, and how long before the beam (`B
 
 v22 on 53 random-seed runs, 1,180 gaps between fights, in half hearts: +0.27 on average; up in 14% (median 2, p90 4), down in 4%. At the start of a fight he has 3 / 6 / 9 (p10 / 50 / 90). A fight lasts 9 s (median; p95 43 s, p99 82 s), and a run has 12 / 27 / 50 fights. The room sequences of sim v1.15 use these.
 
+## How he is on reaching stage 4 (2026-12-24)
+
+Task V4, first step (`python -m eval.arrivals`): the first moment on stage 4 in the endless runs of v22 (19 of 53 got there) and v25 (34 of 75), all without the strategy layer. 53 states to start late runs from.
+
+| On arrival | p10 | p25 | p50 | p75 | p90 |
+|---|---|---|---|---|---|
+| Health, half hearts | 3 | 5 | 8 | 9 | 11 |
+| Red heart containers, halves | 6 | 8 | 8 | 10 | 10 |
+| Coins / bombs / keys | 2 / 2 / 0 | 4 / 3 / 1 | 7 / 5 / 3 | 9 / 7 / 4 | 14 / 9 / 6 |
+| Items held, the active included | 5 | 6 | 6 | 7 | 7 |
+| Damage / speed | 3.5 / 1.0 | | 4.0 / 1.0 | | 5.2 / 1.3 |
+
+- **Items can be read from the logs** although the mod doesn't send them: the pedestal empties as he lifts one, the count goes up at the end of the animation (swapping the active makes it dip in between). All 277 were identified, and in all 53 runs they add up to the count he had. 27 of 53 still held the D6; no other item was there in more than 6 runs. 30 held a trinket.
+- **Health on arrival matters:** with 4 half hearts or less 2 of 11 runs got to stage 5, with more 28 of 42. A late start at full health would not be the same test.
+- Left for V4: setting his health, containers and stats in the game. Giving the same items restores most of the containers, but not the health he had lost.
+
 ## What past evals could show (2026-12-23)
 
 The numbers behind SPEC §14.4. Rooms-wide: 6 policies (v19-v25 without v23) x 3 runs. Endless: v22 before the controller fixes (100 runs) and after (53), v24 (28), v25 (first 7).

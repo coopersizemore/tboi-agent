@@ -299,6 +299,14 @@ COMMANDS: list[Command] = [
         module="eval.full_clear",
         params=[Param("sources", None, "multi", [], source="evals", required=True)]),
     Command(
+        "arrivals", "State on reaching a floor", "Data",
+        "Health, coins, bombs, keys and items of full runs when they first got to a stage.",
+        module="eval.arrivals",
+        params=[
+            Param("results", None, "multi", [], source="evals", required=True),
+            Param("stage", "--stage", "int", 4),
+        ]),
+    Command(
         "budget", "Health budget", "Data",
         "Full runs split by who is responsible: health lost in fights (fighter), outside them "
         "(controller), found (planner). With vs: what changed, pair by pair on shared seeds.",
