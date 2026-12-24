@@ -10,7 +10,7 @@ Up to four copies of the game can be open on the laptop, each playing its own ev
 | **Game 4** | 8127 | 3 of its own set | `--game 4` |
 | Your own runs | – | 1 | the bot never belongs here |
 
-**Games 1 and 2 have played evals together (12-24). Games 3 and 4 have only been tried with a stand-in program, not with the real game yet** (TASKS V12).
+**Three games have played at the same time at full speed (12-24). A fourth hasn't been opened yet** (TASKS V12).
 
 ## Open them
 
@@ -76,7 +76,7 @@ Folders from game 2 are named `<time>-p8125...`, from game 3 `<time>-p8126...`, 
 
 Measured on 12-24 with games 1 and 2, each open for nine hours. The laptop has 8 cores. **Memory is what runs out first:** each game with its eval reserves about 1.4 GB. With a training run in WSL going, 9 GB were left to reserve, so four games fit. The script refuses to open a copy when less than 2.5 GB are left (`-Force` overrides).
 
-Two games kept their speed: about 29.6 updates/s each in the gauntlets, against 29.0 for one game the day before. For more than two, check with `python -m tools.perf data/eval/<session>`.
+Two games kept their speed: about 29.6 updates/s each in the gauntlets, against 29.0 for one game the day before. With the bot playing game 3 as well for 2.4 minutes, and a training run in WSL going, the three made 28.9, 28.3 and 29.4 updates/s (games 1 and 2 made 29.3 and 28.8 in the ten minutes before game 3 was opened). For four, check with `python -m tools.perf data/eval/<session>`.
 
 ## Save slots
 
