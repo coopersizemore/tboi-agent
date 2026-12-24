@@ -619,3 +619,15 @@ TNT cost v22 and v25 (128 endless runs) 14 hits of a full heart each while the f
   | Poop (every 9th of 1,200) | 476 | - | 19,858 -> 16,027 | 2,040 -> 30 |
 
   The 38 left are in two layouts where no tile he can reach is far enough from the barrels. Not yet seen in the game.
+
+## What the first complete strategy run shows (12-24, game 1)
+
+`data/eval/20261224-035943` up to frame 64,450 (Satan dead, 36 minutes), and the first runs of `20261224-045223`.
+- **A red chest cost a whole run on stage 1.** In a curse room it sent him to the devil room, whose only door leads back into the curse room. The route planner treats curse rooms as dead ends, so he stood still for 3,469 steps until "stuck". Now the rooms next to the devil or angel room he stands in are passable.
+- **His own bombs hurt him 6 times (12 half hearts)**, from 107-115 units away, all after Magic Mushroom; in 423 other logged bombs none beyond 87. That he was bigger is the likely reason, not proven. He now runs to 130 where he can, and to the middle of the tile.
+- **Red chest between four fires** (curse room, stage 10): he paid the door and left, because the chest was not on the menu. Now he shoots a way through.
+- **Bookworm detour:** D6 (7) left behind for Book of Belial (6), as a swap needs a gain of 2. For his own old active 1 is enough now.
+- **Curse room doors** cost 1 half heart each way, 2 each way from stage 7 on (seen once, stage 7).
+- **Stone shooters (type 202) go on firing in cleared rooms.** Stage 3: 5 half hearts in 5 crossings, one of them for a half heart. Stage 6: about 990 steps `stuck` or `blocked` over 4 crossings, aiming at a fire. Not fixed.
+- **Red poop** hurt him twice on stage 7 (flag `DAMAGE_POOP`, 4 half hearts), both times in `blocked` mode in a room that wasn't clear. Not fixed.
+- **Time:** 31% of the steps were in rooms already clear when he came in.
