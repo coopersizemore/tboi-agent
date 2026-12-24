@@ -63,6 +63,10 @@ Last full review: 2026-12-22.
 | C22 | Super troll bombs still catch him, mostly in corners: he plans only 24 updates ahead | Offline 34 of 200 chases (61 before `56c9f10`); 14 full-heart hits in about 130 runs | Super troll bomb hits | todo | |
 | C23 | Long `approach` stretches against Hosts | v26, 20261224-061631-p8125, stage 3, room 147: 870 steps | `approach` steps per fight | doing | v25 session, 12-24 |
 | C24 | Crash in the timed-spikes route search: a waiting time overwrote the grid's width, and a route ran through an open door off the grid | 12-24 07:37, v26's endless run 5 on stage 5 (20261224-061631-p8125); the queue started the job again and replayed the seed | Crashes | done: replaying the log crashes the old code, not the new. In `a4e6174` and every version since `37a6fc5`, so the jobs of that night can hit it again | v25 session, 12-24 |
+| C25 | Beams of what can't be killed (Brimstone Heads, type 203) in cleared rooms | 3 hits on stage 10, 12-24, seed FARS AC1Q | Hits by type 203 | done (`0a5436b`): learned from the animation like stone shooters' shots, and beams hurt about 10 updates past their timeout. Offline 9 → 0 hits in 120 crossings. Of the 3 logged hits the first volley and one behind a head's corner remain. Not yet played | v25 session, 12-24 |
+| C26 | Brushes a blood donation machine while collecting | v26, 20261224-073746-p8125, stage 1: 4 half hearts in one room | Machine hits outside play | done (`0a5436b`): keeps off machines and beggars outside fights unless he plays one. During fights the fighter still touches them (3 in 14 sessions). Not yet played | v25 session, 12-24 |
+| C27 | The dodger expects corners of solid tiles to stop him where he slips past | Third beam hit of C25; `56c9f10` worked around the same error for spiked rocks | Path model against logged walks | todo, small | |
+| C28 | Bombs his way to loot at one heart left | 12-24, strategy run 3 (FARS AC1Q) died on stage 10 touching a spiked rock on such a trip | Deaths outside fights | todo, a decision: no bombing for loot when one more hit kills (recommended) | |
 
 ## 2. Strategy: health and resources (no training)
 
