@@ -7,7 +7,7 @@ local M = {}
 -- Caps on list lengths, so one crowded room can't make a huge message.
 -- Python logs when a cap is hit (`truncated`).
 local MAX = { npcs = 64, projectiles = 96, tears = 32, lasers = 16, creep = 96, pickups = 32, bombs = 16,
-              effects = 24, slots = 16 }
+              effects = 24, slots = 16, lights = 4 }
 
 local T_PLAYER = EntityType.ENTITY_PLAYER
 local T_TEAR = EntityType.ENTITY_TEAR
@@ -43,6 +43,8 @@ for _, name in ipairs({ "BOMB_EXPLOSION", "CRACK_THE_SKY", "MOM_FOOT_STOMP", "TA
   if v then HAZARD_FX[v] = true end
 end
 local FX_BOMB_EXPLOSION = EffectVariant.BOMB_EXPLOSION
+local FX_LIGHT = EffectVariant.HEAVEN_LIGHT_DOOR   -- up to the Cathedral, after It Lives and Hush
+local POLAROID, NEGATIVE = CollectibleType.COLLECTIBLE_POLAROID, CollectibleType.COLLECTIBLE_NEGATIVE
 
 -- TearFlags are BitSet128 objects in Repentance, not numbers: test with & and
 -- compare against TEAR_NORMAL. pcall in case a build differs.
@@ -134,6 +136,7 @@ local function player_obs(p)
     trinket0 = p:GetTrinket(0), trinket1 = p:GetTrinket(1), max_trinkets = p:GetMaxTrinkets(),
     card = p:GetCard(0), pill = p:GetPill(0), pill_effect = known_pill(p:GetPill(0), p),
     golden_key = p:HasGoldenKey(), golden_bomb = p:HasGoldenBomb(),
+    polaroid = p:HasCollectible(POLAROID), negative = p:HasCollectible(NEGATIVE),
     can_red = p:CanPickRedHearts(), can_soul = p:CanPickSoulHearts(),
     spectral = has_tear_flag(p, TearFlags.TEAR_SPECTRAL),
     piercing = has_tear_flag(p, TearFlags.TEAR_PIERCING),
@@ -176,7 +179,7 @@ end
 
 local function entities_obs()
   local out = { npcs = {}, projectiles = {}, tears = {}, lasers = {}, creep = {}, pickups = {}, bombs = {},
-                effects = {}, slots = {} }
+                effects = {}, slots = {}, lights = {} }
   local truncated = {}
   local list = Isaac.GetRoomEntities()
   for i = 1, #list do
@@ -210,6 +213,8 @@ local function entities_obs()
         o.pts = laser_samples(l)
         push(out.lasers, MAX.lasers, o, truncated, "lasers")
       end
+    elseif t == T_EFFECT and e.Variant == FX_LIGHT then
+      push(out.lights, MAX.lights, { x = r2(e.Position.X), y = r2(e.Position.Y) }, truncated, "lights")
     elseif t == T_EFFECT then
       if CREEP[e.Variant] then
         local fx = e:ToEffect()

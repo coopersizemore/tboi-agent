@@ -67,7 +67,7 @@ local function sprite(color)
 end
 function Sprite() return sprite(7) end
 ButtonAction = {ACTION_BOMB=8, ACTION_ITEM=9, ACTION_PILLCARD=10, ACTION_DROP=11}
-EffectVariant = {CREEP_RED=22, CREEP_GREEN=23, PLAYER_CREEP_RED=46, BOMB_EXPLOSION=1, TARGET=30, SHOCKWAVE=61}
+EffectVariant = {CREEP_RED=22, CREEP_GREEN=23, PLAYER_CREEP_RED=46, BOMB_EXPLOSION=1, TARGET=30, SHOCKWAVE=61, HEAVEN_LIGHT_DOOR=39}
 local BS = {}
 BS.__index = BS
 function BitSet128(l, h) return setmetatable({l=l, h=h}, BS) end
@@ -101,7 +101,7 @@ local function ent(t, x, y, extra)
   return e
 end
 ENTS = { ent(4, 360, 300, {Variant=3, SpawnerType=404, FrameCount=30, ToBomb=function() return {RadiusMultiplier=1} end}), ent(10, 400, 300), ent(33, 200, 220), ent(9, 500, 300), ent(2, 340, 280, {SpawnerType=1}),
-         ent(7, 100, 100), ent(1000, 300, 340, {Variant=22}), ent(1000, 300, 340, {Variant=46}), ent(5, 120, 180, {Variant=20}), ent(5, 140, 180, {Variant=70, SubType=4}), ent(5, 160, 180, {Variant=100, SubType=1}), ent(5, 180, 180, {Variant=100, SubType=2, color=7}), ent(1000, 250, 250, {Variant=61, SpawnerType=10}), ent(1000, 260, 250, {Variant=30, SpawnerType=1}), ent(6, 420, 200, {Variant=2}) }
+         ent(7, 100, 100), ent(1000, 300, 340, {Variant=22}), ent(1000, 300, 340, {Variant=46}), ent(5, 120, 180, {Variant=20}), ent(5, 140, 180, {Variant=70, SubType=4}), ent(5, 160, 180, {Variant=100, SubType=1}), ent(5, 180, 180, {Variant=100, SubType=2, color=7}), ent(1000, 250, 250, {Variant=61, SpawnerType=10}), ent(1000, 260, 250, {Variant=30, SpawnerType=1}), ent(1000, 360, 280, {Variant=39}), ent(6, 420, 200, {Variant=2}) }
 local types, colls = {}, {}
 for i = 0, 134 do local r, c = i // 15, i %% 15; local border = r == 0 or r == 8 or c == 0 or c == 14
   types[i] = border and 15 or 0; colls[i] = border and 4 or 0 end
@@ -120,7 +120,7 @@ local level = {GetStage=function() return 1 end, GetStageType=function() return 
     local spawns = {Size=2, Get=function(_, j) return {PickEntry=function(_, r) return {Type=(j == 0) and 10 or 1000, Variant=0, Subtype=0} end} end}
     return {Data={Type=(i == 0) and 1 or 5, Variant=100 + i, Subtype=0, Shape=1, StageID=1, Difficulty=5, Name="room " .. i, Spawns=spawns}} end} end}
 ItemConfig = {TAG_QUEST = 1 << 15}
-CollectibleType = {NUM_COLLECTIBLES = 205}
+CollectibleType = {NUM_COLLECTIBLES = 205, COLLECTIBLE_POLAROID = 327, COLLECTIBLE_NEGATIVE = 328}
 PLAYER = {Position=V(340,300), Velocity=V(0.5,0), Size=10, ControllerIndex=4294967294, MoveSpeed=1, MaxFireDelay=10, FireDelay=3,
   ShotSpeed=1, TearRange=260, Damage=3.5, CanFly=false, Luck=1, TearFlags=BitSet128(1,0)}
 function PLAYER:GetPlayerType() return 0 end
@@ -138,6 +138,7 @@ function PLAYER:CanPickRedHearts() return false end
 function PLAYER:CanPickSoulHearts() return true end
 function PLAYER:GetNumKeys() return 1 end
 function PLAYER:HasGoldenKey() return true end
+function PLAYER:HasCollectible(id) return id == 327 end
 function PLAYER:HasGoldenBomb() return false end
 function PLAYER:GetNumBombs() return 1 end
 function PLAYER:GetNumCoins() return 5 end
@@ -279,6 +280,8 @@ def run_version(ver: str, tmp: str | None = None) -> list[str]:
     last = obs[-1]
     assert last["player"]["pill_effect"] == 5 and last["player"]["can_red"] is False
     assert last["player"]["golden_key"] is True and last["player"]["golden_bomb"] is False
+    assert last["player"]["polaroid"] is True and last["player"]["negative"] is False
+    assert last["lights"] == [{"x": 360, "y": 280}], "the beam to the Cathedral wasn't sent"
     assert last["room"]["grid_idx"] == 84
     pills = [p for p in last["pickups"] if p["var"] == 70]
     assert pills and "pill_effect" not in pills[0], "an unidentified pill's effect was sent"
