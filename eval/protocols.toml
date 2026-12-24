@@ -12,6 +12,11 @@
 #   versus    floors only: another protocol whose results are the baseline, and whose seeds it
 #             replays. A fighter is then compared with itself: what the change between the two
 #             protocols (the strategy layer) does
+#   since     a commit: the bot or the suite changed so much there that results of code from
+#             before it don't compare with later ones. Baselines count only for jobs on the same
+#             side; those listed under [fighter.results] are from before
+#   seeds_from floors only, for code from after `since`: whose seeds to replay. A new baseline
+#             and a candidate can then play at the same time
 #   looks     floors only: [runs, p limit] pairs. The eval stops at a look when p is below its
 #             limit; the last one is the final test. The limits keep the chance of a false
 #             alarm at 5% over all looks (O'Brien-Fleming)
@@ -29,18 +34,20 @@ unit = "rooms"
 units = 60
 minutes = 30
 measure = "rooms"
+since = "5cd3602"              # the controller fixes and the user's rules of 12-24
 
 [[protocol]]
 id = "gauntlet"
 title = "Gauntlet"
-question = "How far does it get on one health bar, over 8 rising rooms and a boss?"
-decides = "Whether training on room sequences paid off. It can show a difference of about 0.9 rooms."
+question = "How far does it get on one health bar, over 8 rooms of stages 3 to 5 with 3 bosses?"
+decides = "Whether training on room sequences paid off. It can show a difference of about 1 room (estimate; check with eval.power)."
 runner = "rooms"
 suite = "gauntlet"
 unit = "gauntlets"
 units = 40
 minutes = 75
 measure = "gauntlet"
+since = "5cd3602"              # also: the second version of the suite (V11)
 play_baseline = true           # the policy to beat plays it first, if it hasn't yet
 
 [[protocol]]
@@ -56,6 +63,8 @@ minutes = 1140
 measure = "budget"
 abilities = false              # without the strategy layer, like the baselines' runs. To judge
                                # fighters with it, play the baselines again with it first
+since = "5cd3602"              # the controller fixes and the user's rules of 12-24
+seeds_from = ["eval/baselines/endless-ppo-v25/2*"]
 looks = [[25, 0.0005], [50, 0.014], [75, 0.045]]
 futile_at = 50
 

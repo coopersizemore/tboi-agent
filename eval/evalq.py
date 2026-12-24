@@ -109,6 +109,7 @@ class Store:
         self.home, self.root = home, root
         self.conf = conf or protocols()
         self.lock = threading.RLock()        # between the games' players, in the runner
+        self._since: dict[tuple[str, str], bool] = {}
 
     # ------------------------------------------------------------ jobs
 
@@ -248,32 +249,57 @@ class Store:
             if self.conf["protocol"][pid].get("play_baseline") and against:
                 f = fighters[against[0]]
                 waiting = any(j["protocol"] == pid and j["policy"] == f["policy"]
+                              and self.recent(pid, j["commit"]) == self.recent(pid, commit)
                               and not j["options"] and j["status"] in OPEN
                               and j["units"] >= self.conf["protocol"][pid]["units"]
                               for j in self.jobs())
-                if not waiting and not self.results(against[0], pid):
+                if not waiting and not self.results(against[0], pid, commit):
                     put(pid, f["policy"], [], [])
             previous = put(pid, policy, options, against, previous)["id"]
         return out
 
     # ------------------------------------------------------------ results
 
-    def results(self, fighter: str, protocol: str) -> list[Path]:
-        """A baseline's results dirs for a protocol: listed ones, and finished jobs."""
+    def recent(self, protocol: str, commit: str) -> bool:
+        """Is this code from after the protocol's `since`? Without one, all of it is alike."""
+        since = self.conf["protocol"][protocol].get("since")
+        if not since:
+            return False
+        if (since, commit) not in self._since:
+            self._since[since, commit] = subprocess.run(
+                ["git", "merge-base", "--is-ancestor", since, commit], cwd=self.root,
+                capture_output=True, stdin=subprocess.DEVNULL, timeout=120).returncode == 0
+        return self._since[since, commit]
+
+    def results(self, fighter: str, protocol: str, commit: str = "HEAD") -> list[Path]:
+        """A baseline's results dirs for a protocol, to compare with what `commit` plays: listed
+        ones, and finished jobs. Only from the same side of the protocol's `since`."""
         f = self.conf["fighter"][fighter]
+        recent = self.recent(protocol, commit)
         dirs = [p for g in f.get("results", {}).get(protocol, []) for p in sorted(self.root.glob(g))
-                if (p / "results.jsonl").exists()]
+                if (p / "results.jsonl").exists() and not recent]
         full = self.conf["protocol"][protocol]["units"]          # not from a short try-out
         for j in self.jobs():
             if j["units"] >= full and (j["protocol"], j["policy"], j["options"], j["status"]) == (
-                    protocol, f["policy"], [], "done"):
+                    protocol, f["policy"], [], "done") \
+                    and self.recent(protocol, j["commit"]) == recent:
                 dirs += [self.root / d for d in j["results"]]
         return dirs
 
     def baseline(self, fighter: str, job: dict) -> list[Path]:
         """What `job` is compared with, and whose seeds it replays."""
         pid = job["protocol"]
-        return self.results(fighter, self.conf["protocol"][pid].get("versus", pid))
+        return self.results(fighter, self.conf["protocol"][pid].get("versus", pid),
+                            job["commit"])
+
+    def seeds(self, job: dict) -> list[Path]:
+        """Results whose seeds a floors job replays: the protocol's own list for code from after
+        its `since`, so that a new baseline and a candidate can play at the same time; else the
+        baseline's."""
+        p = self.conf["protocol"][job["protocol"]]
+        if p.get("seeds_from") and self.recent(job["protocol"], job["commit"]):
+            return [d for g in p["seeds_from"] for d in sorted(self.root.glob(g))]
+        return self.baseline(job["against"][0], job) if job["against"] else []
 
     def verdicts(self, jid: str) -> dict:
         return read_json(self.home / "verdicts" / f"{Path(jid).name}.json", {})
@@ -523,7 +549,9 @@ class Runner:
         base = self.store.conf["fighter"][job["against"][0]]["policy"]
         return next((j["id"] for j in self.store.jobs()
                      if j["id"] != job["id"] and j["status"] in OPEN and not j["options"]
-                     and (j["protocol"], j["policy"]) == (job["protocol"], base)), "")
+                     and (j["protocol"], j["policy"]) == (job["protocol"], base)
+                     and self.store.recent(j["protocol"], j["commit"])
+                     == self.store.recent(j["protocol"], job["commit"])), "")
 
     def ready(self, job: dict) -> bool:
         """False if the job was closed instead (its plan ended). Raises Blocked."""
@@ -544,7 +572,7 @@ class Runner:
                 self.close(job, "skipped", f"worse than {job['against'][0]} in the step before")
                 return False
         if job["against"] and self.protocol(job)["runner"] == "floors" \
-                and not self.store.baseline(job["against"][0], job):
+                and not self.store.seeds(job):
             versus = self.protocol(job).get("versus", job["protocol"])
             raise Blocked(f"no {versus} results of {job['against'][0]} yet, whose seeds "
                           "it replays")
@@ -588,7 +616,7 @@ class Runner:
             return out
         if not p.get("abilities", True) and knows(code, "--no-abilities"):
             out.append("--no-abilities")
-        base = self.store.baseline(job["against"][0], job) if job["against"] else []
+        base = self.store.seeds(job)
         if base:
             out += ["--seeds-from", *map(str, base)]
             if job["results"]:
@@ -712,8 +740,8 @@ class Runner:
 
     def target(self, job: dict) -> int:
         """Units to play: a replay can't have more runs than its baseline has seeds."""
-        if self.protocol(job)["runner"] == "floors" and job["against"]:
-            base = self.store.baseline(job["against"][0], job)
+        if self.protocol(job)["runner"] == "floors":
+            base = self.store.seeds(job)
             return min(job["units"], len(dict(V.stage_rows(base)))) if base else job["units"]
         return job["units"]
 

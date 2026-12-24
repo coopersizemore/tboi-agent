@@ -427,6 +427,27 @@ def test_a_replay_waits_for_its_seeds(store):
     assert "no endless results of old" in store.runner()["blocked"][job["id"]]
 
 
+def test_results_from_before_a_change_do_not_count_after_it(store, monkeypatch):
+    p = store.conf["protocol"] = {k: dict(v) for k, v in store.conf["protocol"].items()}
+    p["duel"]["since"] = p["endless"]["since"] = "fix"
+    p["endless"]["seeds_from"] = ["base/endless"]
+    monkeypatch.setattr(store, "recent", lambda pid, commit: bool(p[pid].get("since"))
+                        and commit == "new")
+    [base, _] = store.add("duel", "runs/new")
+    store.edit(base["id"], commit="old")
+    store.save_state({**store.job(base["id"]), "status": "done", "results": ["base/smoke"]})
+    assert store.results("old", "duel", "old") and not store.results("old", "duel", "new")
+    [job] = store.add("endless", "runs/new")
+    r = Fake(store, [])
+    for commit, compared in (("old", 1), ("new", 0)):
+        store.edit(job["id"], commit=commit)
+        j = store.job(job["id"])
+        assert len(store.baseline("old", j)) == compared
+        assert store.seeds(j) == [store.root / "base" / "endless"] and r.ready(j)
+    own = {**j, "policy": "runs/old/best.npz", "against": []}
+    assert store.seeds(own) and not store.seeds({**own, "commit": "old"})
+
+
 def test_real_command_lines(store, tmp_path):
     suite = tmp_path / "eval" / "suites" / "s.toml"
     suite.parent.mkdir(parents=True)
