@@ -9,6 +9,9 @@
 #   minutes   what that costs, for the queue's estimates
 #   measure   rooms | gauntlet | budget: how eval/verdict.py compares it
 #   abilities floors only: false plays with --no-abilities (default true)
+#   versus    floors only: another protocol whose results are the baseline, and whose seeds it
+#             replays. A fighter is then compared with itself: what the change between the two
+#             protocols (the strategy layer) does
 #   looks     floors only: [runs, p limit] pairs. The eval stops at a look when p is below its
 #             limit; the last one is the final test. The limits keep the chance of a false
 #             alarm at 5% over all looks (O'Brien-Fleming)
@@ -55,6 +58,19 @@ abilities = false              # without the strategy layer, like the baselines'
                                # fighters with it, play the baselines again with it first
 looks = [[25, 0.0005], [50, 0.014], [75, 0.045]]
 futile_at = 50
+
+[[protocol]]
+id = "strategy"
+title = "Strategy layer"
+question = "Does the strategy layer (bombs, items, shops, full clears) get the same fighter further?"
+decides = "Whether evals should have it on from now on. It can show a difference of about 0.6 stages."
+runner = "floors"
+suite = "endless"
+unit = "runs"
+units = 75
+minutes = 1140
+measure = "budget"
+versus = "endless"             # the same seeds, played without it
 
 # Several protocols in a row. Each step is skipped if the one before came out worse.
 [[plan]]

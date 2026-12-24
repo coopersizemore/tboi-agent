@@ -1,5 +1,6 @@
 """The eval queue (eval/evalq.py), verdicts and protocols, with a fake eval process."""
 
+import copy
 import json
 import socket
 import sys
@@ -473,6 +474,23 @@ def test_no_verdict_when_only_one_side_had_the_strategy_layer(tmp_path):
     with pytest.raises(ValueError, match="strategy layer"):
         V.look([tmp_path / "a"], [tmp_path / "b"], 0.05)
     assert V.look([tmp_path / "a"], [tmp_path / "c"], 0.05).call == "unclear"
+
+
+def test_the_strategy_layer_is_judged_against_the_same_fighter_without_it(tmp_path, store):
+    store.conf = copy.deepcopy(CONF)
+    store.conf["protocol"]["strategy"] = {**CONF["protocol"]["endless"], "id": "strategy",
+                                          "versus": "endless", "units": 10, "looks": []}
+    store.conf["fighter"]["new"] = {"id": "new", "policy": "runs/new/best.npz"}
+    _dump(tmp_path / "off", [{**_floor(i, 3), "abilities": False} for i in range(30)])
+    store.conf["fighter"]["old"]["results"]["endless"] = ["off"]
+    [job] = store.add("strategy", "old")
+    assert job["against"] == ["old"]
+    argv = Q.Runner(store).argv(store.job(job["id"]), tmp_path)
+    assert argv[argv.index("--seeds-from") + 1] == str(tmp_path / "off")
+    assert "--no-abilities" not in argv
+    _run(Fake(store, [{**_floor(i, 5 + i % 2), "abilities": True} for i in range(10)]))
+    v = store.verdicts(job["id"])
+    assert store.job(job["id"])["status"] == "done" and v["old"]["call"] == "better"
 
 
 def test_port_busy_sees_a_listener():

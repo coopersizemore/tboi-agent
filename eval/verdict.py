@@ -106,9 +106,11 @@ def same_layer(base: list[Path], cand: list[Path]) -> None:
                          f"candidate {name[b]}")
 
 
-def look(base: list[Path], cand: list[Path], limit: float) -> Verdict:
-    """The main measure of full runs only, from the results files (fast: no logs)."""
-    same_layer(base, cand)
+def look(base: list[Path], cand: list[Path], limit: float, layers: bool = False) -> Verdict:
+    """The main measure of full runs only, from the results files (fast: no logs). `layers`:
+    the strategy layer is what is being compared, so the sides may differ in it."""
+    if not layers:
+        same_layer(base, cand)
     a, b = dict(stage_rows(base)), dict(stage_rows(cand))
     shared = [s for s in b if s in a]
     if not shared:
@@ -118,15 +120,17 @@ def look(base: list[Path], cand: list[Path], limit: float) -> Verdict:
                    f"{len(shared)} seeds played by both sides")
 
 
-def judge_budget(base: list[Path], cand: list[Path], limit: float = ALPHA) -> Verdict:
+def judge_budget(base: list[Path], cand: list[Path], limit: float = ALPHA,
+                 layers: bool = False) -> Verdict:
     from eval import budget
     from eval import run_report as RR
-    same_layer(base, cand)
+    if not layers:
+        same_layer(base, cand)
     b = budget.compare(RR.load_group(base).runs, RR.load_group(cand).runs)
     rows = b.to_json()["rows"]
     rows.sort(key=lambda r: r["key"] != "stage")
     if b.pairs:                  # the same test as at the looks
-        rows[0] = look(base, cand, limit).main
+        rows[0] = look(base, cand, limit, layers).main
     note = (f"{b.pairs} seeds played by both sides" if b.pairs else
             f"{b.n_base} runs against {b.n_cand}, on different seeds")
     return _decide(rows, limit, note)
@@ -135,8 +139,9 @@ def judge_budget(base: list[Path], cand: list[Path], limit: float = ALPHA) -> Ve
 JUDGES = {"rooms": judge_rooms, "gauntlet": judge_gauntlet, "budget": judge_budget}
 
 
-def judge(measure: str, base: list[Path], cand: list[Path], limit: float = ALPHA) -> Verdict:
-    return JUDGES[measure](base, cand, limit)
+def judge(measure: str, base: list[Path], cand: list[Path], limit: float = ALPHA,
+          **options) -> Verdict:
+    return JUDGES[measure](base, cand, limit, **options)
 
 
 def markdown(title: str, v: Verdict) -> str:

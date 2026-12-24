@@ -217,6 +217,7 @@ class Store:
         if bad := [a for a in against or [] if a not in fighters]:
             raise ValueError(f"no fighter {', '.join(bad)} in protocols.toml")
         against = against if against is not None else list(fighters)
+        everyone = against
         against = [a for a in against if fighters[a]["policy"] != policy or options]
         commit = git("rev-parse", "--short", "HEAD", cwd=self.root)
         out: list[dict] = []
@@ -231,7 +232,10 @@ class Store:
             while any(j["id"] == jid for j in jobs):
                 jid, n = f"{base}-{n}", n + 1
             spec = {"id": jid, "protocol": pid, "policy": policy, "options": options,
-                    "name": name, "against": against, "after": after, "hold": False,
+                    "name": name, "after": after, "hold": False,
+                    # With `versus` it is compared with itself.
+                    "against": ([a for a in everyone if fighters[a]["policy"] == policy]
+                                if p.get("versus") else against),
                     "units": min(int(units or p["units"]), p["units"]), "commit": commit,
                     "policy_sha": file_sha(self.root / policy), "added": time.time(),
                     "order": max((j["order"] for j in jobs), default=0) + 1}
@@ -265,6 +269,11 @@ class Store:
                     protocol, f["policy"], [], "done"):
                 dirs += [self.root / d for d in j["results"]]
         return dirs
+
+    def baseline(self, fighter: str, job: dict) -> list[Path]:
+        """What `job` is compared with, and whose seeds it replays."""
+        pid = job["protocol"]
+        return self.results(fighter, self.conf["protocol"][pid].get("versus", pid))
 
     def verdicts(self, jid: str) -> dict:
         return read_json(self.home / "verdicts" / f"{Path(jid).name}.json", {})
@@ -535,8 +544,9 @@ class Runner:
                 self.close(job, "skipped", f"worse than {job['against'][0]} in the step before")
                 return False
         if job["against"] and self.protocol(job)["runner"] == "floors" \
-                and not self.store.results(job["against"][0], job["protocol"]):
-            raise Blocked(f"no {job['protocol']} results of {job['against'][0]} yet, whose seeds "
+                and not self.store.baseline(job["against"][0], job):
+            versus = self.protocol(job).get("versus", job["protocol"])
+            raise Blocked(f"no {versus} results of {job['against'][0]} yet, whose seeds "
                           "it replays")
         policy = self.store.root / job["policy"]
         if not policy.exists() or file_sha(policy) != job["policy_sha"]:
@@ -578,7 +588,7 @@ class Runner:
             return out
         if not p.get("abilities", True) and knows(code, "--no-abilities"):
             out.append("--no-abilities")
-        base = self.store.results(job["against"][0], job["protocol"]) if job["against"] else []
+        base = self.store.baseline(job["against"][0], job) if job["against"] else []
         if base:
             out += ["--seeds-from", *map(str, base)]
             if job["results"]:
@@ -703,7 +713,7 @@ class Runner:
     def target(self, job: dict) -> int:
         """Units to play: a replay can't have more runs than its baseline has seeds."""
         if self.protocol(job)["runner"] == "floors" and job["against"]:
-            base = self.store.results(job["against"][0], job["protocol"])
+            base = self.store.baseline(job["against"][0], job)
             return min(job["units"], len(dict(V.stage_rows(base)))) if base else job["units"]
         return job["units"]
 
@@ -714,8 +724,9 @@ class Runner:
         if job.get("early") or not job["against"] or n not in limits or n >= self.target(job):
             return bool(job.get("early"))
         try:
-            v = V.look(self.store.results(job["against"][0], job["protocol"]),
-                       [self.store.root / d for d in job["results"]], limits[n])
+            v = V.look(self.store.baseline(job["against"][0], job),
+                       [self.store.root / d for d in job["results"]], limits[n],
+                       layers="versus" in p)
         except (ValueError, SystemExit) as e:
             self.say(f"{job['id']}: couldn't look after {n}: {e}")
             return False
@@ -762,12 +773,13 @@ class Runner:
                      "results isn't checked yet).", ""]
         limit = max((float(x) for n, x in p.get("looks", []) if n <= job["done"]), default=V.ALPHA)
         for name in job["against"]:
-            base = self.store.results(name, job["protocol"])
+            base = self.store.baseline(name, job)
             if not base:
                 continue
             try:
                 # The looks are planned for the first baseline; others get the plain limit.
-                v = V.judge(p["measure"], base, cand, limit if not out else V.ALPHA)
+                v = V.judge(p["measure"], base, cand, limit if not out else V.ALPHA,
+                            **({"layers": True} if p.get("versus") else {}))
             except (ValueError, SystemExit, OSError) as e:
                 self.say(f"{job['id']}: no verdict against {name}: {e}")
                 out[name] = {"call": "none", "text": f"Couldn't compare: {e}", "lines": []}
