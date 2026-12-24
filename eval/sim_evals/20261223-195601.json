@@ -1,0 +1,38 @@
+{
+  "rooms": 1024,
+  "seed": 2026,
+  "overrides": [],
+  "git": {
+    "commit": "9cc25e5",
+    "dirty": true
+  },
+  "policies": [
+    {
+      "path": "runs/ppo-seq1-600m/best.npz",
+      "name": "ppo-seq1-600m",
+      "blocked_per_room": 2.7138671875,
+      "clear_rate": 0.7353515625,
+      "death_rate": 0.0888671875,
+      "hits_per_room": 1.259765625,
+      "steps_per_room": 332.6142578125
+    },
+    {
+      "path": "runs/ppo-v25-1200m/best.npz",
+      "name": "ppo-v25-1200m",
+      "blocked_per_room": 3.181640625,
+      "clear_rate": 0.7783203125,
+      "death_rate": 0.083984375,
+      "hits_per_room": 1.2890625,
+      "steps_per_room": 308.9873046875
+    },
+    {
+      "path": "runs/ppo-v22-200m/best.npz",
+      "name": "ppo-v22-200m",
+      "blocked_per_room": 3.072265625,
+      "clear_rate": 0.7216796875,
+      "death_rate": 0.11328125,
+      "hits_per_room": 1.591796875,
+      "steps_per_room": 336.744140625
+    }
+  ]
+}
