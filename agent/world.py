@@ -265,9 +265,8 @@ class FloorMap:
             if d.target_list < 0:
                 continue
             t = self.rooms.setdefault(d.target_list, RoomMemory(d.target_list, d.target_type))
-            t.type = d.target_type
-            if not t.visited:
-                t.clear = d.target_clear
+            if not t.visited:                    # a devil room's door calls the boss room type 1
+                t.type, t.clear = d.target_type, d.target_clear
 
     def note_view(self, world: World) -> None:
         """Remember what the current room looks like (called every step: keep it cheap)."""

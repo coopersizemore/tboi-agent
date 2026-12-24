@@ -413,6 +413,20 @@ def test_gets_through_the_wall_that_stopped_v25(bombs):
     assert sim.blast_dist and min(sim.blast_dist) > 87
 
 
+def test_leaves_the_devil_room_for_the_trapdoor():
+    """First real deal (12-24): the way back called the boss room an ordinary one, so nothing
+    was left to do on the floor and he stood in the devil room for 6 minutes."""
+    agent = AgentController("play")
+    boss = obs(room=0, cells={(7, 3): (17, 1, 0)}, doors=[door(0, 507, type_=14)],
+               room_={"type": 5})
+    agent.act(boss, 1)
+    assert agent.world.floor.rooms[0].type == 5
+    for step in range(2, 6):
+        agent.act(obs(room=507, cell=-1, doors=[door(2, 0, type_=1, cell=84)],
+                      room_={"type": 14}), step)
+    assert (agent.goal.kind, agent.goal.slot) == ("door", 2)
+
+
 def test_gives_up_when_nothing_can_open_the_way():
     metal = {(9, r): (3, 1, 3) for r in range(1, 8)}
     sim = Sim(obs(player={"bombs": 5}, doors=[door(2, 2, cell=85)]), metal, (4, 4))

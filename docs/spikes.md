@@ -455,3 +455,11 @@ The numbers behind SPEC §14.4. Rooms-wide: 6 policies (v19-v25 without v23) x 3
 - **v25's stuck runs, replayed 12-23 (C12).** Three in the first 59 runs, two causes:
   - *The door timer (YXCS 8MV4, 30QQ 6HWF):* he reached the doorway, was called away by a coin or a fight, and the 40 steps for pushing into a door ran on. The door failed as soon as he set out for it again, from across the room. Now only steps in the doorway count.
   - *The rock wall (FBSZ V8MY):* `plan_breach` (S4) did not get him through when the room was played in the tests' one-room game: with bombs it flipped between a bomb and a barrel every 3 steps, without bombs it missed that one shot barrel sets off all five. Now it keeps a plan until the rocks change and looks at everything a barrel sets off: through in 51 steps, no bomb spent. Not yet seen in the real game. It is part of the strategy layer, so endless runs in the eval queue (`--no-abilities`) don't have it; the door timer fix applies to all.
+
+## First games with the strategy layer (12-24, game 2, mod 0.4.0)
+
+One run of 2.5 floors with v25 (`data/agent/20261224-003922-p8125`), after a short one with a D6 use.
+- **Works:** item and bomb presses (one use each), a tinted rock, 5 pickups behind rocks, 4 chests, secret rooms, a shop heart, a devil deal that left 3 hearts.
+- **A deal room's door back calls the boss room type 1, not 5.** The floor map took that over, lost the boss room and its trapdoor, and he stood idle for 5,400 steps. A visited room now keeps its own type.
+- **`giveitem` while he still holds up a picked item:** the queued item lands afterwards and replaces it (the D6 became Teleport!). Wait for the animation.
+- **Coins pile up:** 45 at the end, while he gave 6 half hearts to a blood machine because hearts lay around (they gave most of it back).
