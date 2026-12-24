@@ -646,6 +646,21 @@ def test_guesses_the_cell_touching_most_rooms():
     assert (6, 6) not in {c.cell for c in candidates(agent.world.floor)}
 
 
+def test_no_way_back_into_a_curse_room_for_a_guess_at_a_wall():
+    """12-24, stage 7: 4 half hearts at its door, for a wall with nothing behind it."""
+    agent, _ = plus_shape()
+    w, s = agent.world, agent.strategy
+    w.update(obs(room=5, cell=5 * 13 + 5, player={"bombs": 2},
+                 doors=[door(2, 2, cell=5 * 13 + 6), door(3, 1, type_=10, cell=6 * 13 + 5)]))
+    walls = lambda: {o.args["room"] for o in s._secret(w, *s._bfs(w))      # noqa: E731
+                     if o.args["cell"] == [6, 6]}
+    w.floor.rooms[2].type = w.floor.rooms[1].type = 10
+    w.floor.rooms[3].type = 10
+    assert not walls()
+    w.floor.rooms[2].type = 1
+    assert walls() == {2}
+
+
 def test_bombs_the_secret_wall_and_goes_in():
     agent, m = plus_shape()
     sim = Sim(m, {}, (7, 4))

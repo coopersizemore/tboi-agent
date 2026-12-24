@@ -408,6 +408,9 @@ class ScriptedStrategy:
             if cand.cell in self.walls or found and cand.touching > 1:
                 continue
             for wall in sorted(cand.walls, key=lambda w: dist.get(w.room, INF)):
+                if (wall.room != world.room_id
+                        and world.floor.rooms[wall.room].type == ROOM_CURSE):
+                    continue                         # a guess isn't worth its door, both ways
                 view = self._view(world, wall.room) if wall.room in dist else None
                 if view is not None and self._can_bomb(view, wall.stand):
                     out.append(self._errand(
