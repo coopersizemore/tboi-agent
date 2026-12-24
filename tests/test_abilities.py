@@ -556,6 +556,48 @@ def test_leaves_the_devil_room_a_red_chest_sent_him_to_through_the_curse_room():
     assert (agent.goal.kind, agent.goal.slot) == ("door", 0)
 
 
+def test_leaves_a_secret_room_that_is_open_only_towards_a_library():
+    agent = AgentController("play")
+    agent.act(obs(room=5, cell=73, doors=[door(0, 9, cell=72)], room_={"type": 12}), 1)
+    agent.act(obs(room=30, cell=74, doors=[door(0, 5, type_=12, cell=73)], room_={"type": 7}), 2)
+    assert (agent.goal.kind, agent.goal.slot) == ("door", 0)
+
+
+def test_opens_the_way_back_to_the_cleared_boss_room():
+    agent = breach_agent()
+    agent.act(obs(room=20, cell=85, doors=[door(0, 1, cell=84)], room_={"type": 5}), 1)
+    here = obs(room=1, cell=84, doors=[door(2, 20, type_=5, cell=85)])
+    agent.act(here, 2)
+    agent.strategy.blacklist.add((1, 2))
+    agent.act(here, 3)
+    assert (agent.goal.kind, agent.goal.slot, agent.goal.breach) == ("door", 2, True)
+
+
+def test_opens_the_way_from_a_boss_room_without_trapdoor_to_the_other():
+    agent = breach_agent()
+    here = obs(room=20, cell=85, doors=[door(2, 21, type_=5, cell=86)], room_={"type": 5})
+    agent.act(here, 1)
+    agent.strategy.blacklist.add((20, 2))
+    agent.strategy.dry.add(20)
+    agent.act(here, 2)
+    assert (agent.goal.kind, agent.goal.slot, agent.goal.breach) == ("door", 2, True)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_no_errand_past_a_door_he_could_not_come_back_through(fails):
+    """The door from 2 back to 1 has failed: past it the way on was cut off, he turned around,
+    and in 1 the same errand called him again."""
+    agent = AgentController("play")
+    hurt = {"hearts": 1, "max_hearts": 6}
+    agent.act(obs(hurt, room=2, cell=83, doors=[door(2, 1, cell=84), door(0, 3, cell=82)]), 1)
+    agent.act(obs(hurt, room=3, cell=82, doors=[door(2, 2, cell=83)],
+                  pickups=[pickup(7, 4, 10, 1)]), 2)
+    if fails:
+        agent.strategy.blacklist.add((2, 2))
+    agent.act(obs(hurt, room=1, cell=84, doors=[door(0, 2, cell=83), door(2, 6, cell=85)]), 3)
+    assert agent.goal.slot == (2 if fails else 0)
+
+
 def test_gives_up_when_nothing_can_open_the_way():
     metal = {(9, r): (3, 1, 3) for r in range(1, 8)}
     sim = Sim(obs(player={"bombs": 5}, doors=[door(2, 2, cell=85)]), metal, (4, 4))

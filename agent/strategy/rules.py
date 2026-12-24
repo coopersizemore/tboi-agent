@@ -219,17 +219,22 @@ def way_through(s: dict, options: list[Option]) -> tuple[int, str]:
             return wait, "trapdoor not open yet"
         # No trapdoor here (a Labyrinth floor's first boss): another boss room, else explore.
         others = alive or open_ or left
-        return (nearest(others, by_room), "no trapdoor here") if others else (wait, "nowhere to go")
-    if bosses and not (alive or open_) and left:
+        if others:
+            return nearest(others, by_room), "no trapdoor here"
+    elif alive or open_:
+        return nearest(alive or open_), "boss"
+    elif bosses and left:
         return nearest(left, by_room), "no trapdoor in the boss room"
-    if bosses:
-        return nearest(alive or open_ or bosses), "boss"
     if new:                                         # out of time, but no way to the boss
         return nearest(new, by_room), "no way to the boss"
     if retry:
         return nearest(retry, by_room), "breach"
     if trapdoor is not None:                        # an error room or black market
         return trapdoor, "the only way out"
+    if rooms:                                       # he knows where it is, not how to get there
+        return nearest(rooms, by_room), "no way to the boss"
+    if bosses and s["type"] != ROOM_BOSS:
+        return nearest(bosses, by_room), "boss"
     return wait, "nowhere to go"
 
 

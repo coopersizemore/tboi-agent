@@ -21,7 +21,7 @@ from agent.damage import (
 from agent.navigation import Navigator, direction_to_move, direction_to_shoot
 from agent.physics import MAX_VEL_PER_SPEED, predict
 from agent.room_controller import Goal, ItemPolicy, RoomController
-from agent.strategy.scripted import TRAPDOOR_WAIT, ScriptedStrategy
+from agent.strategy.scripted import RETRY_WAIT, TRAPDOOR_WAIT, ScriptedStrategy
 from agent.world import ROOM_BOSS, ROOM_TREASURE, Pickup, World
 from bridge import schema as S
 from bridge.server import Bridge
@@ -348,6 +348,24 @@ def test_strategy_skips_locked_door_without_key_and_blacklists_failures():
     assert g.slot == 2
     strat.report("door_failed", w, g)
     assert strat.goal(w, step=2).kind == "idle"
+
+
+def test_doors_that_failed_are_tried_again_when_nothing_else_is_left():
+    strat, w = ScriptedStrategy(ItemPolicy.load().allowed_rooms), World()
+    w.update(floor_obs(0, [door(2, 2)]))
+    strat.report("door_failed", w, strat.goal(w, step=1))
+    assert strat.goal(w, step=2).kind == "idle"
+    assert strat.goal(w, step=2 + RETRY_WAIT).target_room == 2
+    strat.report("door_failed", w, strat.goal(w, step=3 + RETRY_WAIT))
+    assert strat.goal(w, step=4 + RETRY_WAIT).kind == "idle"     # and so on, not at every step
+
+
+def test_strategy_explores_when_it_knows_the_boss_room_but_no_way_there():
+    """A teleport took him from the known part of the floor to a room he hadn't been in."""
+    strat, w = ScriptedStrategy(ItemPolicy.load().allowed_rooms), World()
+    w.update(floor_obs(0, [door(0, 1, ROOM_BOSS), door(1, 3, ROOM_TREASURE)]))
+    w.update(floor_obs(8, [door(2, 9)]))
+    assert strat.goal(w, step=1).target_room == 9
 
 
 def test_strategy_stops_exploring_once_treasure_and_boss_are_known():

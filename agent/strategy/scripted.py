@@ -91,6 +91,7 @@ EXPLORE_BUDGET = 9000   # decision steps (10 min) of exploring before heading to
 STATS = ("hearts", "max_hearts", "soul", "bombs", "keys", "coins", "active", "active_charge",
          "card", "pill")
 TRAPDOOR_WAIT = 150     # decision steps (10 s) in a cleared boss room before looking elsewhere
+RETRY_WAIT = 150        # ... with no way on before he tries the doors that failed again
 ERRAND_BUDGET = 4500    # decision steps (5 min) of errands per floor
 SECRETS_LISTED = 3      # likeliest secret room walls on the menu
 ROCK_TRIES = 2          # bombs per tinted rock (a super special one takes two)
@@ -103,6 +104,7 @@ ROOM_TRIPS = {ROOM_SACRIFICE: 4}      # trips to the same special room (he fetch
 PLAY_TRIPS = 3          # trips to the same room for a machine or beggar
 PLAYS = 8               # times he turns to the same machine
 BOARDS = 2              # bombs for a bedroom's door
+BEHIND = SECRET_TYPES | {ROOM_DEVIL, ROOM_ANGEL}      # he can get in here from a special room
 JOBS = ("bomb", "open", "unlock", "reach", "play", "tap")        # goals that are seen through
 
 
@@ -133,6 +135,7 @@ class ScriptedStrategy:
         self.no_trapdoor: tuple[int, int] | None = None   # (room, first step) waited in vain
         self.dry: set[int] = set()       # cleared boss rooms where no trapdoor came
         self.dead: set[tuple[int, int]] = set()      # doors that failed even with a breach
+        self.nowhere: int | None = None              # since when there has been no way on
         self.errand_steps = 0
         self.rocks: Counter = Counter()              # (room, tile) -> bombs spent on it
         #                                              (rocks, shopkeepers, donation machines)
@@ -182,6 +185,18 @@ class ScriptedStrategy:
             "explore_all": (self.rooms is not None and world.stage <= LAST_TREASURE_STAGE
                             and self.rooms.explore_all(stats))}
         way = options[way_through(state, options)[0]]
+        if (way.skill != "wait" or not world.room_clear or not self.blacklist
+                or world.room_type == ROOM_BOSS and not waited):
+            self.nowhere = None
+        elif self.nowhere is None:
+            self.nowhere = step
+        elif step - self.nowhere >= RETRY_WAIT:
+            # Every way on has failed him. Standing still helps nothing: try them all again.
+            self.nowhere = None
+            self.blacklist.clear()
+            self.dead.clear()
+            options = self._ways(world)
+            way = options[way_through(state, options)[0]]
         phase = state["phase"] = phase_of(way)
         if (way.skill == "wait" and world.room_type == ROOM_BOSS and world.room_clear
                 and (timer is None or timer[0] != here)):
@@ -251,7 +266,7 @@ class ScriptedStrategy:
             # of the endless eval stood idle with 16 bombs.)
             first_hop, dist = self._bfs(world, failed=self.dead)
             out += [goto(r, first_hop, dist, breach=True) for r in first_hop
-                    if worth(r) and not (rooms[r].type == ROOM_BOSS and rooms[r].clear)]
+                    if worth(r) and r not in self.dry]
         if ((after_boss or world.room_type in (ROOM_ERROR, ROOM_BLACK_MARKET))
                 and world.grid.tiles_of_type(GRID_TRAPDOOR)):
             out.append(Option("trapdoor", plan=Goal("trapdoor", target_room=here)))
@@ -317,6 +332,10 @@ class ScriptedStrategy:
                tuple((p.get("var"), p.get("sub")) for p in world.raw.get("pickups", [])))
         if self._cache is None or self._cache[0] != key:
             first_hop, dist = self._bfs(world)
+            if self.blacklist:
+                back = self._back(world)
+                first_hop = {r: slot for r, slot in first_hop.items() if r in back}
+                dist = {r: d for r, d in dist.items() if r in back}
             rooms = [here, *sorted(first_hop, key=lambda r: (dist[r], r))]
             # Back through a curse room's door for something left there: it costs health again.
             near = [r for r in rooms if r == here or world.floor.rooms[r].type != ROOM_CURSE]
@@ -616,24 +635,32 @@ class ScriptedStrategy:
 
         Rooms are expanded only once visited (their doors are known); unvisited
         rooms are leaves. `failed`: doors to leave out (default: the blacklist).
+
+        Special rooms are leaves too, unless they are the only way out of a deal or secret room:
+        a red chest in a curse room can send him to the devil room, whose door leads back there,
+        and a secret room may be open only towards a library.
         """
+        first_hop, dist = self._search(world, failed, SPECIAL)
+        if (world.room_type in BEHIND and first_hop
+                and all(world.floor.rooms[r].type in SPECIAL for r in first_hop)):
+            return self._search(world, failed, frozenset())
+        return first_hop, dist
+
+    def _search(self, world: World, failed: set[tuple[int, int]] | None, leaves: frozenset[int],
+                ) -> tuple[dict[int, int], dict[int, int]]:
+        """`_bfs` with these room types as leaves."""
         failed, allowed = self.blacklist if failed is None else failed, self._allowed
         if self.policy is not None:
             allowed = allowed | OFFER_ROOMS          # only errands lead there (`_shops`)
         rooms, ways = world.floor.rooms, world.floor.ways
         start = world.room_id
         first_hop: dict[int, int] = {}
-        # A red chest in a curse room can send him to the devil room, whose door leads back
-        # there: then the way on is through it. (A run stood still there until time ran out.)
-        exits = ({v for v, _ in rooms[start].doors.values()}
-                 if start in rooms and rooms[start].type in (ROOM_DEVIL, ROOM_ANGEL) else set())
         dist = {start: 0}
         queue = deque([start])
         while queue:
             u = queue.popleft()
             mem = rooms.get(u)
-            if (mem is None or not mem.visited
-                    or mem.type in SPECIAL and u != start and u not in exits):
+            if mem is None or not mem.visited or mem.type in leaves and u != start:
                 continue
             for slot, (v, vtype) in sorted(mem.doors.items()):
                 if v in dist or vtype not in allowed:
@@ -648,3 +675,24 @@ class ScriptedStrategy:
                 first_hop[v] = slot if u == start else first_hop[u]
                 queue.append(v)
         return first_hop, dist
+
+    def _back(self, world: World) -> set[int]:
+        """The rooms he can come back here from. A door can have failed from one side only: past
+        it the way on is cut off, he turns around, and the same errand calls him again."""
+        rooms, here = world.floor.rooms, world.room_id
+        into: dict[int, list[int]] = {}
+        for u, mem in rooms.items():
+            for slot, (v, vtype) in mem.doors.items() if mem.visited else ():
+                if (u, slot) not in self.blacklist and (
+                        slot not in mem.locked or can_pay_door(vtype, world.stats)):
+                    into.setdefault(v, []).append(u)
+        back, queue = {here}, deque([here])
+        while queue:
+            for u in into.get(queue.popleft(), ()):
+                if u not in back:
+                    back.add(u)
+                    if rooms[u].type not in SPECIAL:     # nothing leads through those
+                        queue.append(u)
+        # The doors of rooms he hasn't been in are unknown: out by the way he came in.
+        return back | {v for u in list(back) for v, _ in rooms[u].doors.values()
+                       if not rooms[v].visited}
