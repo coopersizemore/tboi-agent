@@ -73,6 +73,9 @@ The design is P and SPEC §10; the order of work is the M7 table in SPEC §16.
 | S12 | Run simulator to tune the planner's weights (P) | A basic version matched real survival, but no script for it was found | Tuned weights beat hand-set ones in the real game | todo, after S3-S6 | |
 | S13 | Hide what a player couldn't see under Curse of the Blind: the pedestal's real item id is in the logs [VERIFY] | Same principle as D4; matters once S11 picks by item | – | todo, with S11 | |
 | S19 | What seeing the whole floor costs him: `eval.full_clear`, also in the full-run report (user, 12-24) | 6 floors of game 2: net -1.3 half hearts per floor, no deaths. From stage 7 on he looked for a treasure room that isn't there: 3 runs of 3 died, fixed (`docs/spikes.md`) | Health on entering the boss room, items, stage reached, with `explore_from` at 6 against 99 | report built, 12-24. Next: full runs with the strategy layer to feed it | v25 session, 12-24 |
+| S20 | Card or pill swapped by walking over another one | 45 times in all play logs | Swaps for something worse | todo, a decision: never swap, or say which to keep | |
+| S21 | Coins stay unused | 45 at one death and 67 on stage 6 of another run (game 2, 12-24), nothing in the shops was worth buying to him | Coins left at the end of a run; stage reached | todo, a decision on the values in `shop.toml`, after the `strategy` runs | |
+| S22 | A price paid with spikes (-10) can hurt twice before the item comes; it is valued as one soul heart | Seen once, in human play | Health paid against the price expected | todo, see it once more first | |
 
 ## 3. Training and the sim
 
