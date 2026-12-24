@@ -9,7 +9,8 @@ from BC and PPO are compared on the same rooms. Compare the ranking with the
 real-game room suite (`eval.aggregate`); sim numbers alone decide nothing.
 
 `--sequence N` plays runs of N rooms from 3 hearts instead, health carried over (task T2):
-rooms cleared per run, deaths, hits per room. Saved to eval/sim_evals/sequences/.
+rooms cleared per run, deaths, hits per room, with the settings of ppo-seq.toml (120 s a
+room, as in the game; up to 2026-12-23 it was 60 s). Saved to eval/sim_evals/sequences/.
 
 The table is also saved to eval/sim_evals/<timestamp>.json (with the commit,
 rooms, seed and overrides); `python -m eval.ledger` ranks the latest one against
@@ -25,8 +26,9 @@ from pathlib import Path
 
 from agent import policy_net as net
 from tools.provenance import git_info
-from train.ppo import load_config, sim_config
+from train.ppo import DEFAULT_CONFIG, load_config, sim_config
 
+SEQ_CONFIG = DEFAULT_CONFIG.with_name("ppo-seq.toml")     # sequences: 120 s a room, not 60
 OUT_DIR = Path(__file__).resolve().parents[1] / "eval" / "sim_evals"
 
 
@@ -51,7 +53,8 @@ def main(argv: list[str] | None = None) -> None:
     import jax.numpy as jnp
 
     from train.ppo import make_eval, make_seq_eval
-    sc = sim_config(load_config(overrides=args.set)["sim"])
+    sc = sim_config(load_config(SEQ_CONFIG if args.sequence else DEFAULT_CONFIG,
+                                args.set)["sim"])
     if args.sequence:
         return sequences(args, sc, make_seq_eval)
     rows, names = [], []
@@ -86,7 +89,7 @@ def sequences(args, sc, make_seq_eval) -> None:
     for p in args.policies:
         params, stats, arch, _ = net.load(policy_file(p))
         ev = make_seq_eval(sc, arch, jax.tree.map(jnp.asarray, stats), args.rooms, args.seed,
-                           args.sequence, 450 * args.sequence)
+                           args.sequence, 900 * args.sequence)
         r = {k: float(v) for k, v in ev(jax.tree.map(jnp.asarray, params)).items()}
         rows.append((str(p), r))
         print(f"| `{p}` | {r['rooms_cleared']:.2f} of {args.sequence} | {r['finished']:.1%} | "
@@ -94,7 +97,8 @@ def sequences(args, sc, make_seq_eval) -> None:
               f"{r['cut_off']:.1%} |", flush=True)
     if not args.no_save:
         path = save(rows, [policy_file(p).parent.name for p in args.policies], args.rooms,
-                    args.seed, [*args.set, f"sequence={args.sequence}"], OUT_DIR / "sequences")
+                    args.seed, [*args.set, f"sequence={args.sequence}",
+                                f"max_steps={sc.max_steps}"], OUT_DIR / "sequences")
         print(f"\nsaved {path}")
 
 

@@ -64,6 +64,10 @@ def _sweep_axis(a, b, d, r, solid, axis: int):
     The mover is treated as a box of half-size `r` (close enough to a circle on a
     40-unit grid). `b` is the perpendicular coordinate. One tile of lookahead is
     enough because every speed in the sim is well under a tile per update.
+
+    A body can overlap a solid tile beside it: big ones next to a wall, or spawned in a
+    corner. That side doesn't block it (up to v1.15 it read as a tile ahead and pushed the
+    body into the wall for good), and stopping never moves it backward.
     """
     new = a + d
     s = jnp.sign(d)
@@ -71,13 +75,14 @@ def _sweep_axis(a, b, d, r, solid, axis: int):
     eps = 1e-3
     p0 = jnp.floor((b - r + eps) / C.TILE + 0.5).astype(jnp.int32)
     p1 = jnp.floor((b + r - eps) / C.TILE + 0.5).astype(jnp.int32)
-    if axis == 0:
-        hit = solid_at(solid, lead, p0) | solid_at(solid, lead, p1)
-    else:
-        hit = solid_at(solid, p0, lead) | solid_at(solid, p1, lead)
+    own = jnp.floor(a / C.TILE + 0.5).astype(jnp.int32)
+    mid = jnp.floor(b / C.TILE + 0.5).astype(jnp.int32)
+    at = (lambda i, p: solid_at(solid, i, p)) if axis == 0 else (lambda i, p: solid_at(solid, p, i))
+    hit = (at(lead, mid) | (at(lead, p0) & ~at(own, p0)) | (at(lead, p1) & ~at(own, p1)))
     hit = hit & (d != 0)
     edge = lead * C.TILE - s * (C.TILE / 2)
-    return jnp.where(hit, edge - s * (r + eps), new), hit
+    stop = s * jnp.maximum(s * (edge - s * (r + eps)), s * a)
+    return jnp.where(hit, stop, new), hit
 
 
 def move_box(pos, disp, r, solid):
@@ -205,6 +210,19 @@ def random_layout(key: jax.Array, cfg: C.SimConfig):
 
 
 _N8 = ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1))   # (dr, dc)
+
+
+def firing_spots(reach: jax.Array, shot_solid: jax.Array, n: int) -> jax.Array:
+    """Tiles that a straight shot of at most `n` tiles from a `reach` tile gets to."""
+    out = jnp.zeros_like(reach)
+    for dr, dc in _N8[:4]:
+        m = reach
+        for _ in range(n):
+            m = _shift(m, dr, dc, False) & ~shot_solid
+            out = out | m
+    return out
+
+
 FIELD_ITERS = 48       # enough for any path in a 28x16 room, L rooms included
 FAR = 1e4              # field value of unreachable tiles
 

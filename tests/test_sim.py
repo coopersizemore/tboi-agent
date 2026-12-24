@@ -1430,3 +1430,45 @@ def test_health_found_between_rooms_never_exceeds_the_containers():
     lo, hi = cfg.seq_heal
     assert set(got) <= set(range(1 + lo, 2 + hi)) and len(set(got)) > 1
     assert (after(6) == 6).all()
+
+
+# ------------------------------------------------------------------ v1.16
+
+@pytest.mark.parametrize("radius", [14.0, 21.0, 26.0, 36.0])
+@pytest.mark.parametrize("corner", [(0.84, 6.93), (13.12, 0.91), (0.84, 0.95), (13.0, 7.0)])
+def test_a_body_overlapping_a_corner_is_never_pushed_into_the_wall(radius, corner):
+    from sim import room as R
+    solid = R.solid_masks(reset(jax.random.PRNGKey(0), OPEN)[0].tiles)[0]
+    goals = jnp.stack([at(7, 4), at(1, 1), at(13, 1), at(1, 7), at(13, 7)])
+
+    def walk(goal):
+        def body(pos, _):
+            d = goal - pos
+            step_ = d * jnp.minimum(1.0, 4.0 / jnp.maximum(jnp.linalg.norm(d), 1e-3))
+            pos, _ = R.move_box(pos, step_, radius, solid)
+            return pos, R.solid_at(solid, *R.tile_of(pos))
+        return jax.lax.scan(body, at(*corner), None, length=200)
+
+    end, inside = jax.vmap(walk)(goals)
+    assert not np.asarray(inside).any()
+    assert float(jnp.linalg.norm(end[0] - goals[0])) < 5.0     # it gets out of the corner
+
+
+def test_stranded_shooters_can_be_shot_from_where_the_player_can_walk():
+    from sim import room as R
+    cfg = dataclasses.replace(OPEN, lake_prob=1.0, stranded_prob=1.0, n_enemies=(4, 4),
+                              arch_probs=(0.0, 0.0, 1.0, 0.0, 0.0, 0.0),
+                              rock_density=(0.0, 0.12), guard_probs=(0.5, 0.0, 0.5, 0.0))
+    s, _ = jax.vmap(lambda k: reset(k, cfg))(jax.random.split(jax.random.PRNGKey(3), 200))
+    seen = 0
+    for i in range(200):
+        walk, _, shot = R.solid_masks(s.tiles[i])
+        c, r = R.tile_of(s.pl_pos[i])
+        reach = R.flood(jnp.zeros_like(walk).at[r, c].set(True), ~walk)
+        ok = np.asarray(R.firing_spots(reach, shot, 3))
+        ec, er = (np.asarray(v) for v in R.tile_of(s.en_pos[i]))
+        for e in np.nonzero(np.asarray(s.en_alive[i]))[0]:
+            if not reach[er[e], ec[e]]:
+                seen += 1
+                assert ok[er[e], ec[e]] and s.en_guard[i, e] != C.GUARD_NEAR
+    assert seen > 20

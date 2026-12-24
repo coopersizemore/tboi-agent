@@ -58,7 +58,7 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = N
     tiles, spike_phase = _cycling_spikes(tiles, jax.random.fold_in(key, 28), cfg)
     tile_hp = jnp.where(tiles == C.POOP, C.POOP_HITS,
                         jnp.where(tiles == C.FIRE, C.FIRE_HP, 0.0)).astype(F32)
-    walk, fly, _ = R.solid_masks(tiles)
+    walk, fly, shot = R.solid_masks(tiles)
     floor = tiles == C.FLOOR
 
     pl_ok = floor & ~islets                    # not on a door's islet in a lake
@@ -99,11 +99,11 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = N
     en_pos = jnp.where(flying[:, None], _pick_tiles(ks[5], flyer_ok, E),
                        jnp.where(far_spawn[:, None], _pick_tiles(kb[1], wander_ok, E),
                                  _pick_tiles(ks[6], walker_ok, E))) + jitter
-    # v1.14: some shooters stand across a lake: floor the player can't walk to, near enough
-    # to the floor it can (4 tiles) to be shot from there.
+    # v1.14: some shooters stand across a lake: floor the player can't walk to, in a straight
+    # line of fire (at most 3 tiles, below the shortest range) from floor it can (v1.16:
+    # before, being within 4 tiles was enough, and some could never be hit).
     kv = jax.random.split(jax.random.fold_in(key, 40), 20)
-    near_reach = R.flood(reach, jnp.ones_like(reach), iters=4)
-    across = floor & ~reach & near_reach & far & ~islets
+    across = floor & ~reach & R.firing_spots(reach, shot, 3) & far & ~islets
     stranded = ((arch == C.ARCH_SHOOTER) & ~host & across.any()
                 & (jax.random.uniform(kv[0], (E,)) < cfg.stranded_prob)
                 & (cfg.lake_prob > 0))
@@ -186,6 +186,8 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = N
     guard = jnp.where((guard == C.GUARD_NEAR) & (arch != C.ARCH_SHOOTER), C.GUARD_TIMED, guard)
     guard = jnp.where((jnp.arange(E) == 0) & (guard == C.GUARD_NEVER), C.GUARD_NONE, guard)
     guard = jnp.where(host, C.GUARD_NEAR, guard)
+    # Nobody can walk up to a stranded one to open it.
+    guard = jnp.where(stranded & (guard == C.GUARD_NEAR), C.GUARD_TIMED, guard)
     gopen = _uniform(kg[4], cfg.guard_open, (E,))
     gclosed = _uniform(kg[5], cfg.guard_closed, (E,))
     open0 = (guard == C.GUARD_TIMED) & (jax.random.uniform(kg[6], (E,)) < 0.5)
