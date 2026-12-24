@@ -242,7 +242,8 @@ class FloorMap:
 
     stage: int = 0
     rooms: dict[int, RoomMemory] = field(default_factory=dict)
-    opened: set[int] = field(default_factory=set)    # secret rooms whose wall was seen open
+    opened: set[tuple[int, int]] = field(default_factory=set)    # (room, secret room next to
+    #                                                              it) with that wall seen open
     ways: set[tuple[int, int]] = field(default_factory=set)      # (secret room, room next to it)
     #                                                              with the wall between them open
 
@@ -255,11 +256,13 @@ class FloorMap:
     def note_room(self, list_idx: int, room_type: int, clear: bool, doors: list[Door]) -> None:
         r = self.rooms.setdefault(list_idx, RoomMemory(list_idx, room_type))
         r.type, r.visited, r.clear = room_type, True, clear
-        self.opened |= {d.target_list for d in doors
+        # Each wall for itself: a secret room opened from one side stays shut on the others.
+        self.opened |= {(list_idx, d.target_list) for d in doors
                         if d.target_type in SECRET_TYPES and d.open}
         self.ways |= {(list_idx, d.target_list) for d in doors if d.from_secret and d.open}
-        doors = [d for d in doors if not d.hidden or d.target_list in self.opened
-                 or (list_idx, d.target_list) in self.ways]
+        doors = [d for d in doors if not d.hidden
+                 or (list_idx, d.target_list) in self.opened | self.ways
+                 or (d.target_list, list_idx) in self.ways]
         r.doors = {d.slot: (d.target_list, d.target_type) for d in doors if d.target_list >= 0}
         r.locked = {d.slot for d in doors if d.locked}
         for d in doors:

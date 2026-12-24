@@ -425,6 +425,19 @@ def test_he_keeps_off_a_hatch():
     assert play(sim, act, 500, out) < 500 and not any(on)
 
 
+def test_a_secret_room_opened_from_one_side_is_no_way_in_from_the_others():
+    """12-24, `20261224-022925-p8125` stage 5: on the way to the boss he pushed against the wall
+    of a secret room he had been in, from the room on its other side, until the door failed."""
+    w, secret = World(), lambda s, open_: door(s, 6, type_=SECRET, open_=open_)
+    w.update(obs(room=19, doors=[secret(1, True), door(2, 0, type_=5)]))
+    w.update(obs(room=6, room_={"type": SECRET}, doors=[
+        door(3, 19), door(0, 12, open_=False)]))
+    w.update(obs(room=12, doors=[secret(2, False), door(3, 13)]))
+    assert set(w.floor.rooms[12].doors) == {3}
+    w.update(obs(room=19, clear=False, doors=[secret(1, False), door(2, 0, type_=5)]))
+    assert set(w.floor.rooms[19].doors) == {1, 2}            # shut for a fight, but it is there
+
+
 def _fell(sim, agent, steps=500, until=lambda: False):
     """Steps until `until`, or None if he came near a trapdoor before that."""
     act, holes = agent_act(agent), [t for t, k in sim.cells.items() if k[0] == 17]
