@@ -691,3 +691,28 @@ Hits outside fights in `20261224-051906`, `-060939` (to frame 60,566 of run 6) a
 - **Beams outlast their timeout:** these stay 26 updates and hurt at timeout -14. It runs from 13 to 0, then down by 2 per update to -18. The dodger took them for gone at 0; now it adds 10 updates.
 - **Blood donation machines take half a heart at a touch**, from about 30 units. Going after a key and the coins it dropped, he paid 4 half hearts in one room (`20261224-073746-p8125`, stage 1). Outside fights he now keeps off machines and beggars unless he is playing one. Three more such hits came in fights (since 12-23).
 - **Stood still for 235 s** in a cleared dead end (same session, stage 3, on `a4e6174`): on that log today's planner goes for the door after about 9 s.
+
+## How he passes corners (C27, 2026-12-24)
+
+The dodger's path model took him for a square of half-width 0.7 x his radius that stops at any
+solid tile. The logs show a circle of his full radius (`size`) that is pushed out of a tile the
+shortest way and keeps its speed along it:
+
+- Beside a flat face (8 sessions) the gap from his center to the tile is 10 or more at size 10;
+  it is 8.5 at size 8.53. Smaller gaps are nearly all open doors and shrinking poop.
+- At a free corner his center stays 9 to 10 from the corner point, so both gaps can be 7 at once.
+
+Prediction error 6 updates ahead, on the logged moves, only where the two models differ by more
+than 4 units and no enemy is near:
+
+| Sessions | n | Square: mean, over 8 units | Circle: mean, over 8 units | Circle closer |
+|---|---|---|---|---|
+| 7 used to find the rule | 950 | 9.6, 45% | 6.9, 30% | 622 |
+| 7 others | 1269 | 8.6, 43% | 4.9, 15% | 997 |
+
+`agent/dodge.py` `_slide` now moves him that way. On the logged beam hit (20261224-060939, frame
+61152) the old model stopped him at a corner; the new one follows the log to within 0.2 tiles.
+Offline loops, with his motion following the measured rule: no clear change in hits (rooms with
+fires 0 and 0, red poop rooms 4 and 4 fire hits, stone turrets 25 before and 29 after in 400
+runs, all 4 from one situation where he is stuck either way, chasing bombs 30 and 30 of 320). So this makes the prediction right; it is not shown to
+save health. It costs 0.3 to 0.7 ms more per call of `_paths`. Spikes keep the 0.7 square.

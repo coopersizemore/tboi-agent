@@ -56,7 +56,7 @@ SPIKE_MARGINS = (4.0, 1.0)  # world units to stay off plain spikes: the first th
 PRICKLY = (GRID_ROCK_SPIKED, GRID_POOP)     # hurt to touch: spiked rocks and red poop (which
 #                             the log doesn't tell from other poop, so he keeps off them all)
 ROCK_MARGINS = (31.0, 29.5) # world units from the center of one: touching it is at about 30
-HITBOX = 0.7                # of the player's radius: how close he gets to obstacles
+HITBOX = 0.7                # of the player's radius: what counts as standing on spikes
 TOUCH = 18.0                # world units beyond his own radius: a deal was taken at 26 or less
 MUZZLE = 45.0               # world units from a shooter that a new shot is taken for its own
 SAME_SHOT = 2               # times a shooter must have fired a shot the same way to foresee it
@@ -535,6 +535,42 @@ def _on_spikes(world: World, paths: np.ndarray) -> np.ndarray:
     return out
 
 
+def _slide(world: World, solid: np.ndarray, q: np.ndarray, new: np.ndarray, v: np.ndarray,
+           radius: float) -> tuple[np.ndarray, np.ndarray]:
+    """Where he ends up, and his velocity, when he moves from q to new (n, 2) among solid tiles:
+    he is a circle that is pushed out of a tile the shortest way and keeps the speed along it,
+    so a corner turns him aside instead of stopping him (docs/spikes.md, C27)."""
+    g = world.grid
+    r, c = _tiles(world, q)
+    off = np.empty_like(new)
+    off[:, 0], off[:, 1] = new[:, 0] - g.g0_x - c * S.TILE, new[:, 1] - g.g0_y - r * S.TILE
+    gap = S.TILE / 2 - np.abs(off)                           # to the edges of his tile he's nearest
+    close = gap < radius
+    if not close.any():
+        return new, v
+    side = np.where(off < 0, -1, 1)
+    r2 = np.minimum(np.maximum(r + side[:, 1], 0), g.h - 1)
+    c2 = np.minimum(np.maximum(c + side[:, 0], 0), g.w - 1)
+    push = np.zeros_like(new)
+    push[:, 0], push[:, 1] = solid[r, c2], solid[r2, c]
+    push *= close * (radius - gap)
+    vel = np.where((push > 0) & (v * side > 0), 0.0, v)
+    # The tile across the corner, where neither tile beside it is solid.
+    corner = close[:, 0] & close[:, 1] & solid[r2, c2] & ~solid[r, c2] & ~solid[r2, c]
+    if corner.any():
+        near = np.maximum(gap, 0.0)
+        inside = (gap <= 0).all(1)
+        near[inside] = 1e-6
+        dist = np.maximum(np.hypot(near[:, 0], near[:, 1]), 1e-6)
+        corner &= dist < radius
+        away = near / dist[:, None]                          # towards his own tile, per side
+        inward = np.maximum((vel * side * away).sum(1), 0.0)
+        out = away * (radius - dist)[:, None] - np.where(inside[:, None], gap, 0.0)
+        push = np.where(corner[:, None], out, push)
+        vel = np.where(corner[:, None], vel - (inward[:, None] * away) * side, vel)
+    return new - push * side, vel
+
+
 def _paths(world: World, door_idx: int | None,
            through_prickly: bool = False) -> tuple[np.ndarray, np.ndarray]:
     """Where he'd be over HORIZON updates with move a for COMMIT updates, then move b:
@@ -559,24 +595,15 @@ def _paths(world: World, door_idx: int | None,
 
     accel = (physics.MAX_VEL_PER_SPEED * max(float(stats.get("speed", 1.0)), 0.1)
              * (1 - physics.FRICTION))
-    k = HITBOX * p.r
-    corners = np.array([(-k, -k), (k, -k), (-k, k), (k, k)])
-
-    def blocked(q: np.ndarray) -> np.ndarray:
-        return solid[_tiles(world, q[:, None] + corners)].any(1)
 
     def roll(q, v, dirs, n):
         path = np.empty((len(q), n, 2))
-        stuck = blocked(q)
+        stuck = solid[_tiles(world, q)]                      # inside an obstacle: let him out
         for t in range(n):
             v = v * physics.FRICTION + dirs * accel
-            for ax in (0, 1):
-                new = q.copy()
-                new[:, ax] += v[:, ax] * physics.VEL_TO_DISP
-                stop = blocked(new) & ~stuck                 # already overlapping: let him out
-                new[stop, ax] = q[stop, ax]
-                v[stop, ax] = 0.0
-                q = new
+            new = q + v * physics.VEL_TO_DISP
+            pushed, slid = _slide(world, solid, q, new, v, p.r)
+            q, v = np.where(stuck[:, None], new, pushed), np.where(stuck[:, None], v, slid)
             path[:, t] = q
         return path, q, v
 

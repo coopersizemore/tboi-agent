@@ -64,17 +64,34 @@ class Walk:
         out = self.rc.act(self.world, self.goal, self.t)
         for _ in range(2):
             x, y = predict(self.x, self.y, self.vx, self.vy, out.move, self.speed, 1)[0]
-            k = 6
-            jammed = any(math.dist((x, y), (b["x"], b["y"])) < min(23, self.dist(b))
-                         for b in obs["bombs"])
-            if jammed or not all(self.world.grid.walkable(*self.world.grid.tile_of(x + i, y + j))
-                       for i in (-k, k) for j in (-k, k)):
+            x, y = self.pushed_out(x, y)
+            if any(math.dist((x, y), (b["x"], b["y"])) < min(23, self.dist(b))
+                   for b in obs["bombs"]):
                 x, y = self.x, self.y
             self.vx, self.vy = (x - self.x) / VEL_TO_DISP, (y - self.y) / VEL_TO_DISP
             self.x, self.y = x, y
         self.t += 1
         self.outs.append(out)
         return out
+
+    def pushed_out(self, x, y, radius=10):
+        """The nearest place a circle fits, as in the logs (docs/spikes.md, C27)."""
+        g = self.world.grid
+        for _ in range(2):
+            c, r = g.tile_of(x, y)
+            touching = []
+            for tile in ((c + i, r + j) for i in (-1, 0, 1) for j in (-1, 0, 1)):
+                if not g.walkable(*tile):
+                    cx, cy = g.center(*tile)
+                    edge = min(max(x, cx - 20), cx + 20), min(max(y, cy - 20), cy + 20)
+                    touching.append((math.dist((x, y), edge), edge))
+            d, edge = min(touching, default=(radius, None))
+            if d >= radius - 1e-6:
+                break
+            if d == 0:                                       # deep inside: doesn't move
+                return self.x, self.y
+            x, y = (edge[0] + (x - edge[0]) * radius / d, edge[1] + (y - edge[1]) * radius / d)
+        return x, y
 
     def left(self):
         return self.world.grid.tile_of(self.x, self.y) == (14, 4)
@@ -560,3 +577,33 @@ def test_sticky_nickels_are_left():
     assert not policy.wants(Pickup(0, 0, 20, 6, 0), {})
     assert policy.wants(Pickup(0, 0, 20, 2, 0), {})
 
+
+def _path(col, row, vx, vy, move, cells, size=10.0):
+    """(H, 2) in tiles: where the dodger expects him when he keeps the move."""
+    w = Walk(col, row, cells)
+    w.world.update(raw_obs(frame=100, room=w.room, player={
+        "x": w.x, "y": w.y, "vx": vx, "vy": vy, "speed": 1.0, "size": size}))
+    x0, y0 = tile_center(0, 0)
+    return (dodge._paths(w.world, None)[0][move, move] - (x0, y0)) / 40
+
+
+def test_a_corner_turns_him_aside_as_logged():
+    # Session 20261224-060939, frames 61146 to 61156: up and left past two solid tiles. From
+    # frame 61152 the old model stopped him at their corner, out of the beam that then hit him.
+    head = (GRID_ROCK, 1, COLL_SOLID)
+    heads = {(12, 6): head, (12, 7): head}
+    logged = ((13.207, 5.932), (13.011, 5.642), (12.759, 5.354), (12.479, 5.060), (12.188, 4.805))
+    for start, seen in (((13.281, 6.251, -0.05, -3.43), logged),
+                        ((12.759, 5.354, -2.73, -2.92), logged[3:])):
+        path = _path(*start, 8, heads, size=8.53)
+        for i, at in enumerate(seen, 1):
+            assert math.dist(path[2 * i - 1], at) < 0.2, (start, i, path[2 * i - 1], at)
+
+
+def test_a_flat_face_stops_him_a_radius_away():
+    rock = (GRID_ROCK, 1, COLL_SOLID)
+    rocks = {(8, r): rock for r in range(1, 8)}
+    path = _path(7, 4, 0.0, 0.0, 3, rocks)                   # straight at it
+    assert path[-1] == pytest.approx((7.25, 4.0), abs=0.01)  # 10 units from its edge
+    along = _path(7.25, 4, 0.0, 0.0, 4, rocks)               # against it and down: slides on
+    assert along[-1, 0] == pytest.approx(7.25, abs=0.01) and along[-1, 1] > 6
