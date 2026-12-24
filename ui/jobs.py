@@ -112,7 +112,7 @@ class JobManager:
             if busy:
                 raise RuntimeError(f"'{busy[0].title}' is already using the game "
                                    f"(job {busy[0].id}); stop it first")
-            q = self.queue.runner(int(game)) if self.queue and game in ("1", "2") else {}
+            q = self.queue.runner(int(game)) if self.queue else {}
             if q.get("state") == "playing" and q["alive"]:
                 raise RuntimeError("the eval queue is using the game: ask for it back on the "
                                    "Queue page first")

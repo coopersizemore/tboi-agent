@@ -1,7 +1,7 @@
 # Focus the Isaac window and press space (as a scan code, which is how the game reads keys):
 # closes a prompt that has paused the game, and the mod with it. The eval queue runs this when
-# the game has gone silent. Prints "no isaac window" if the game isn't running. With two games
-# open, -Port says which: the one connected to that bridge.
+# the game has gone silent. Prints "no isaac window" if the game isn't running. With several
+# games open, -Port says which: the one connected to that bridge.
 param([int]$Port = 8123)
 Add-Type @"
 using System; using System.Runtime.InteropServices;

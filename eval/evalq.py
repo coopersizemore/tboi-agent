@@ -6,16 +6,16 @@
     python -m eval.evalq                # what's running, what's next, verdicts
     python -m eval.evalq give [--now]   # the game is yours after the current run (or at once)
     python -m eval.evalq resume         # hand it back: evals go on where they stopped
-    python -m eval.evalq give --game 2  # just one of two open games (`resume --game 2`)
+    python -m eval.evalq give --game 2  # just one of the open games (`resume --game 2`)
     python -m eval.evalq up|down|hold|release|remove <job>
     python -m eval.evalq judge <job>    # the verdict again (another baseline has been played)
 
 The dashboard's Queue page does the same. Protocols, their sizes and their decision rules are
 in eval/protocols.toml.
 
-One runner plays one job at a time in each open game. Game 2 is optional: once
-scripts/launch_game.ps1 has opened it and it's in a run, it takes the next job by itself
-(docs/two-games.md). The runner:
+One runner plays one job at a time in each open game. Games 2 to 4 are optional: once
+scripts/launch_game.ps1 has opened one and it's in a run, it takes the next job by itself
+(docs/several-games.md). The runner:
 - plays a frozen copy of the code (a git worktree at the commit the job was added on), so
   editing the repo doesn't disturb a running eval. The mod itself is live: it is shared;
 - waits while another program uses the game, and leaves it alone while the queue is paused;
@@ -27,7 +27,7 @@ scripts/launch_game.ps1 has opened it and it's in a run, it takes the next job b
 - writes the verdict against each baseline.
 
 Files, in data/evalq/: jobs/<id>.json (the order; the page and this CLI write it),
-state/<id>.json, runner.json and runner-2.json (only the runner writes them), settings.json,
+state/<id>.json, runner.json, runner-2.json... (only the runner writes them), settings.json,
 verdicts/.
 """
 
@@ -404,8 +404,8 @@ class Blocked(Exception):
 
 
 class Runner:
-    """Plays the queue in one game. Game 1 is taken to be there; game 2 only plays while it's
-    open and in a run, so a job is never stuck waiting for it."""
+    """Plays the queue in one game. Game 1 is taken to be there; the others only play while
+    they're open and in a run, so a job is never stuck waiting for it."""
 
     def __init__(self, store: Store, busy: Callable[[], bool] | None = None,
                  press: Callable[[], str] | None = None, poll: float = 0.5, game: int = 1,
@@ -476,13 +476,13 @@ class Runner:
 
     def turn(self) -> bool:
         """Play the next job, if there is one and the game is free. False: nothing to do."""
-        if self.store.settings(self.game)["paused"]:
-            self.needs_you = ""
-            self.beat("paused")
-            return False
         if not self.is_open():
             self.needs_you = ""
             self.beat("closed")
+            return False
+        if self.store.settings(self.game)["paused"]:
+            self.needs_you = ""
+            self.beat("paused")
             return False
         with self.store.lock:
             job, closed, reasons = self.pick()
@@ -502,7 +502,7 @@ class Runner:
             self.beat("waiting", job)
             return False
         self.needs_you = ""
-        with self.store.lock:                           # the other game may have taken it
+        with self.store.lock:                           # another game may have taken it
             job, closed, _ = self.pick()
             if job is None or closed:
                 return True
@@ -525,14 +525,14 @@ class Runner:
                 if not self.ready(job):
                     return None, True, reasons
                 if not self.fits(job["commit"]):
-                    raise Blocked("its code is from before two games: it plays in game 1")
+                    raise Blocked("its code is from before several games: it plays in game 1")
                 return job, False, reasons
             except Blocked as e:
                 reasons[job["id"]] = str(e)
         return None, False, reasons
 
     def fits(self, commit: str) -> bool:
-        """Older code names its folders without the port, so results of two games would get
+        """Older code names its folders without the port, so results of several games would get
         each other's logs. It only plays in game 1."""
         if self.game == 1:
             return True
@@ -843,7 +843,7 @@ def run_all(store: Store) -> None:
         while True:
             try:
                 r.run()
-            except Exception as e:          # one game's trouble doesn't end the other's evals
+            except Exception as e:          # one game's trouble doesn't end the others' evals
                 r.say(f"stopped, trying again in a minute: {e!r}")
                 time.sleep(60)
     for r in players[1:]:
@@ -941,8 +941,11 @@ def text_overview(store: Store) -> str:
         lines.append(f"NEEDS YOU: {r['needs_you']}")
     for g in o["games"][1:]:
         r2 = g["runner"]
+        if g["game"] > 2 and (not r2["alive"] or r2.get("state") == "closed"):
+            continue                        # most of the time: not worth a line each
         if r["alive"]:
-            say = {"closed": "closed (scripts/launch_game.ps1 opens it)", "waiting": "open"}
+            say = {"closed": "closed (scripts/launch_game.ps1 opens it)", "waiting": "open",
+                   "paused": f"yours (`resume --game {g['game']}` hands it back)"}
             lines.append(f"game {g['game']}: " + (say.get(r2.get("state"), r2.get("state", "-"))
                                                   if r2["alive"] else "not looked after"))
             if r2["alive"] and r2.get("needs_you"):
@@ -983,7 +986,7 @@ def main(argv: list[str] | None = None) -> None:
     back = sub.add_parser("resume", help="hand the game back to the queue")
     for x in (g, back):
         x.add_argument("--game", type=int, choices=list(games.PORTS),
-                       help="just this one of two open games (default: all)")
+                       help="just this one of the open games (default: all)")
     for name in ("up", "down", "hold", "release", "remove", "judge"):
         sub.add_parser(name).add_argument("job")
     args = ap.parse_args(argv)

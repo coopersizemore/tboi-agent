@@ -1,7 +1,10 @@
-"""The copies of the game that can be open at once (docs/two-games.md).
+"""The copies of the game that can be open at once (docs/several-games.md).
 
-Each has its own bridge port and its own save slot. Slot 1 is the user's own and never the
-bot's. scripts/launch_game.ps1 opens them and notes game 2's process id in data/games/.
+Each has its own bridge port and its own save slot. Steam's slot 1 is the user's own and never
+the bot's. Steam's saves only have three slots, so games 3 and 4 use the game's other set of
+three, files in Documents. Slot 1 of that set stays empty: if Steam Cloud is ever left off, the
+user sees at once that this isn't their save. scripts/launch_game.ps1 opens the copies (it has
+the same numbers) and notes their process ids in data/games/.
 """
 
 from __future__ import annotations
@@ -15,13 +18,15 @@ from pathlib import Path
 from bridge.schema import DEFAULT_PORT
 
 ROOT = Path(__file__).resolve().parent.parent
-PORTS = {1: DEFAULT_PORT, 2: 8125}          # 8124 is the eval queue's lock
-SLOTS = {1: 2, 2: 3}                        # game -> save slot
+PORTS = {1: DEFAULT_PORT, 2: 8125, 3: 8126, 4: 8127}     # 8124: the eval queue's lock
+SLOTS = {1: 2, 2: 3, 3: 2, 4: 3}            # game -> save slot
+OWN_SAVES = (3, 4)                          # not Steam's slots: files in Documents
+CHOICES = "|".join(map(str, PORTS))         # of `--game`, for the help
 EXE = "isaac-ng.exe"
 
 
 def game_port(text: str) -> int:
-    """argparse type of `--game`: the port of game 1 or 2."""
+    """argparse type of `--game`: that game's port."""
     try:
         return PORTS[int(text)]
     except (KeyError, ValueError):

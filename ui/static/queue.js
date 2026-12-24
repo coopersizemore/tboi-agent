@@ -42,12 +42,12 @@ export function createQueue(el, { api, post, toast, policies }) {
 
   function now() {
     const off = !data.runner.alive;
-    // Game 2 only shows once it's open; until then, a line on how to open it.
+    // Games 2 to 4 only show once they're open. A line says how to open the second.
     const shown = off ? data.games.slice(0, 1) : data.games.filter(g => g.game === 1 || (g.runner.alive && g.runner.state !== "closed"));
     const needs = off ? [] : shown.map(g => g.runner.needs_you).filter(Boolean);
     $("#q-now").classList.toggle("q-need", needs.length > 0);
     $("#q-now").innerHTML = shown.map(g => one(g, shown.length > 1)).join('<hr class="q-line">')
-      + (off || shown.length > 1 ? "" : `<p class="muted small" style="margin:12px 0 0">Two evals at once: run "Open the game" on the Control page while game 1 is open, choose save slot ${data.games[1].slot} and start a run. It takes the next job by itself (docs/two-games.md).</p>`);
+      + (off || shown.length > 1 ? "" : `<p class="muted small" style="margin:12px 0 0">Two evals at once: run "Open the game" on the Control page while game 1 is open, choose save slot ${data.games[1].slot} and start a run. It takes the next job by itself (docs/several-games.md).</p>`);
     document.title = (needs.length ? "(!) " : "") + "Isaac Agent dashboard";
     const need = needs.join(" ");
     if (need && need !== warned && window.Notification?.permission === "granted") new Notification("The eval queue needs you", { body: need });

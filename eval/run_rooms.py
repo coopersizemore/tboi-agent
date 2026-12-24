@@ -49,7 +49,7 @@ from agent.policy_combat import add_policy_args, combat_from_args
 from agent.world import GRID_TRAPDOOR, parse_grid
 from bridge import schema as S
 from bridge.encode import ENTITY_FIREPLACE
-from bridge.games import game_port
+from bridge.games import CHOICES, game_port
 from bridge.server import Controller, serve
 from eval.aggregate import UNSCORED
 from eval.catalog import stage_command
@@ -568,7 +568,7 @@ def main(argv: list[str] | None = None) -> None:
                         "logged to data/takeover as corrections. Train suites only")
     p.add_argument("--port", type=int, default=S.DEFAULT_PORT)
     p.add_argument("--game", dest="port", type=game_port, default=argparse.SUPPRESS,
-                   metavar="1|2", help="which open copy of the game (docs/two-games.md)")
+                   metavar=CHOICES, help="which open copy of the game (docs/several-games.md)")
     p.add_argument("--no-log", action="store_true", help="don't log the session")
     add_policy_args(p)
     args = p.parse_args(argv)

@@ -61,3 +61,27 @@ def test_refuses_while_the_game_is_open(folder, monkeypatch):
     with pytest.raises(SystemExit, match="close isaac-ng.exe"):
         T.main(["--unlock", "all", "--folder", str(folder)])
     assert _have(folder, 2) == 0
+
+
+def test_the_saves_of_games_3_and_4_come_from_slot_1(folder, tmp_path, monkeypatch, capsys):
+    before = {p.name: p.read_bytes() for p in folder.iterdir()}
+    extra = tmp_path / "documents"
+    extra.mkdir()
+    (extra / "options.ini").write_text("SteamCloud=1")
+    monkeypatch.setattr(T, "running", lambda: ["isaac-ng.exe", "steam.exe"])   # doesn't matter
+    monkeypatch.setattr(T, "extra_open", lambda: [4])
+    args = ["--extra", "same", "--folder", str(folder), "--extra-folder", str(extra)]
+    with pytest.raises(SystemExit, match="close game 4"):
+        T.main(args)
+    monkeypatch.setattr(T, "extra_open", lambda: [])
+    T.main(args)
+    assert "game 4, slot 3 of its own set: 521 of 641" in capsys.readouterr().out
+    files = [extra / T.EXTRA_NAME.format(n) for n in (2, 3)]
+    assert not (extra / T.EXTRA_NAME.format(1)).exists()         # so a mix-up shows
+    assert all(f.read_bytes() == before[T.NAME.format(1)] for f in files)
+    with pytest.raises(SystemExit, match="--replace"):
+        T.main(args)
+    saved = T.fill_extra(folder, extra, "all", replace=True, backups=tmp_path / "b")
+    assert (saved / files[0].name).read_bytes() == before[T.NAME.format(1)]
+    assert sum(T.achievements(files[0].read_bytes())) == 641
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == before

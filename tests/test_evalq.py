@@ -233,7 +233,7 @@ def test_recover_requeues_what_a_dead_runner_left(store):
     assert store.job(job["id"])["status"] == "queued"
 
 
-# ---------------------------------------------------------------- two games
+# ---------------------------------------------------------------- several games
 
 def _two(store, plan, pace=0.05, **second):
     a = Fake(store, plan, pace)
@@ -307,7 +307,36 @@ def test_one_game_can_be_given_back(store):
     store.resume(game=1)
     assert not store.settings(1)["paused"] and store.settings(2)["paused"]
     store.resume(game=2)
+    assert not store.settings(2)["paused"] and store.settings(3)["paused"]
+    _, c = _two(store, [], is_open=lambda: False)
+    assert not c.turn() and store.runner(2)["state"] == "closed"   # rather than "paused"
+    store.resume()
     assert store.settings() == {"paused": False, "give": ""}
+
+
+def test_four_games_play_four_jobs_at_once(store):
+    import threading
+
+    from bridge import games
+    ids = [store.add("smoke", "runs/new")[0]["id"] for _ in range(4)]
+    together = threading.Barrier(4, timeout=20)
+    players = [Fake(store, [], game=n, is_open=lambda: True, in_a_run=lambda: True)
+               for n in games.PORTS]
+    for r in players:
+        r.play = lambda job, r=r: (together.wait(), r.played.append(job["id"]))
+    ts = [threading.Thread(target=r.turn) for r in players]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert sorted(sum((r.played for r in players), [])) == sorted(ids)
+    assert len({r.port for r in players}) == 4
+
+
+def test_closed_games_past_the_second_are_not_listed(store):
+    Q.write_json(store.home / "runner.json", {"time": time.time(), "state": "idle"})
+    for n, state in ((2, "closed"), (3, "closed"), (4, "idle")):
+        Q.write_json(Q.runner_file(store.home, n), {"time": time.time(), "state": state})
+    text = Q.text_overview(store)
+    assert "game 2: closed" in text and "game 3" not in text and "game 4: idle" in text
 
 
 def test_a_verdict_waits_for_a_baseline_played_at_the_same_time(store):
@@ -348,7 +377,7 @@ def test_games_have_their_own_port_and_are_found_when_in_a_run():
     assert games.game_port("1") == Q.DEFAULT_PORT and games.game_port("2") == 8125
     assert Q.LOCK_PORT not in games.PORTS.values() and 1 not in games.SLOTS.values()
     with pytest.raises(Exception, match="choose from"):
-        games.game_port("3")
+        games.game_port("5")
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]

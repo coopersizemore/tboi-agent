@@ -1,15 +1,20 @@
-"""Set up the bot's save slots, 2 and 3 (docs/two-games.md). Slot 1 is only ever read.
+"""Set up the bot's save slots (docs/several-games.md). Your slot 1 is only ever read.
 
     python -m tools.save_slots                    # what is in each slot; changes nothing
     python -m tools.save_slots --unlock same      # slots 2 and 3 become copies of slot 1
     python -m tools.save_slots --unlock all       # the same, with every achievement unlocked
     python -m tools.save_slots --restore data/save_backups/<ts>     # undo
+    python -m tools.save_slots --extra same       # the saves of games 3 and 4, from slot 1
 
 `all` may also give your Steam account the achievements it doesn't have yet: the game reports
 what a save has unlocked, and that can't be taken back. `same` adds none, and keeps new evals
 comparable with those played in slot 1 (an unlock puts items into the pools).
 
-Close the game and Steam first; it refuses otherwise. Every save file is copied to
+Games 3 and 4 don't use Steam's slots but slots 2 and 3 of the game's own files in Documents:
+`--extra` fills those, and only needs these two games closed. Slot 1 there stays empty, so that
+you'd notice if the game ever opened with Steam Cloud off.
+
+For the others, close the game and Steam first; it refuses otherwise. Every save file is copied to
 data/save_backups/<ts>/ before anything is written.
 
 File format (Repentance+, `ISAACNGSAVE10R`): 16 bytes of header, then chunks of (type, size,
@@ -28,6 +33,8 @@ import sys
 import time
 from pathlib import Path
 
+from bridge import games
+
 ROOT = Path(__file__).resolve().parent.parent
 STEAM = Path(r"C:\Program Files (x86)\Steam")
 BACKUPS = ROOT / "data" / "save_backups"
@@ -35,6 +42,8 @@ HEADER = b"ISAACNGSAVE10R  "
 NAME = "rep+persistentgamedata{}.dat"
 RUN = "rep+gamestate{}.dat"                  # the run "Continue" goes on with
 OWN, BOT = 1, (2, 3)
+EXTRA = Path.home() / "Documents" / "My Games" / "Binding of Isaac Repentance+"
+EXTRA_NAME, EXTRA_RUN = "persistentgamedata{}.dat", "gamestate{}.dat"
 FIRST = 20                                   # chunk 1 starts here
 
 
@@ -91,6 +100,50 @@ def find_folder() -> Path:
     if len(found) != 1:
         raise ValueError(f"found {len(found)} Steam save folders: say which with --folder")
     return found[0]
+
+
+def extra_open(home: Path | None = None) -> list[int]:
+    return [n for n in games.OWN_SAVES if games.is_open(n, home)]
+
+
+def describe_extra(folder: Path) -> str:
+    lines = []
+    for game in games.OWN_SAVES:
+        path = folder / EXTRA_NAME.format(games.SLOTS[game])
+        if path.exists():
+            data = path.read_bytes()
+            check(data, path.name)
+            a = achievements(data)
+            what = f"{sum(a)} of {len(a) - 1} achievements"
+        else:
+            what = "no save yet (--extra same)"
+        lines.append(f"game {game}, slot {games.SLOTS[game]} of its own set: {what}")
+    return "\n".join(lines)
+
+
+def fill_extra(steam: Path, folder: Path, how: str, replace: bool = False,
+               backups: Path = BACKUPS) -> Path | None:
+    """The saves of games 3 and 4 from slot 1. Returns the backup's folder, if there was
+    anything to keep."""
+    own = (steam / NAME.format(OWN)).read_bytes()
+    check(own, f"slot {OWN}")
+    new = unlocked(own) if how == "all" else own
+    old = [folder / n.format(games.SLOTS[g]) for g in games.OWN_SAVES
+           for n in (EXTRA_NAME, EXTRA_RUN) if (folder / n.format(games.SLOTS[g])).exists()]
+    if old and not replace:
+        raise ValueError(f"there already is {old[0].name}: --replace overwrites it")
+    saved = None
+    if old:
+        saved = backups / (time.strftime("%Y%m%d-%H%M%S") + "-extra")
+        saved.mkdir(parents=True)
+        for f in old:
+            shutil.copy2(f, saved / f.name)
+            if (saved / f.name).read_bytes() != f.read_bytes():
+                raise OSError(f"the backup of {f.name} differs from the file")
+    for g in games.OWN_SAVES:
+        put(folder / EXTRA_NAME.format(games.SLOTS[g]), new)
+        (folder / EXTRA_RUN.format(games.SLOTS[g])).unlink(missing_ok=True)
+    return saved
 
 
 def running() -> list[str]:
@@ -173,9 +226,12 @@ def main(argv: list[str] | None = None) -> None:
     what = ap.add_mutually_exclusive_group()
     what.add_argument("--unlock", choices=("same", "all"),
                       help="fill slots 2 and 3: slot 1's unlocks, or every achievement")
+    what.add_argument("--extra", choices=("same", "all"),
+                      help="fill the saves of games 3 and 4 the same way")
     what.add_argument("--restore", type=Path, metavar="BACKUP", help="put slots 2 and 3 back")
-    ap.add_argument("--replace", action="store_true", help="even if slots 2 and 3 were used")
+    ap.add_argument("--replace", action="store_true", help="even if they were used")
     ap.add_argument("--folder", type=Path, help="Steam's save folder (default: found)")
+    ap.add_argument("--extra-folder", type=Path, default=EXTRA, help="the saves of games 3 and 4")
     args = ap.parse_args(argv)
     try:
         folder = args.folder or find_folder()
@@ -185,7 +241,13 @@ def main(argv: list[str] | None = None) -> None:
             saved = fill(folder, args.unlock, args.replace) if args.unlock \
                 else restore(folder, args.restore)
             print(f"backup: {saved}")
+        if args.extra:
+            if up := extra_open():
+                raise ValueError(f"close game {' and '.join(map(str, up))} first")
+            if saved := fill_extra(folder, args.extra_folder, args.extra, args.replace):
+                print(f"backup: {saved}")
         print(describe(folder))
+        print(describe_extra(args.extra_folder))
     except (ValueError, OSError) as e:
         raise SystemExit(str(e)) from None
 

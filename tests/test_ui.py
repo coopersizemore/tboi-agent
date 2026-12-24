@@ -385,8 +385,8 @@ def test_queue_api(tmp_path, monkeypatch):
     r = client.post("/api/jobs", json={"command": "floors", "values": {}})
     assert r.status_code == 400 and "queue" in r.json()["detail"]
     # The other game is free, and can be given and taken back by itself.
-    assert [g["game"] for g in client.get("/api/queue").json()["games"]] == [1, 2]
+    assert [g["game"] for g in client.get("/api/queue").json()["games"]] == [1, 2, 3, 4]
     do("game", do="give", game=2)
     assert store.settings(2)["paused"] and not store.settings(1)["paused"]
-    assert do("game", do="give", game=3).status_code == 400
+    assert do("game", do="give", game=5).status_code == 400
     assert display(BY_ID["rooms"], {"game": "2"}) == "python -m eval.run_rooms --game 2"

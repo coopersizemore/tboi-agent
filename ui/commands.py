@@ -19,6 +19,8 @@ import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from bridge.games import PORTS
+
 ROOT = Path(__file__).resolve().parent.parent
 WSL_DISTRO = os.environ.get("TBOI_WSL_DISTRO", "Ubuntu")
 WSL_PYTHON = os.environ.get("TBOI_WSL_PYTHON", "~/.venvs/tboi-agent/bin/python")
@@ -64,8 +66,8 @@ POLICY = [
     Param("beams", "--beams", "flag", False,
           help="with a policy: step off the line of a beam that is being charged"),
 ]
-GAME = Param("game", "--game", "choice", "1", ["1", "2"],
-             help="which open copy of the game (docs/two-games.md)")
+GAME = Param("game", "--game", "choice", "1", [str(n) for n in PORTS],
+             help="which open copy of the game (docs/several-games.md)")
 GAME_QUICK = [["mode record", "mode record"], ["mode control", "mode control"]]
 TAKEOVER_QUICK = [["takeover on/off", "takeover"]]
 
@@ -167,8 +169,8 @@ COMMANDS: list[Command] = [
         outputs="eval/catalog/catalog.json"),
 
     Command("launch_game", "Open the game", "Game",
-            "Opens game 1, or game 2 if game 1 is already open. Then choose its save slot (game 1: "
-            "slot 2, game 2: slot 3) and start a run.", side="shell",
+            "Opens game 1, or the first of games 2 to 4 that isn't open. The output says which "
+            "save slot to choose in it; then start a run.", side="shell",
             argv=["powershell", "-ExecutionPolicy", "Bypass", "-File",
                   "scripts/launch_game.ps1"],
             outputs="printed"),

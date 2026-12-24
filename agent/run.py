@@ -28,7 +28,7 @@ import argparse
 from agent.controller import TASKS, AgentController
 from agent.policy_combat import add_policy_args, combat_from_args
 from bridge import schema as S
-from bridge.games import game_port
+from bridge.games import CHOICES, game_port
 from bridge.server import eval_seeds, serve
 
 
@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--task", choices=TASKS, default="play")
     p.add_argument("--port", type=int, default=S.DEFAULT_PORT)
     p.add_argument("--game", dest="port", type=game_port, default=argparse.SUPPRESS,
-                   metavar="1|2", help="which open copy of the game (docs/two-games.md)")
+                   metavar=CHOICES, help="which open copy of the game (docs/several-games.md)")
     p.add_argument("--mode", choices=("record", "control"), default="control")
     p.add_argument("--out", default=None,
                    help="session root (default data/agent; data/takeover with --takeover)")

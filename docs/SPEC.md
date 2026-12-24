@@ -188,7 +188,7 @@ In `MC_ENTITY_TAKE_DMG`, emit an event with the frame, amount, flags, source typ
 
 ## 6. Bridge protocol (`bridge/`)
 
-- **Transport:** TCP on `127.0.0.1:<port>` ([DEFAULT] 8123), one client (the mod). Several games can run at once, one bridge and port each: the mod (0.3.9) reads its port from `ISAAC_AGENT_PORT`, which `scripts/launch_game.ps1` sets (`bridge/games.py`, `docs/two-games.md`). Session and results folders of a non-default port are named `<ts>-p<port>...`. 8124 is taken by the eval queue's lock. Messages are **newline-delimited JSON**. Switch to a binary format only if profiling shows JSON is a bottleneck.
+- **Transport:** TCP on `127.0.0.1:<port>` ([DEFAULT] 8123), one client (the mod). Several games can run at once, one bridge and port each: the mod (0.3.9) reads its port from `ISAAC_AGENT_PORT`, which `scripts/launch_game.ps1` sets (`bridge/games.py`, `docs/several-games.md`). Session and results folders of a non-default port are named `<ts>-p<port>...`. 8124 is taken by the eval queue's lock. Messages are **newline-delimited JSON**. Switch to a binary format only if profiling shows JSON is a bottleneck.
 - Every message has `{"v": SCHEMA_VERSION, "t": <type>, "frame": <int>, ...}`.
 
 | Type | Direction | Payload |
@@ -596,8 +596,8 @@ With Mother, whom it reached for the first time and lost to 3 times out of 3, `r
 
 **Built:** the health budget (V1), the gauntlet (V2), same-seed evals (V3), the queue with its protocols and dashboard page (V8). Still a plan: late starts (V4), item trials (V5), the offline review of the planner's choices (V7; its on/off test is the `strategy` protocol).
 
-**How evals run now.** There are one or two games, and evals, takeovers and test sessions compete for it. So:
-- *Two games can play at once* (`docs/two-games.md`): one runner, one job per open game. A job stays in the game that started it until it's interrupted. A verdict whose baseline is still playing is worked out when that finishes.
+**How evals run now.** There are one to four games, and evals, takeovers and test sessions compete for it. So:
+- *Up to four games can play at once* (`docs/several-games.md`): one runner, one job per open game. A job stays in the game that started it until it's interrupted. A verdict whose baseline is still playing is worked out when that finishes.
 - *One queue has the game* (`eval/evalq.py`, the dashboard's Queue page). It plays a frozen copy of the code, picks up where it stopped after an interruption, gets the game going again after a prompt, and says when it needs a person. "Give me the game after this run" frees it without losing anything.
 - *Standard protocols* (`eval/protocols.toml`), each with its size and decision rule written down before it's played: room check (30 min), gauntlet (75 min), endless (up to 19 h), and `strategy` (up to 19 h; see below). `candidate` runs the first three and drops a policy that comes out clearly worse at any step, so most candidates cost two hours, not a day.
 - *Verdicts are computed, not eyeballed* (`eval/verdict.py`): better, worse, or no clear difference with the range the true one is likely in.

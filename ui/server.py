@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from bridge import schema as S
+from bridge.games import PORTS
 from eval import evalq
 from ui import analysis, archived, catalog
 from ui.commands import BY_ID, COMMANDS, ROOT, display
@@ -172,7 +173,7 @@ def create_app(jobs: JobManager | None = None, queue: evalq.Store | None = None)
     def queue_game(body: JsonBody):
         """Who has the game: give (after this run), now, resume; or start the runner."""
         do, game = body.get("do"), body.get("game")
-        if game not in (None, 1, 2):
+        if game not in (None, *PORTS):
             raise HTTPException(400, f"no game {game}")
         if do in ("give", "now"):
             store.give(now=do == "now", game=game)

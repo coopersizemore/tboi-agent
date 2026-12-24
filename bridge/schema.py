@@ -29,7 +29,7 @@ STAMP_RE = re.compile(r"^(?P<ts>\d{8}-\d{6})(?P<port>-p\d{4,5}(?=-|$))?")
 
 
 def port_tag(port: int) -> str:
-    """"" for the default port, else "-p8125": two games' folders never share a name."""
+    """"" for the default port, else "-p8125": no two games' folders ever share a name."""
     return "" if port == DEFAULT_PORT else f"-p{port}"
 
 

@@ -43,7 +43,7 @@ from agent.controller import AgentController
 from agent.policy_combat import add_policy_args, combat_from_args
 from agent.world import BIG_CHEST, GRID_TRAPDOOR, World
 from bridge import schema as S
-from bridge.games import game_port
+from bridge.games import CHOICES, game_port
 from bridge.server import Controller, serve
 from eval.suite_id import with_abilities
 from tools.provenance import git_rev
@@ -470,7 +470,7 @@ def main(argv: list[str] | None = None) -> None:
                         "shield, sample, no-abilities")
     p.add_argument("--port", type=int, default=S.DEFAULT_PORT)
     p.add_argument("--game", dest="port", type=game_port, default=argparse.SUPPRESS,
-                   metavar="1|2", help="which open copy of the game (docs/two-games.md)")
+                   metavar=CHOICES, help="which open copy of the game (docs/several-games.md)")
     p.add_argument("--no-log", action="store_true", help="don't log the session to data/eval")
     p.add_argument("--no-abilities", action="store_true",
                    help="no bombs, active items, cards, pills or errands (the bot before "
