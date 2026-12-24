@@ -520,7 +520,7 @@ One run of 2.5 floors with v25 (`data/agent/20261224-003922-p8125`), after a sho
 - **Shopkeepers:** bombed with as few as 3 bombs. Now from 10 bombs on, or with a golden one.
 - **Bridges:** a bomb throws a rock into the gap straight behind it. Over all logged bombs: filled 2 of 2 when rock and gap were in line with the bomb, 0 of 9 otherwise. A filled gap is grid type 7, state 2, collision 0. He now plans for it (pickups, blocked doors). [VERIFY] his own first one.
 - **Retracting spikes in a wave slower than he walks** (stage 6, 10 tiles, 12 updates a tile, he takes 5): no route without a wait on the spikes, so he went untimed and lost a heart. Now he may wait on a tile that stays down until the next one does.
-- Not fixed: pushed onto plain spikes while opening a chest right next to them (1 heart, C13).
+- Pushed onto plain spikes while opening a chest right next to them (1 heart, C13): fixed, see "Sliding onto plain spikes" below.
 
 ## What full clears cost (12-24, `eval.full_clear`)
 
@@ -537,3 +537,23 @@ Three sessions (`data/agent/20261224-003922-p8125`, `-013602-p8125`, `data/eval/
 - **Paying with health:** a price in heart containers makes **no damage event** at all (5 deals, codes -1). Price -10 is spikes under the item: `SPIKES | NO_PENALTIES`, source grid variant 28, 2 half hearts, soul first. In all logs 85 hits by real spikes have no `NO_PENALTIES`, and the 7 with it were 5 sacrifices and these 2 payments. So that pair now counts as intentional in any room. He can pay twice: the human stood on the spikes, was hurt, and got the item only on the second hit.
 - **A bomb for a heart he no longer needed:** he set out to bomb a way to a half heart, another heart healed him on the way, and he bombed at full health (first session). The job is now decided again once he has healed, unless a bomb is already out.
 - **A secret room's wall opens on one side only.** The floor map took a secret room opened from one neighbour as open from all, and he pushed against a shut wall for 57 steps, 16 in another run (2 of 3 long runs). It now remembers which side was opened.
+
+## Sliding onto plain spikes (12-24, task C13)
+
+- **Plain spikes hurt once his center is on the tile**, not when his body touches it. All 29 logged hits (v20-v25 endless runs, game 2) fit a center within 20 units of the tile's center by the time of the hit; at 21-27 units he stood unhurt in several hundred steps.
+- **C13 in the log:** the opened chest left a second one, half on the spike tile. Walking the last bit straight at it, only the line between the centers was checked, not his drift to the left.
+- **The same thing caused 7 hits in v22's and v25's 128 endless runs** (5 in cleared rooms, 2 in `approach`, one of those the last hit of a run): corners cut or slid around, once while dodging (the guard does not overrule a dodge). The other plain-spike hits there were items bought with a heart (C9); so was game 2's hit in the treasure room of seed F3SL 87FM (Technology, quality 3, walled in by rocks and one spike tile, 6 half hearts).
+- **Fix:** `Dodger.steer(keep_off=...)` replaces a move after which no follow-up keeps his center off plain spikes, unless the spikes are the way (item crossings, the only route, sacrifices).
+- **Offline:** walks between all pairs of open doors in 547 logged cleared rooms with plain spikes, with pickups (1,864 walks, fitted physics): 33 hits before, 0 after. With random pushes of up to 8 units: 185 before, 73 after. All doors reached both times, no extra time. Not yet seen in the game.
+
+## Rooms where spawners outpace him (12-24, task C8)
+
+v22 (53 runs) and v25 (75 runs) on endless, after C5. No run got stuck in one, and every room was cleared or ended in death.
+
+| | rooms | deaths | median time | longest |
+|---|---|---|---|---|
+| Baby Long Legs | 22 | 1 (came in with half a heart) | 9-11 s | 48 s |
+| Crazy Long Legs | 39 | 1 (came in with half a heart) | 5-6 s | 16 s |
+| Rag Man | 16 | 1 (after 142 s) | 28-41 s | 142 s |
+
+Two Rag Man fights took over two minutes (one won, one lost); the rest were over within 46 s.

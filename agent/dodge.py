@@ -13,7 +13,8 @@ Predicted, from the raw observation: shots (straight, stopped by rocks and walls
 (at the speed they were seen to move: some, like Eternal Flies, report velocity 0; Wall
 Huggers around the corners they follow), bomb blasts (from the shortest fuse seen on),
 fires, lasers already firing. Spikes and other
-rooms' doors are never dodged into. Not foreseen: shots not fired yet, other
+rooms' doors are never dodged into. Without any threat it still keeps him from sliding or
+cutting a corner onto plain spikes (`keep_off`). Not foreseen: shots not fired yet, other
 enemies' turns.
 """
 
@@ -41,6 +42,8 @@ BOMB_FRICTION = 0.85        # rough: a pushed bomb slides to a stop; super troll
 BOMB_SUPERTROLL = 4
 DOOR_JAM = 60.0             # world units: a bomb this close to a door's center blocks it
 IFRAMES_PER_UPDATE = 2      # GetDamageCooldown falls by 2 per game update
+SPIKE_NEAR = 80.0           # world units to a spike tile's center: he slides about 29
+SPIKE_MARGINS = (4.0, 1.0)  # world units to stay off plain spikes: the first that leaves a way
 HITBOX = 0.7                # of the player's radius: how close he gets to obstacles
 FRIENDLY = 1 << 29          # EntityFlag.FLAG_FRIENDLY
 
@@ -67,16 +70,36 @@ class Dodger:
     # ------------------------------------------------------------------ main
 
     def steer(self, world: World, move: int, door_idx: int | None = None,
-              only_bombs: bool = False) -> int:
+              only_bombs: bool = False, keep_off: np.ndarray | None = None) -> int:
         """The move to play instead of `move` (the same one when it is safe).
 
         `door_idx`: grid index of the door being walked to, the only one he may leave by.
-        `only_bombs`: ignore everything else (the way out of a standoff)."""
+        `only_bombs`: ignore everything else (the way out of a standoff).
+        `keep_off`: (h, w) spike tiles he has no business on."""
         velocity = self._velocities(world)
         threats = self._threats(world, velocity, only_bombs)
-        if not threats:
+        edges = _edges(world, keep_off)
+        if not threats and not len(edges):
             return move
         paths, left = _paths(world, door_idx)                 # (9, 9, H, 2), (9, 9, H)
+        hit = np.zeros(paths.shape[:3], bool)
+        if threats:
+            new, hit = self._avoid(world, move, threats, paths, left)
+            if new != move:
+                return new
+        for margin in SPIKE_MARGINS if len(edges) else ():
+            off = np.abs(paths[..., None, :] - edges).max(-1).min(-1)
+            safe = ~(hit | (off < S.TILE / 2 + margin)).any(-1).all(1)
+            if safe[move]:
+                return move
+            if safe.any():
+                return _closest(np.flatnonzero(safe), move)
+        return move
+
+    @staticmethod
+    def _avoid(world: World, move: int, threats: list, paths: np.ndarray,
+               left: np.ndarray) -> tuple[int, np.ndarray]:
+        """(the move to play, (9, 9, H) when each path is hit)"""
         size = world.player.r
         clear = np.full(paths.shape[:3], np.inf)              # distance to spare
         for dist in threats:
@@ -86,11 +109,11 @@ class Dodger:
         hit = (clear < 0) & (_T > immune)
         if not hit[move].any(-1).all():
             if not hit.any():
-                return move
+                return move, hit
             # Safe as far as the threats go; look at the spikes only if he isn't crossing some.
             spikes = _on_spikes(world, paths)
             if spikes[move, :, :COMMIT].any() or (~hit[move].any(-1) & ~spikes[move].any(-1)).any():
-                return move
+                return move, hit
         else:
             spikes = _on_spikes(world, paths)
         hit |= spikes
@@ -98,13 +121,11 @@ class Dodger:
         best = first.max(1)
         safe = np.flatnonzero(best >= HORIZON)
         if len(safe):
-            want = _DIRS[move]
-            score = _DIRS[safe] @ want if want.any() else -np.hypot(*_DIRS[safe].T)
-            return int(safe[np.argmax(score)])
+            return _closest(safe, move), hit
         # Hit whatever he does: as late as possible, and for as short as possible (a live
         # bomb: out of the blast by the quickest way), then with the most room at the end.
         end = np.clip(clear[..., -1], -200.0, 50.0)
-        return int(np.argmax((first - 2.0 * hit.sum(-1) + end / 100.0).max(1)))
+        return int(np.argmax((first - 2.0 * hit.sum(-1) + end / 100.0).max(1))), hit
 
     # ------------------------------------------------------------------ threats
 
@@ -183,6 +204,13 @@ class Dodger:
         if beams:
             out.append(_beams(beams))
         return out
+
+
+def _closest(safe: np.ndarray, move: int) -> int:
+    """The safe move closest in direction to `move`."""
+    want = _DIRS[move]
+    score = _DIRS[safe] @ want if want.any() else -np.hypot(*_DIRS[safe].T)
+    return int(safe[np.argmax(score)])
 
 
 def _discs(discs: list):
@@ -284,6 +312,19 @@ def _crawl(world: World, x: float, y: float, vx: float, vy: float) -> list[np.nd
         out += [np.stack([np.interp(_T * v, length, xy[:, i]) for i in (0, 1)], -1)
                 for v in HUGGER_SPEEDS]
     return out
+
+
+def _edges(world: World, keep_off: np.ndarray | None) -> np.ndarray:
+    """(N, 2) centers of the `keep_off` tiles close enough to matter; none if he flies or
+    stands on one already. They hurt once his center is on the tile (29 logged hits)."""
+    none = np.empty((0, 2))
+    if keep_off is None or world.stats.get("can_fly") or not keep_off.any():
+        return none
+    g, p = world.grid, world.player
+    r, c = np.nonzero(keep_off)
+    at = np.stack([g.g0_x + c * S.TILE, g.g0_y + r * S.TILE], -1).astype(np.float64)
+    off = np.abs(at - (p.x, p.y)).max(-1)
+    return none if off.min() < S.TILE / 2 else at[off < SPIKE_NEAR]
 
 
 def _on_spikes(world: World, paths: np.ndarray) -> np.ndarray:

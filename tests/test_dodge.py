@@ -204,6 +204,54 @@ def test_never_dodges_onto_spikes():
     assert S.MOVE[move] in ("S", "SW", "SE")
 
 
+def on_spikes(w):
+    c, r = w.world.grid.tile_of(w.x, w.y)
+    return bool(w.world.grid.spikes[r, c])
+
+
+def spikes(*tiles):
+    return {t: (GRID_SPIKES, 0, COLL_NONE) for t in tiles}
+
+
+def chest(col, row, sub):
+    x, y = tile_center(0, 0)
+    return {"x": x + 40 * col, "y": y + 40 * row, "var": 50, "sub": sub, "price": 0}
+
+
+def test_not_pushed_onto_spikes_beside_a_chest():
+    """Game 2, 12-24, stage 6: the opened chest left another at the edge of the spikes. Pushed
+    a little to the left, he walked straight down at it and over the edge (C13)."""
+    w = Walk(7.575, 2.84, spikes((5, 1), (9, 1), (6, 2), (8, 2), (7, 3)))
+    w.vx, w.vy = -0.81, 1.54
+    for _ in range(120):
+        w.step(pickups=[chest(8.5, 2.375, 0), chest(7.525, 3.175, 1)])
+        assert not on_spikes(w)
+        if w.left():
+            break
+    assert w.left()                       # and a chest he can't reach doesn't hold him
+
+
+def test_does_not_slide_round_a_corner_onto_spikes():
+    """v25 endless, stage 3: he turned down beside the spikes with too much speed left."""
+    w = Walk(10.9, 4.5, spikes((10, 5)), Goal("tile", tile=(9, 7)))
+    w.vx, w.vy = -4.18, 0.05
+    for _ in range(60):
+        w.step()
+        assert not on_spikes(w)
+    assert w.world.grid.tile_of(w.x, w.y) == (9, 7)
+
+
+def test_still_crosses_spikes_that_are_the_only_way():
+    w = Walk(3, 4, spikes(*((7, r) for r in range(1, 8))))
+    crossed = False
+    for _ in range(80):
+        w.step()
+        crossed |= on_spikes(w)
+        if w.left():
+            break
+    assert w.left() and crossed
+
+
 def test_never_dodges_out_of_another_door():
     """A curse room's door costs health, and a boss room is no place to flee to."""
     top = {**EAST_DOOR, "slot": 1, "idx": 7}

@@ -52,6 +52,7 @@ class Navigator:
         self.best = math.inf
         self.last_progress = 0
         self.path: list[tuple[int, int]] | None = None
+        self.over_spikes = False    # this step's route crosses plain spikes on purpose
         # Timed spike routes (agent/spikes.py)
         self.crossing: list[tuple[int, int]] = []   # tiles left to walk, ending on floor
         self.escaping = False                       # crossing is just the way off the spikes
@@ -111,6 +112,7 @@ class Navigator:
             path = astar(avoid_spikes(grid, cost), start, goal)
             if path is None and allow_spikes:
                 path = astar(cost, start, goal)
+                self.over_spikes = path is not None
             if path is None:
                 self.path = None
                 return NavResult(0, "no_path")

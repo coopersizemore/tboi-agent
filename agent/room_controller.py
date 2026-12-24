@@ -441,6 +441,7 @@ class RoomController:
         if st.ladder is None:
             st.ladder = world.player.x, world.player.y
         st.pickup = None
+        self.nav.over_spikes = False
         out = self._decide(world, goal, step)
         if (out.mode in ("puzzle", "approach", "stuck")
                 or (out.tier == "mid" and world.room_clear)):
@@ -462,7 +463,13 @@ class RoomController:
         done = st.approach_fails > APPROACH_TRIES if fight else st.dodges >= DODGE_LIMIT
         door = next((d.idx for d in world.doors if goal.kind == "door" and d.slot == goal.slot),
                     None)
-        move = self.dodger.steer(world, out.move, door, only_bombs=done)
+        # Nor onto plain spikes by sliding or cutting a corner, unless they are the way.
+        spikes = None
+        if not (done or st.crossing is not None and st.crossing == st.pickup
+                or self.nav.over_spikes or out.mode == "tap"):
+            clock = world.spike_clock
+            spikes = world.grid.spikes if clock is None else world.grid.spikes & ~clock.cycling
+        move = self.dodger.steer(world, out.move, door, only_bombs=done, keep_off=spikes)
         if move == out.move:
             return
         out.wanted, out.move = out.move, move
