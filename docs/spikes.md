@@ -447,35 +447,79 @@ Task V4, first step (`python -m eval.arrivals`): the first moment on stage 4 in 
 
 ## The sim's ranges against real fights (2026-12-24)
 
-Task T7, first step. Logs: all 1,973 fights of v25's 75 endless runs (stages 1-7; 926 hits, 36,500 shots) and one rooms-wide run (159 fights, every floor). Sim: `sim/config.py` and `reset` as of v1.17, worked out from the ranges, not by running it. Speeds in world units per update, times in updates (30 a second), values p10 / p50 / p90. A tear to kill = the enemy's full HP / his damage. "Hits" are shares of the 926.
+Task T7. The same measures from both sides, v25 playing: 1,973 logged fights of its 75 endless runs (stages 1-7; 926 hits), its rooms-wide session (180 fights, every floor; 275 hits), and 768 sim rooms (v1.17, 120 s limit; 1,079 hits). Speeds in world units per update, times in updates (30 a second), three values = p10 / p50 / p90. A tear to kill = the enemy's full HP / his damage. All measures: `python -m eval.fights --compare eval/sim_evals/fights/*.json`. The first version of this section read the sim's side off its config ranges; what that got wrong is below.
 
-**Mismatches, by how much they should matter for hits** (the order is a judgement; nothing here was tested in training):
+**The gaps:**
 
-| # | What | Sim | Logged | Why it matters |
+| What | Rooms | Sim, measured | Endless runs | Rooms-wide |
 |---|---|---|---|---|
-| 1 | Toughness of a boss, tears to kill the toughest one | 7 / 15 / 36 | 24 / 58 / 132 (rooms-wide 80 / 115 / 445) | Boss rooms are 11% of the fights and 33% of the hits. Hits per minute are about the same as elsewhere (2.1 vs 1.8), but a boss lasts 33 s, a normal fight 9. 88% of boss-room hits come from bosses tougher than the sim's p90 |
-| 2 | How fast a boss dashes | 6-13 | 39% of contact hits in boss rooms by something faster than 13, which is 0.7% of enemy time (Widow, Dingle, Gurdy Jr.) | 7% of all hits |
-| 3 | Shots that explode | none | 1.3% of shots: every shot of Gurgles (87) and Roundies (276), some of Pin's and Boils' | About 50 hits, 5%, almost all in normal rooms: more than lasers there (36) |
-| 4 | Warning before a shot (`attacking` shown) | 10-16, always (hoppers excepted) | Under 10 or none for 47% of shots in normal rooms, 13% in boss rooms; the types behind 65% and 18% of the shots that hit | Shots are 20% of hits. Maw, Gusher, Bony, Horf, Pooter and Spitty shoot after 4-8 updates or out of a state we don't count. The policy may wait for a sign that doesn't come |
-| 5 | Speed of a boss's shots | 5-10, up to 13.5 in procedural volleys | 10.1-13.5: 14% of boss-room shots but 69% of the 51 that hit (Mega Maw, Dingle, Gurdy) | 4% of hits, few enemies |
-| 6 | Fast enemies | Up to 18, dashes 20 | Contact at over 6 in 64% of normal-room contact hits, 9% of enemy time. Over 13: 17%, mostly Squirts (dashes over 20 seen) and Chargers | The range fits; whether they are common enough in the sim can't be seen from the ranges |
-| 7 | Enemies that turn up during a fight | Only a boss's minions | 23% of the enemies in normal rooms, in 34% of fights (split-offs, spawners, worms) | 19% of contact hits there, 12% of enemy time; 4 in 10 of them within a second |
-| 8 | His own firepower | Damage 2.8 / 6 / 9.2, fire delay 4.3 / 9.5 / 14.7 | 3.5 / 3.5 / 5.2, 7.7 / 10 / 10 | With enemy HP, a normal room takes 4 / 14 / 31 tears in the sim, 8 / 20 / 48 in runs, 14 / 46 / 193 on stages 5+ of rooms-wide. Rooms above the sim's p90 are 26% of normal rooms and 45% of their hits |
+| Tears to kill the toughest boss | boss | 6 / 14 / 35 | 24 / 58 / 132 | 80 / 115 / 445 |
+| Tears to kill everything | normal | 4 / 12 / 29 | 8 / 20 / 48 | 8 / 24 / 153 |
+| His damage | normal | 2.6 / 6.1 / 9.2 | 3.5 / 3.5 / 5.2 | 3.5 / 3.8 / 6.9 |
+| **Hits by lasers** | normal | **42%** | 6% | 21% |
+| | boss | **34%** | 9% | 17% |
+| Hits by contact | normal | 31% | 53% | 41% |
+| | boss | 22% | 59% | 32% |
+| Contact hits by something faster than 13 | normal | 50% | 17% | 16% |
+| | boss | 14% | 39% | 12% |
+| Enemy time above speed 6 | normal | 2% | 11% | 9% |
+| | boss | 2% | 17% | 11% |
+| Shots faster than 10.1 | normal | 3% | 5% | 43% |
+| | boss | 8% | 15% | 14% |
+| Of the shots that hit | boss | 22% | 71% | 41% |
+| Shots per minute | boss | 279 | 93 | 337 |
+| Shots with under 10 updates of warning | normal | 26% | 47% | 56% |
+| | boss | 20% | 13% | 30% |
+| Of those, none at all | normal | 24% | 21% | 17% |
+| | boss | 19% | 7% | 21% |
+| Shots that explode | normal | 0 | 1.7% | 0.5% |
+| Enemies that turn up during the fight | normal | 0 | 23% | 35% |
+| | boss | 17% | 76% | 93% |
+| Hits by creep | boss | 2% | 9% | 0 |
 
-**Fits, or hardly matters:**
+**Where the config-based figures were wrong:**
+- **Lasers were missing from the list, and they are the biggest gap in what hits him.** Nothing in the ranges shows it: the sim's beams cause 37% of all hits, against 7% in endless runs and 20% on every floor.
+- **"The sim always warns 10-16 updates ahead, hoppers excepted": wrong.** 24% of normal-room and 19% of boss-room shots come without an attack state: hoppers, and also the rings of landing bosses (jump state). What the sim lacks is the short warning, 1-9 updates: 2% of its normal-room shots, 26% of the logged ones.
+- **"Fast enemies fit, frequency unknown": half right.** Very fast ones cause too many of the sim's contact hits (50% above 13, against 17%), and speeds of 6-13 are too rare (2% of enemy time above 6, against 11%).
+- **"Bosses shoot too slowly" holds, but the sim's bosses also shoot three times as often** as those of endless runs. That is right for the later floors, so it can stay.
+- Boss toughness, dash speed, firepower and exploding shots were right (boss tears 7 / 15 / 36 worked out, 6 / 14 / 35 measured).
 
-| What | Sim | Logged |
+**Which enemies the logged gaps come from:** boss dashes above 13: Widow, Dingle, Gurdy Jr.; short or no warning: Maw, Gusher, Bony, Horf, Pooter, Spitty (4-8 updates, or a state we don't count as an attack); exploding shots: Gurgle, Roundy, some of Pin's and Boils'; fast boss shots: Mega Maw, Dingle, Gurdy; fast enemies: Squirts (above 20 seen), Chargers.
+
+**Proposal for sim v1.18.** Nothing is changed yet: whether and when is the user's decision. Ranges, all existing `SimConfig` fields:
+
+| Field | Now | Proposed |
 |---|---|---|
-| Enemies at the start of a normal fight | 2 / 5 / 8 | 2 / 5 / 9 |
-| Shot speed, normal rooms | 5-10, all equally likely | 6.3 / 9.6 / 10. The sim's are slower on average; 69% of the shots that hit fly at 9-10 |
-| Time between a shooter's volleys | 30-80 | 28 / 48 / 164 (22% under 30, 31% over 80) |
-| Shots in a volley, normal rooms | 1-8 | 1 / 1 / 4 |
-| Walking and flying speed | 0.8-4.5 | an enemy's fast moments (its own p90) 0 / 4.0 / 8 |
-| Size | 8-24 | 13 / 13 / 17 |
-| Distance at the start | 120 or more | 120 / 245 / 490 |
+| `damage` | 2-10 | 2.5-7 |
+| `enemy_hp` | 5-25 | 5-35 |
+| `boss_hp_mult` | 3-8 | 6-24 |
+| `boss_dash_speed` | 6-13 | 6-18 |
+| `proj_speed` | 5-10 | 4.5-11.5 |
+| `telegraph` | 10-16 | 6-18 |
+| `laser_shooter_prob`, `laser_armed_prob`, `trig_laser_prob` | 0.2, 0.12, 0.65 | 0.06, 0.04, 0.2 |
+| `boss_move_probs`, 5th (laser) | 0.35 | 0.15 |
+| `boss_summon_n`, `boss_summons` | 1-3, 2-6 | 2-4, 3-10 |
+| `creep_enemy_prob` | 0.12 | 0.25 |
+| `max_steps` | 900 (60 s) | **1800 (120 s, the game's limit)** |
 
-- **What the logs can't tell:** when a charge or shot is triggered by something other than the attack states (7-12), so row 4 is what the policy is shown, not what a person sees in the animation; aim error and rest times inside an enemy's own rules; anything between two observations (2 updates); how often the sim itself produces a situation, for which it has to be run and measured the same way. Times between shots and fight lengths also depend on how v25 plays. Culprit speeds are the fastest of the last 4 observations, so they lean high against the share of time.
-- **Cheapest first:** 1, 2, 5 and 8 are ranges in `SimConfig`. 1 and 8 make rooms longer, so the time limit has to be checked with them. 4 is a range plus a share of shooters without a sign. 3 and 7 are new mechanics.
+Tried on 512 sim rooms with v25 (`--set` only, no training):
+
+| | Sim now | Proposal | Endless runs | Rooms-wide |
+|---|---|---|---|---|
+| Tears, toughest boss | 6 / 14 / 35 | 25 / 54 / 133 | 24 / 58 / 132 | 80 / 115 / 445 |
+| Tears, normal room | 4 / 12 / 29 | 5 / 18 / 38 | 8 / 20 / 48 | 8 / 24 / 153 |
+| Hits by lasers, normal / boss | 42% / 34% | 20% / 10% | 6% / 9% | 21% / 17% |
+| Contact hits above 13, boss | 14% | 44% | 39% | 12% |
+| Shots under 10 updates of warning, normal / boss | 26% / 20% | 39% / 32% | 47% / 13% | 56% / 30% |
+| Seconds, boss | 8 / 21 / 93 | 15 / 44 / 176 | 16 / 33 / 73 | 32 / 63 / 140 |
+| Hits per fight, normal / boss | 0.84 / 2.5 | 0.90 / 4.3 | 0.35 / 1.4 | 1.2 / 2.8 |
+| Deaths | 11% | 19% | | |
+
+- **Time limit:** at 60 s, 18% of the rooms would be cut off (9% now); at 120 s, 9%; at 240 s, 5%. So 120 s keeps the share where it is in training today. More doesn't pay: what is left after 120 s is mostly rooms he doesn't finish at all (5% now).
+- **Risk:** boss rooms get harder than the real ones (4.3 hits against 1.4-2.8), partly because v25 never trained on this, partly because a sim boss comes with 5 other enemies where a real one starts alone or with 1. If a first run stalls, lower `boss_hp_mult` to 5-16 first.
+- **Needs code, in this order:** a shot speed of its own for bosses (one shared range makes normal rooms' shots too fast: 24% above 10.1, against 5% in endless runs, though 43% on every floor); fewer companions in boss rooms; enemies that split or spawn others outside boss rooms (19% of normal-room contact hits); exploding shots (T15); more enemies moving at 6-13.
+- **What this can't tell:** whether training on it carries over to the game. The sim's shooter of a shot is the nearest enemy (the state doesn't store it), what was seen first is up to 2 updates late on both sides, and a room with a boss counts as a boss room. Each trial is one set of rooms with one policy.
+- **Checks:** the tool gives the first version's hit counts on the same logs; with every laser switched off the sim's laser hits go from 36% to none, with explosions off likewise; 5.5% unfinished at 120 s, as `train.sim_eval` found (5.7%).
 
 ## What past evals could show (2026-12-23)
 
