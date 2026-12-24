@@ -52,3 +52,10 @@ def suite_of(rows: list[dict]) -> str | None:
     keys = {(r["challenge"], r.get("goto"), r.get("run_seed")) for r in rows}
     hits = [name for name, (_, ks) in known_suites().items() if keys <= ks]
     return hits[0] if len(hits) == 1 else "unknown"
+
+
+def with_abilities(results: list[dict]) -> bool | None:
+    """Whether these full runs had the strategy layer (bombs, items, shops, special rooms).
+    Results from before 2026-12-23 don't say: they never had it. None for a mix."""
+    kinds = {bool(r.get("abilities", False)) for r in results}
+    return None if len(kinds) > 1 else kinds == {True}

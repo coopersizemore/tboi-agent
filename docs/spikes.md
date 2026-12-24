@@ -403,3 +403,52 @@ From the human demos: 48 bombs placed by the player.
 - **Challenge rooms, secret room walls, machines** (2026-12-23, 16 sessions with human play): `ambush` goes up when the loot is taken, `clear` only goes down 1-3 s later; doors to all neighbors are listed inside a secret room, walled up or not; one payment per bump at a machine, 20-40 frames apart. Details in the game-knowledge skill, `references/special-rooms.md`.
 - **S14 rules on logs** (open loop, parts of the human and bot logs; "wanted" at some point / "not wanted" at some point, a room can be in both): curse 28 / 56, challenge 3 / 7, vault 2 / 2, library 2 / 1, arcade 3 / 5, sacrifice 0 / 30 (too little health). The menu takes 0.3 ms (median), 35 ms at the 99th percentile, 120 ms at worst.
 - **Special rooms seen**, floors out of 250 (doors he stood next to): curse 168, shop 174, sacrifice 46, challenge 38, miniboss 28, devil 22, library 11, vault 9, dice 5, planetarium 5, arcade 4, bedroom 2, angel 1.
+
+## Beams known ahead (2026-12-23)
+
+Who fixes a firing line when the charge starts, and how long before the beam (`BEAM_EMITTERS` in `bridge/schema.py`; timings in updates from the first observation of the charge, 5 logged sessions). 80-100% of charges fire, along the predicted axis in nearly all.
+
+| Emitter | Beams | Charge |
+|---|---|---|
+| Vis 39.0 | 1 | 28 |
+| Vis 39.1 / 39.3 | 2 / 4 | 30 |
+| Vis Versa 836 | 1, homing | 30 |
+| Death's Head 212.3 | 1 | 22 |
+| Rage Creep 241 | 1, straight off its wall | 16 |
+| Red Ghost 285 | 1 | 14-16 |
+| 79.12 (Gemini family) | 1 | 16 |
+| Monstro II 43.0 (state 8) | 1 | 20 |
+| The Fallen 81.0 (state 10) | 4 | 20 |
+
+- **The Lamb 273 is left out:** only a third of its charges fire.
+- The logged beams are 13-16 wide (`Size`) and stay about 40 updates (a Rage Creep's 52).
+- **Full runs (v22, 53 seeds): 22 of 32 laser hits came from beams known 14-28 updates ahead** while he stood on the line: Vis 10 of 12, Monstro II 7 of 7, 79.12 4 of 4, Rage Creep 1. On the line when it fired: Vis 37% of charges, Monstro II 67%, 79.12 33%.
+- **Rooms-wide: a third of the laser hits (16-18 of 54-60) are Vis Versa's, all in one room (r009),** mostly 45-90 units off the beam as logged. The beam is homing: it bends after him, and the mod only sent a straight line. Leaving the line doesn't help there. Mod 0.3.7 sends points along bent beams (`pts`, [VERIFY] in the game).
+
+## Health between fights (2026-12-23)
+
+v22 on 53 random-seed runs, 1,180 gaps between fights, in half hearts: +0.27 on average; up in 14% (median 2, p90 4), down in 4%. At the start of a fight he has 3 / 6 / 9 (p10 / 50 / 90). A fight lasts 9 s (median; p95 43 s, p99 82 s), and a run has 12 / 27 / 50 fights. The room sequences of sim v1.15 use these.
+
+## What past evals could show (2026-12-23)
+
+The numbers behind SPEC §14.4. Rooms-wide: 6 policies (v19-v25 without v23) x 3 runs. Endless: v22 before the controller fixes (100 runs) and after (53), v24 (28), v25 (first 7).
+
+- **Rooms-wide:** 37 of 60 rooms always cleared, 3 never, 20 mixed. The 10 hardest rooms give 45% of the hits, the 20 hardest 72%. One run is 28 minutes of play. Hits per normal room: 1.24, 1.29, 1.17, 1.19, 1.17, 1.20 (v19, v20, v21, v22, v24, v25); per boss room: 3.67, 3.36, 3.83, 3.17, 3.17, 2.83.
+- **It is much harder than a run:** 1.9 half hearts lost per normal room, against about 0.5 per normal fight in full runs.
+- **Health lost per normal fight, by stage (1, 2, 3, 4, 5+), v22 after the fixes:** 0.33, 0.32, 0.67, 0.67, 0.74. v25's first 7 runs show the trap: the plain average looks unchanged (0.52 against 0.51), yet at v22's mix of stages it is 0.39 (too few runs to conclude anything).
+- **Smallest change 53 runs a side can show** (80% power, two-sided 5%):
+
+  | Measure | Change |
+  |---|---|
+  | Stage reached | 26% (0.8 stages) |
+  | Reached stage 4 | 72% |
+  | Half hearts lost per normal fight | 21%; 27% with the stage mix fixed |
+  | Half hearts lost per boss fight | 38% |
+  | Half hearts gained per floor | 37% |
+
+- **On a change known to be real** (the controller fixes, 100 → 53 runs) no measure was much sharper than another: z = 2.6 for stage, 2.8 for rooms per run, 2.1 for health lost at a fixed stage mix, 1.5 for hits per room. The budget lines are worth having because they say *which part* changed, more than for power.
+- **Same seeds help:** in the scripted basement suite (10 seeds x 3) the seed explains 28-35% of the variance in stage reached. At a third, pairing is worth about 1.5 times the runs. Rough: few seeds, early floors, another fighter.
+- **He is already more careful when low:** v22's share of steps within 1.5 tiles in normal fights is 10.6% starting at 3 half hearts or less, 15.9% at 4-6, 15.4% at 7+.
+- The health numbers above come from a prototype that merged some runs ending on stage 1 (43 of 53 told apart). `eval.budget` tells all runs apart; it counts only fights in rooms that weren't clear, so its numbers are lower: 0.25, 0.27, 0.62, 0.60, 0.62 by stage, 0.44 at the fixed mix, 1.55 per boss fight, 2.7 gained per floor.
+- **How many gauntlets** (8 rooms on one health bar): stringing together recorded rooms-wide rooms (stages 2-7, 6 half hearts, a boss last) gives v22 4.1 rooms and v25 5.3. The difference per gauntlet has a spread of 2.1 rooms, so 24 gauntlets show 1.2 rooms, 40 show 0.9, 60 show 0.8. 40 it is, about 75 minutes. Rough: real gauntlets start on easier floors, and the two policies' rooms-wide results aren't clearly different themselves.
+- **Stuck run FBSZ V8MY (v25, stage 3):** a wall of rocks, some of them bombable, crosses the room that leads on. He carried 3 bombs, but the controller only knows walkable paths, so it gave up on the door after one step, for the rest of the floor, and stood idle until the time limit (task C12).

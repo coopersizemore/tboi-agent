@@ -4,7 +4,18 @@ from __future__ import annotations
 
 import json
 
-from eval.run_eval import EvalController, Suite, summarize
+import pytest
+
+from agent.controller import AgentController
+from eval.run_eval import (
+    FRESH_STEPS,
+    Arm,
+    EvalController,
+    Suite,
+    make_arms,
+    played_seeds,
+    summarize,
+)
 from tests.fixtures import raw_obs
 
 SUITE = """# comment kept
@@ -146,3 +157,125 @@ def test_permutation_test_separates_clear_differences():
 
     assert perm_p([0.1] * 10, [0.9] * 10, n_perm=2000) < 0.01
     assert perm_p([0.1, 0.5, 0.3, 0.4], [0.2, 0.4, 0.5, 0.1], n_perm=2000) > 0.5
+
+
+# ---------------------------------------------------------------- seed replay and arms
+
+def _play(ec, seed, outcome="death"):
+    """From `restarting` to the end of a run on this seed; returns the command that set it."""
+    assert ec.take_commands() == ["restart 0"]
+    ec.on_event(started("RAND 0001"))
+    [cmd] = ec.take_commands()
+    ec.on_event(started(seed))
+    assert ec.state == "running"
+    ec.act(raw_obs(mode="control"), 1)
+    ec.on_event({"t": "event", "name": "game_end", "gameover": True})
+    return cmd
+
+
+def test_every_arm_plays_every_random_seed(tmp_path):
+    path = tmp_path / "s.toml"
+    path.write_text(SUITE + "random_seeds = 6\n", encoding="utf-8")
+    arms = [Arm(n, AgentController("play"), tmp_path / n) for n in ("new", "old")]
+    for a in arms:
+        a.out_dir.mkdir()
+    ec = EvalController(Suite.load(path), None, arms=arms)
+    ec.act(raw_obs(), 1)
+    first = []
+    for i in range(6):
+        seed = f"SEED {i:04d}"
+        first.append(ec.arm.name)
+        assert _play(ec, seed).startswith("agent_seed ")
+        second = ec.arm.name
+        assert {first[-1], second} == {"new", "old"}
+        assert _play(ec, seed) == f"seed {seed}"         # the same run again
+    assert ec.state == "done" and set(first) == {"new", "old"}      # the order is shuffled
+    for a in arms:
+        assert played_seeds([a.out_dir]) == [f"SEED {i:04d}" for i in range(6)]
+        rows = [json.loads(x) for x in (a.out_dir / "results.jsonl").read_text().splitlines()]
+        assert {r["arm"] for r in rows} == {a.name}
+
+
+def test_the_log_says_which_arm_played(tmp_path):
+    path = tmp_path / "s.toml"
+    path.write_text(SUITE.replace("seeds = []", 'seeds = ["AAAA BBBB"]'), encoding="utf-8")
+    ec = EvalController(Suite.load(path), None, arms=[Arm("x", AgentController("play"), None)])
+    ec.act(raw_obs(), 1)
+    assert "arm" not in ec.debug()
+    ec.on_event(started("RAND 0001"))
+    ec.on_event(started("AAAA BBBB"))
+    ec.act(raw_obs(mode="control"), 1)
+    assert ec.debug()["arm"] == "x" and "mode" in ec.debug()
+
+
+def test_finish_stops_after_the_current_run(tmp_path):
+    path = tmp_path / "s.toml"
+    path.write_text(SUITE + "random_seeds = 5\n", encoding="utf-8")
+    ec = EvalController(Suite.load(path), tmp_path)
+    ec.act(raw_obs(), 1)
+    ec.take_commands()
+    ec.on_event(started("RAND 0001"))
+    ec.on_event(started("AAAA BBBB"))
+    for step in range(FRESH_STEPS):
+        ec.act(raw_obs(mode="control"), step)
+    ec.user_command("finish")
+    assert ec.state == "running"                           # it has played a while: finish it
+    ec.on_event({"t": "event", "name": "game_end", "gameover": True})
+    assert ec.state == "done" and len(ec.results) == 1
+    assert "1" in (tmp_path / "summary.md").read_text(encoding="utf-8")
+
+
+def test_finish_drops_a_run_that_has_barely_begun(tmp_path):
+    path = tmp_path / "s.toml"
+    path.write_text(SUITE + "random_seeds = 5\n", encoding="utf-8")
+    ec = EvalController(Suite.load(path), tmp_path)
+    ec.act(raw_obs(), 1)
+    _play(ec, "AAAA BBBB")
+    assert ec.state == "restarting"                        # the next one, before anyone can type
+    ec.user_command("finish")
+    assert ec.state == "done" and [r["seed"] for r in ec.results] == ["AAAA BBBB"]
+
+
+def test_results_say_whether_the_strategy_layer_was_on(tmp_path):
+    path = tmp_path / "s.toml"
+    path.write_text(SUITE)
+    for spec, label, on in (("a=scripted", "scripted", True),
+                            ("b=scripted+no-abilities", "scripted-no-abilities", False)):
+        [arm] = make_arms([spec], "t", tmp_path)
+        arm.out_dir.mkdir()
+        ec = EvalController(Suite.load(path), None, arms=[arm])
+        ec._record("death")
+        [row] = [json.loads(x) for x in (arm.out_dir / "results.jsonl").read_text().splitlines()]
+        assert (row["low_level"], row["abilities"]) == (label, on)
+        text = (arm.out_dir / "summary.md").read_text()
+        assert f"fighter (low level): {label}\n" in text
+        assert f"special rooms): {'on' if on else 'off'}" in text
+
+
+def test_runs_with_and_without_the_layer_are_not_pooled():
+    from eval.aggregate import Run, layer_note
+    from eval.suite_id import with_abilities
+
+    def run(**kw):
+        r = Run.__new__(Run)
+        r.suite, r.results = None, [{"outcome": "death", **kw}]
+        return r
+    old, off, on = run(), run(abilities=False), run(abilities=True)
+    assert with_abilities(old.results) is False
+    assert layer_note([old, off]) == "" == layer_note([old], [off])
+    assert "only the candidate" in layer_note([old], [on])
+    with pytest.raises(ValueError):
+        layer_note([old, on])
+
+
+def test_played_seeds_and_arm_specs(tmp_path):
+    rows = [{"seed": "AAAA BBBB", "outcome": "death"}, {"seed": "aaaabbbb", "outcome": "stuck"},
+            {"seed": "CCCC DDDD", "outcome": "seed_failed"},
+            {"seed": "EEEE FFFF", "outcome": "timeout"}]
+    (tmp_path / "results.jsonl").write_text("\n".join(map(json.dumps, rows)))
+    assert played_seeds([tmp_path]) == ["AAAA BBBB", "EEEE FFFF"]
+    [arm] = make_arms(["base=scripted"], "20260101-000000", tmp_path)
+    assert arm.out_dir.name == "20260101-000000-base" and arm.agent.low_level == "scripted"
+    for bad in (["base"], ["a=x+wings"], ["a=scripted", "a=scripted"]):
+        with pytest.raises(SystemExit):
+            make_arms(bad, "t", tmp_path)

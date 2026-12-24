@@ -34,7 +34,7 @@ Last full review: 2026-12-22.
 | ID | What | Status | Who | Notes |
 |---|---|---|---|---|
 | M1 | Endless eval of v24 (`eval/results/20261222-175406-ppo-v24-1200m`) | done | v25 session, 12-22 | Stopped at 28 of 100 runs to free the game for v25. Mean stage 3.29 vs v22's 2.50 (p = 0.004; 0.01 without v22's 12 stuck runs); reached stage 4+: 12 of 28 vs 15 of 100; furthest stage 7; none stuck. Hits per room 0.28 vs 0.295. Not a clean policy comparison: code at `0879b4b` also has the Labyrinth boss-room fix, the blocklist and the exploder table, which v22's run lacked. It is the "before" for C1-C5. |
-| T1 | v25: v24 + sim v1.14 (exploders, aligned beams, wall creeps, pit lakes), 1.2B steps | measuring | v25 session, 12-22 | Trained (`runs/ppo-v25-1200m/best.npz`). Sim v1.14, 1,024 rooms: v25 79.3% clear / 1.24 hits, v24 76.7% / 1.41, v22 73.7% / 1.55. Rooms-wide (3 runs, code at `0879b4b`) started 22:06. Judge: against v22, then endless; count hits from explosions, Vis beams, and rooms stuck on Wall Creeps. |
+| T1 | v25: v24 + sim v1.14 (exploders, aligned beams, wall creeps, pit lakes), 1.2B steps | measuring | v25 session, 12-22 | Trained (`runs/ppo-v25-1200m/best.npz`). Sim v1.14, 1,024 rooms: v25 79.3% clear / 1.24 hits, v24 76.7% / 1.41, v22 73.7% / 1.55. Rooms-wide, 3 runs: 151/180, bosses 20/36, 1.53 hits (v22 147 / 17 / 1.59; paired p = 0.54 clears, 0.59 hits): not clearly better, but the default since 12-23 (user). Lasers 60 → 54 hits, explosions 16 → 15. Left: endless, 100 seeds, playing since 12-23 13:18 on the same code (`4239959`), against C6's 53 v22 runs. |
 
 ## 1. Controller fixes (no training)
 
@@ -45,11 +45,12 @@ Last full review: 2026-12-22.
 | C3 | Dodge in cleared rooms and on the way to plates (`agent/dodge.py`) | 87 hits, 114 damage, 9 deaths in cleared rooms | Hits in cleared rooms per run | built | dodge session, 12-22 |
 | C4 | Skip sticky nickels | About 30 s each in 7 rooms | None pushed at | built | dodge session, 12-22 |
 | C5 | `approach` shoots from a firing spot at a distance (`agent/firing.py`) and dodges; so does `stuck`. Also starts after 15 s of hurting nothing, and never goes for what can't be hurt. Offline, in 15 logged Horf and Blind Creep rooms: 26 → 45 of 45 cleared, 2.27 → 0.67 hits per fight (v22); v25 34 → 44, 1.80 → 0.38 | 59 damage, 10 deaths; 17.7 hits per 1,000 steps vs 2.1 in combat | Hits per 1,000 `approach`/`stuck` steps, and that rooms still finish | built | approach session, 12-22 |
-| C6 | Endless eval of C1-C5 and C9 together | 15% → 30% reaching stage 4 is detectable with 100 runs (about 72% power); 15% → 22% isn't (25%) | Stage reached, plus each fix's own count | queued after C7: v22, 100 seeds, code at `4239959`. v22 because its earlier 100 runs are the comparison; that code also has the Labyrinth fix, the blocklist and the exploder table, so this measures all controller fixes since | v25 session, 12-22 |
-| C7 | Rerun the scripted baselines | `m2-scripted` and `rooms-scripted` predate C1-C4 and C9 | 3 runs each | queued after v25's rooms-wide: basement, rooms and rooms-wide (scripted never fought Mother there), code at `4239959` | v25 session, 12-22 |
+| C6 | Endless eval of C1-C5 and C9 together | 15% → 30% reaching stage 4 is detectable with 100 runs (about 72% power); 15% → 22% isn't (25%) | Stage reached, plus each fix's own count | done: v22, 53 seeds on `4239959` (`eval/baselines/endless-ppo-v22/`). Mean stage 2.50 → 3.13 (p = 0.007), stage 4 reached 15% → 36% (p = 0.004), stuck 12% → 4%. Per fix: C1 plate-room deaths 8 → 0 per 100 runs (p = 0.05); C3 cleared-room hits 2.6 → 1.5 per 100 rooms (p = 0.01); C4 none pushed at (p = 0.03); C5 `approach` hits 17.7 → 3.6 per 1,000 steps (p < 0.001); C2 and C9 too rare to tell. The controller's share of damage 23% → 13%. Fighting itself unchanged: 0.46 → 0.45 damage per normal fight, 1.49 → 1.55 per boss fight. "Before" also lacked D2 and D3 | v25 session, 12-23 |
+| C7 | Rerun the scripted baselines | `m2-scripted` and `rooms-scripted` predate C1-C4 and C9 | 3 runs each | done: basement 11/30 → 18/30 (p = 0.12), rooms 140 → 145 of 147 (p = 0.25), rooms-wide 142 → 149 of 177 without Mother (p = 0.23), 0/3 against Mother. New baselines: `eval/baselines/{m2,rooms,rooms-wide}-scripted-v2/` | v25 session, 12-23 |
 | C8 | Rooms where spawners outpace the bot: Baby Long Legs (runs 5, 50), Rag Man (run 25) | 3 of 12 stuck runs | Stuck runs | todo | |
 | C9 | Cross spikes only for an item of quality 2+, with 3+ hearts, red + soul (user's rule, 12-22; `[spikes]` in `items.toml`) | 7 of the 8 plain-spike hits in cleared rooms were such crossings, allowed for any item above 2 hearts | Spike hits in cleared rooms, and quality of what they bought | built | dodge session, 12-22 |
 | C10 | Tell red poop from normal poop | 3 hits in cleared rooms; the mod doesn't send the grid variant | Red poop hits | todo, with the next mod change | |
+| C12 | Bomb a way through when rocks block the only path to unexplored rooms or the boss | v25's first stuck run (FBSZ V8MY, stage 3): 3 bombs in hand, a rock wall across the room, the door given up after one step, then idle until the time limit (`docs/spikes.md`) | Stuck runs; doors given up while holding bombs | todo. Same bombing skill as S9 (secret rooms) | |
 
 ## 2. Strategy: health and resources (no training)
 
@@ -77,21 +78,32 @@ One bet at a time, each judged on endless as well as rooms.
 
 | ID | What | Evidence | Judge by | Status | Who |
 |---|---|---|---|---|---|
-| T2 | Room sequences: health carries over 3-8 rooms, death ends the episode, higher gamma, time limit near the real 120 s (R) | The sim rewards hurry: 13.4% of fight steps within 1 tile of an enemy, against 8.4% for the user | Endless stage reached; hits per room | todo, the next bet after T1 | |
+| T2 | Room sequences: health carries over 3-8 rooms, death ends the episode, higher gamma, time limit near the real 120 s (R) | The sim rewards hurry: 13.4% of fight steps within 1 tile of an enemy, against 8.4% for the user | Endless stage reached; hits per room | done: no gain. `ppo-seq1-600m` is level with v25 on health in the sim (1.15 vs 1.16 hits per room, 2.98 vs 3.08 of 8 rooms) and runs out of time more often (17.6% vs 13.8% of single rooms). Stopped at rung 0, no game time. SPEC §16 v1.15. Do T13 before trying sequences again | v25 session, 12-23 |
 | T3 | Boss signature moves: jump landing, long slide, dash, burrowed travel | 5 bosses (Dingle, Pin, Widow, Monstro, Famine) cause 72% of boss contact hits | Contact hits per fight with those bosses | todo | |
 | T4 | Keep-away shaping, or a hit budget (PID-Lagrangian) instead of a fixed penalty (R) | v23's fixed -2 didn't work | Close-range time, contact hits | todo, with or after T2 | |
 | T5 | Takeover data on `rooms-focus-train`, then a fine-tune | Bosses, lasers, creeps, exploders | Rooms-wide | todo (needs the user to play) | |
-| T6 | Schema bump, all at once: pending beams, time in current state, damaging vs slowing creep, spike timing, `explosive_tears` (R, E) | Hazard rows have no upgrade path, so each bump costs a retrain | – | todo, batch it | |
+| T6 | Schema bump, all at once: pending beams, time in current state, damaging vs slowing creep, spike timing, `explosive_tears` (R, E) | Hazard rows have no upgrade path, so each bump costs a retrain | – | done (`a0f83ae`, schema v8). Appended features no longer cost a retrain: v13, v22 and v25 load and act as before. Left out: a truer creep radius (creep is 1.3% of hits) | v25 session, 12-23 |
 | T7 | Fit sim timings and speeds to the logs (SimOpt), with replay rooms as a sim test (R) | Sim gains stopped carrying over | Sim ranking matches real ranking | todo | |
 | T8 | Curriculum over sim settings (PLR/ACCEL) (R) | Research only | Sim test set, then rooms-wide | todo, after T7 | |
-| T9 | Vis reflex: step off the line when the charge starts (R) | Still in line for 43% of 81 beams | Vis hits | todo, only if v25 doesn't fix it | |
-| T10 | Large rooms with passive enemies (r029) | SPEC §16 M5 "Deferred, revisit"; partly covered by sim v1.4 | r029 time | todo | |
+| T9 | Vis reflex: step off the line when the charge starts (R) | Still in line for 43% of 81 beams | Vis hits | built (`a0f83ae`, `agent/beams.py`, opt-in with `--beams`). Replaying 87 logged charges with v22: a beam touches him in 31 without it, 10 with it. Not yet tried in the game. Policies trained on schema v8 see the line themselves | v25 session, 12-23 |
+| T10 | Large rooms with passive enemies (r029) | SPEC §16 M5 "Deferred, revisit"; partly covered by sim v1.4 | r029 time | done, nothing left to build: v14 and v15 clear r029 in 22-33 s with no hits (v12 55-120 s). Fixed by sim v1.4 | v25 session, 12-23 |
+| T12 | Homing beams (Vis Versa): show the policy the bent beam, and add bending beams to the sim | A third of the laser hits in rooms-wide (16-18 of 54-60), all in r009. The mod only sent a straight line; 0.3.7 sends points along it (`pts`) | Hits in r009 | todo. First check `pts` in a logged Vis Versa room | |
+| T13 | Why half of the sim's 8-room runs end on the time limit | In the real game none of v25's 29 failed rooms did. It distorts the sim score and may waste training | Time limits near 0, or a reason why not | doing: which sim rooms time out, and what he does in them (v25, seq1) | v25 session, 12-23 |
 
 ## 4. Measuring
 
-| ID | What | Why | Status | Who |
-|---|---|---|---|---|
-| E1 | Compare room evals room by room (paired tests) instead of pooled (R) | 177 trials have only about 25-30% power for a 5-point difference | todo | |
+| ID | What | Why | Judge by | Status | Who |
+|---|---|---|---|---|---|
+| E1 | Compare room evals room by room (paired tests) instead of pooled (R) | 177 trials have only about 25-30% power for a 5-point difference | – | todo | |
+| V1 | Health budget: `eval.run_report` gives half hearts lost per fight by stage and at a fixed stage mix, gained per floor, and closeness by health; compares same-seed runs pairwise. Design: SPEC §14.4 | Hits per room punishes a bot for getting further | Reproduces the prototype's numbers in `docs/spikes.md` | done: `eval.budget`, also in `eval.run_report` and the queue's verdicts. Its fight numbers are lower than the prototype's, which merged runs (`docs/spikes.md`) | v25 session, 12-23 |
+| V2 | Gauntlets: 24 fixed runs of 8 real rooms, health carried over | Rooms-wide is saturated and refills his health | Ranks v22 and v25 like endless does | built, 40 gauntlets (24 would only show 1.2 rooms): `eval/suites/gauntlet.toml`, `eval.gauntlet`. Left: play it with v25 and v22 (queued behind v25's endless runs), and check in the game that `stage` to the same floor starts a new level and doesn't heal | v25 session, 12-23 |
+| V3 | `run_eval`: play a list of seeds from an earlier result, and several setups per seed in shuffled order | Two endless baselines went stale | `ppo-seq1` on v25's 53 seeds | done: `--seeds-from`, `--arm`, `finish`. First use: `ppo-seq1` on v25's 75 seeds | v25 session, 12-23 |
+| V4 | Late starts: runs from stage 4-5 with the items and health of real runs | 19% of v22's runs reach stage 5 | Late-floor numbers from 25 runs | todo, after V2 | |
+| V5 | Item trials: the same 20 rooms with and without an item | No way yet to tell whether a charge rule or an item helps | Finds a known strong item | todo, with C11 | |
+| V6 | The user plays the 24 gauntlets once | Shows where the bot is far from a person | – | todo, after V2 (needs the user, 1-2 h, can be split): `eval.run_rooms --human --suite eval/suites/gauntlet.toml` |  |
+| V7 | Offline review of the planner's choices, then the 2 x 2 test with `ppo-seq1` | One set of runs answers both questions | SPEC §14.4 | todo, after the planner is merged and tried in the game | |
+| V8 | One eval queue that owns the game (`eval/queue.py`), standard protocols (`eval/protocols.toml`) and a dashboard page for both | Every eval so far ran from a throwaway script, with its own run count and stopping point | No more throwaway scripts; verdicts without a session looking at them | built (`eval/evalq.py`): **use it for every eval from now on.** `python -m eval.evalq` or the dashboard's Queue page. Left: see it through its first real jobs | v25 session, 12-23 |
+| V9 | Run the game faster than real time: extra `Game():Update()` calls per frame (`agent_speed <n>`) | Game time is the bottleneck: 75 endless runs take about 19 h | Same movement per update and same hits per fight at 1x and 2x | built in mod 0.3.8, off by default. Left: try it when the game is free, 1x against 2x | v25 session, 12-23 |
 
 ## Parked
 

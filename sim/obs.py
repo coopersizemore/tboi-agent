@@ -26,6 +26,7 @@ _CH = {n: i for i, n in enumerate(S.TILE_CHANNELS)}
 # OUTSIDE (past a smaller room's grid) is wall, as the encoder shows anything off-grid.
 _TILE_CHANNEL = {C.WALL: "wall", C.ROCK: "rock", C.PIT: "pit", C.DOOR: "door_closed",
                  C.POOP: "shootable", C.FIRE: "shootable", C.SPIKES: "spikes",
+                 C.SPIKES_CYCLE: "spikes",
                  C.OUTSIDE: "wall"}
 
 
@@ -57,6 +58,7 @@ def _player(s: State) -> jax.Array:
     f["fire_cooldown"] = jnp.minimum(jnp.maximum(s.pl_fire_cd, 0.0) / S.FIRE_DELAY_SCALE, 1.0)
     for i, k in enumerate(("path_dx", "path_dy", "path_dist", "path_none")):
         f[k] = s.pl_path[i]                    # env.path_hint, same code as encode.py `_path`
+    f["explosive_tears"] = s.pl_explosive.astype(F32)
     return jnp.stack([jnp.asarray(f[k], F32) for k in S.PLAYER_FEATURES])
 
 
@@ -69,6 +71,23 @@ def _sorted(rows: jax.Array, key: jax.Array, valid: jax.Array, k: int):
 
 def _rel_vel(s: State, vel: jax.Array) -> jax.Array:
     return (vel - s.pl_vel) / S.TILE
+
+
+def _pending_beams(s: State, d: jax.Array) -> dict[str, jax.Array]:
+    """The beam_* features (encode.py via bridge/tracks.py `beam_rows`): emitters that are
+    attacking along a known axis and haven't fired yet. `d`: player -> enemy, tiles."""
+    pending = s.en_alive & s.en_trig & (s.en_beams > 0) & (s.en_code & 1 > 0) & ~s.en_fired
+    x, y = s.en_baxis[:, 0], s.en_baxis[:, 1]
+    u = jnp.stack([jnp.stack([x, y], -1), jnp.stack([-x, -y], -1),
+                   jnp.stack([-y, x], -1), jnp.stack([y, -x], -1)], 1)          # (E, 4, 2)
+    t = jnp.maximum(-(d[:, None, :] * u).sum(-1), 0.0)
+    q = d[:, None, :] + u * t[..., None]
+    far = jnp.where(jnp.arange(4)[None, :] < s.en_beams[:, None], (q * q).sum(-1), jnp.inf)
+    i = jnp.argmin(far, 1)[:, None, None]
+    q, u = jnp.take_along_axis(q, i, 1)[:, 0], jnp.take_along_axis(u, i, 1)[:, 0]
+    return {"beam_pending": pending.astype(F32), "beam_dx": q[:, 0] * pending,
+            "beam_dy": q[:, 1] * pending, "beam_cos": u[:, 0] * pending,
+            "beam_sin": u[:, 1] * pending}
 
 
 def _enemies(s: State):
@@ -93,6 +112,8 @@ def _enemies(s: State):
         "jumping": ghost.astype(F32),
         "height": jnp.minimum(height / S.TILE, S.HEIGHT_CLIP),
         "explodes_on_death": s.en_explode.astype(F32),
+        "state_time": jnp.minimum(s.en_since / S.STATE_TIME_SCALE, 1.0),
+        **_pending_beams(s, d),
     }
     rows = jnp.stack([cols.get(k, zero) for k in S.ENEMY_FEATURES], -1)
     return _sorted(rows, (d * d).sum(-1), s.en_alive, S.K_ENEMIES)
@@ -132,7 +153,8 @@ def _hazards(s: State):
 
     d = (s.cr_pos - s.pl_pos) / S.TILE
     r = s.cr_radius / S.TILE
-    creep = table({"is_creep": 1.0, "dx": d[:, 0], "dy": d[:, 1], "radius": r}, r.shape[0])
+    creep = table({"is_creep": 1.0, "dx": d[:, 0], "dy": d[:, 1], "radius": r,
+                   "creep_hurts": s.cr_kind == C.CREEP_DAMAGE}, r.shape[0])
     creep_key = jnp.linalg.norm(d, axis=-1) - r
 
     db = (s.bm_pos - s.pl_pos) / S.TILE
@@ -160,6 +182,15 @@ def _window(s: State) -> jax.Array:
     for code, ch in _TILE_CHANNEL.items():
         # .max, not .set: poop and fireplaces share the `shootable` channel.
         classes = classes.at[..., _CH[ch]].max((s.tiles == code).astype(F32))
+    # Retracting spikes: down now, and the updates to the next flip once one has been seen
+    # since the room began (bridge/tracks.py SpikeTimer).
+    cyc = s.tiles == C.SPIKES_CYCLE
+    t = s.frame - s.frame0 + s.spike_phase
+    seen = t // S.SPIKE_PERIOD != s.spike_phase // S.SPIKE_PERIOD
+    classes = classes.at[..., _CH["spikes_down"]].set(
+        (cyc & ~C.spikes_up(s.frame, s.frame0, s.spike_phase)).astype(F32))
+    classes = classes.at[..., _CH["spikes_flip"]].set(
+        jnp.where(cyc & seen, 1.0 - (t % S.SPIKE_PERIOD) / S.SPIKE_PERIOD, 0.0))
     ph, pw = S.WINDOW_H // 2, S.WINDOW_W // 2
     padded = jnp.pad(classes, ((ph, ph), (pw, pw), (0, 0)))
     outside = jnp.pad(jnp.zeros(s.tiles.shape, bool), ((ph, ph), (pw, pw)), constant_values=True)

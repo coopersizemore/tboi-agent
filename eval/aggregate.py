@@ -230,6 +230,23 @@ def one_suite(base: list[Run], vs: list[Run] | None = None) -> str | None:
     return None if a == {"floors"} else " + ".join(sorted(a))
 
 
+def layer_note(base: list[Run], vs: list[Run] | None = None) -> str:
+    """For floor evals: a line if only one side had the strategy layer (`--no-abilities` and
+    everything before 2026-12-23 hadn't). Raises ValueError when one pool mixes both."""
+    from eval.suite_id import with_abilities
+    kinds = []
+    for runs in (base, vs or []):
+        rows = [r for run in runs if not run.suite for r in run.results]
+        kinds.append(with_abilities(rows) if rows else False)
+        if kinds[-1] is None:
+            raise ValueError("some of these runs had the strategy layer (abilities) and some "
+                             "didn't: don't pool them, compare them with --vs")
+    if vs is None or kinds[0] == kinds[1]:
+        return ""
+    return (f"NOTE: only the {'baseline' if kinds[0] else 'candidate'} had the strategy layer "
+            "(abilities), so a difference isn't the fighter's alone.")
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Pool and compare eval runs")
     p.add_argument("runs", nargs="+", help="eval/results/<ts> dirs or timestamps")
@@ -243,11 +260,12 @@ def main(argv: list[str] | None = None) -> None:
     a, b = runs(args.runs), runs(args.vs) if args.vs else None
     try:
         suite = one_suite(a, b)
+        note = layer_note(a, b)
     except ValueError as e:
         raise SystemExit(str(e)) from None
     if suite:
         print(f"suite: {suite}\n")
-    text = report(a, b)
+    text = report(a, b) + (f"\n{note}\n" if note else "")
     print(text)
     if args.out:
         Path(args.out).write_text(text, encoding="utf-8")

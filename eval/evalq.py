@@ -1,0 +1,818 @@
+"""The eval queue: standard evals, one after another, without babysitting (SPEC §14.4).
+
+    python -m eval.evalq add candidate runs/<run>/best.npz      # room check, gauntlet, endless
+    python -m eval.evalq add gauntlet runs/<run> --beams        # just one protocol
+    python -m eval.evalq start          # the runner, in the background (it outlives the terminal)
+    python -m eval.evalq                # what's running, what's next, verdicts
+    python -m eval.evalq give [--now]   # the game is yours after the current run (or at once)
+    python -m eval.evalq resume         # hand it back: evals go on where they stopped
+    python -m eval.evalq up|down|hold|release|remove <job>
+    python -m eval.evalq judge <job>    # the verdict again (another baseline has been played)
+
+The dashboard's Queue page does the same. Protocols, their sizes and their decision rules are
+in eval/protocols.toml.
+
+There is one game, so one runner plays one job at a time. It:
+- plays a frozen copy of the code (a git worktree at the commit the job was added on), so
+  editing the repo doesn't disturb a running eval. The mod itself is live: it is shared;
+- waits while another program uses the game, and leaves it alone while the queue is paused;
+- goes on after an interruption where the job stopped;
+- presses space when the game goes silent (an ending's prompt), and says so on the page when
+  that doesn't help;
+- stops full runs early at the protocol's looks, and skips a plan's later steps when a policy
+  came out worse;
+- writes the verdict against each baseline.
+
+Files, in data/evalq/: jobs/<id>.json (the order; the page and this CLI write it),
+state/<id>.json and runner.json (only the runner writes them), settings.json, verdicts/.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import queue as stdqueue
+import re
+import socket
+import subprocess
+import sys
+import threading
+import time
+import tomllib
+from collections.abc import Callable
+from pathlib import Path
+
+from bridge.schema import DEFAULT_PORT
+from eval import verdict as V
+
+ROOT = Path(__file__).resolve().parent.parent
+HOME = ROOT / "data" / "evalq"
+PROTOCOLS = Path(__file__).parent / "protocols.toml"
+LOCK_PORT = 8124               # held by the runner, so there is only one
+ALIVE_S = 20.0                 # a runner that hasn't written for this long is gone
+STALL_S, PRESS_EVERY_S, PRESSES = 90.0, 60.0, 6
+CONNECT_S = 60.0               # no connection from the mod this long: the game isn't open
+QUIT_S = 20.0                  # after `quit`: then the process is ended
+TRIES = 3                      # attempts in a row without any progress before a job fails
+OPTIONS = ("beams", "shield")
+FINISHED = ("eval finished: type `quit`", "room eval finished: type `quit`")
+OPEN = ("queued", "running")
+
+
+# --------------------------------------------------------------------------- protocols
+
+def protocols(path: Path = PROTOCOLS) -> dict:
+    """{"protocol": {id: ...}, "plan": {id: ...}, "fighter": {id: ...}}"""
+    with open(path, "rb") as f:
+        c = tomllib.load(f)
+    return {k: {x["id"]: x for x in c.get(k, [])} for k in ("protocol", "plan", "fighter")}
+
+
+# --------------------------------------------------------------------------- files
+
+def read_json(path: Path, default=None):
+    for _ in range(5):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return default
+        except (OSError, json.JSONDecodeError):    # being replaced right now
+            time.sleep(0.02)
+    return default
+
+
+def write_json(path: Path, value) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps(value, indent=1), encoding="utf-8")
+    for i in range(20):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:        # Windows: someone is reading it
+            if i == 19:
+                raise
+            time.sleep(0.02)
+
+
+class Store:
+    """The queue on disk."""
+
+    def __init__(self, home: Path = HOME, root: Path = ROOT, conf: dict | None = None) -> None:
+        self.home, self.root = home, root
+        self.conf = conf or protocols()
+
+    # ------------------------------------------------------------ jobs
+
+    def job(self, jid: str) -> dict:
+        spec = read_json(self.home / "jobs" / f"{Path(jid).name}.json")
+        if spec is None:
+            raise KeyError(jid)
+        return self._with_state(spec)
+
+    def _with_state(self, spec: dict) -> dict:
+        state = read_json(self.home / "state" / f"{spec['id']}.json", {})
+        return {"status": "queued", "done": 0, "results": [], "seconds": 0.0, **spec, **state}
+
+    def jobs(self) -> list[dict]:
+        """All jobs, in the order they'll be (or were) played."""
+        specs = [read_json(p) for p in (self.home / "jobs").glob("*.json")]
+        return sorted((self._with_state(s) for s in specs if s), key=lambda j: j["order"])
+
+    def save_state(self, job: dict) -> None:
+        keys = ("status", "done", "results", "seconds", "started", "ended", "reason", "verdicts",
+                "tries", "pid", "early")
+        write_json(self.home / "state" / f"{job['id']}.json", {k: job[k] for k in keys if k in job})
+
+    def edit(self, jid: str, **changes) -> None:
+        path = self.home / "jobs" / f"{Path(jid).name}.json"
+        spec = read_json(path)
+        if spec is None:
+            raise KeyError(jid)
+        write_json(path, spec | changes)
+
+    def settings(self) -> dict:
+        return {"paused": False, "give": "", **read_json(self.home / "settings.json", {})}
+
+    def runner(self) -> dict:
+        """What the runner last said; `alive` tells if it's still there."""
+        r = read_json(self.home / "runner.json", {})
+        return {**r, "alive": bool(r) and time.time() - r.get("time", 0) < ALIVE_S
+                and r.get("state") != "stopped"}
+
+    # ------------------------------------------------------------ what people do
+
+    def give(self, now: bool = False) -> None:
+        """The game goes to the user: after the current run, or right away."""
+        write_json(self.home / "settings.json",
+                   {"paused": True, "give": "now" if now else "after_run"})
+
+    def resume(self) -> None:
+        write_json(self.home / "settings.json", {"paused": False, "give": ""})
+
+    def move(self, jid: str, by: int) -> None:
+        waiting = [j for j in self.jobs() if j["status"] == "queued"]
+        i = next((i for i, j in enumerate(waiting) if j["id"] == jid), None)
+        if i is None:
+            raise ValueError("only a job that is waiting can be moved")
+        k = i + by
+        if 0 <= k < len(waiting):
+            a, b = waiting[i], waiting[k]
+            self.edit(a["id"], order=b["order"])
+            self.edit(b["id"], order=a["order"])
+
+    def remove(self, jid: str) -> None:
+        """Takes a job off the queue. Its results stay in eval/results."""
+        job = self.job(jid)
+        if job["status"] == "running":
+            raise ValueError("it is playing: take the game back first")
+        for folder in ("jobs", "state"):
+            (self.home / folder / f"{job['id']}.json").unlink(missing_ok=True)
+
+    def add(self, what: str, policy: str, options: list[str] | None = None,
+            against: list[str] | None = None, units: int | None = None) -> list[dict]:
+        """Queue a protocol, or every step of a plan. Returns the new jobs."""
+        options = sorted(options or [])
+        if bad := [o for o in options if o not in OPTIONS]:
+            raise ValueError(f"unknown options: {', '.join(bad)}")
+        fighters = self.conf["fighter"]
+        policy = fighters[policy]["policy"] if policy in fighters else policy
+        path = self.root / policy
+        if path.is_dir():
+            path = path / ("best.npz" if (path / "best.npz").exists() else "policy.npz")
+        if not path.is_file():
+            raise ValueError(f"no policy at {policy}")
+        policy = path.resolve().relative_to(self.root.resolve()).as_posix()
+        steps = self.conf["plan"][what]["steps"] if what in self.conf["plan"] else [what]
+        if bad := [s for s in steps if s not in self.conf["protocol"]]:
+            raise ValueError(f"no protocol {', '.join(bad)}")
+        if bad := [a for a in against or [] if a not in fighters]:
+            raise ValueError(f"no fighter {', '.join(bad)} in protocols.toml")
+        against = against if against is not None else list(fighters)
+        against = [a for a in against if fighters[a]["policy"] != policy or options]
+        commit = git("rev-parse", "--short", "HEAD", cwd=self.root)
+        out: list[dict] = []
+
+        def put(pid: str, policy: str, options: list[str], against: list[str],
+                after: str = "") -> dict:
+            p = self.conf["protocol"][pid]
+            jobs = self.jobs()
+            name = fighter_name(policy, options)
+            jid = base = f"{time.strftime('%m%d-%H%M%S')}-{pid}-{name}"
+            n = 2
+            while any(j["id"] == jid for j in jobs):
+                jid, n = f"{base}-{n}", n + 1
+            spec = {"id": jid, "protocol": pid, "policy": policy, "options": options,
+                    "name": name, "against": against, "after": after, "hold": False,
+                    "units": min(int(units or p["units"]), p["units"]), "commit": commit,
+                    "policy_sha": file_sha(self.root / policy), "added": time.time(),
+                    "order": max((j["order"] for j in jobs), default=0) + 1}
+            write_json(self.home / "jobs" / f"{jid}.json", spec)
+            out.append(spec)
+            return spec
+
+        previous = ""
+        for pid in steps:
+            if self.conf["protocol"][pid].get("play_baseline") and against:
+                f = fighters[against[0]]
+                waiting = any(j["protocol"] == pid and j["policy"] == f["policy"]
+                              and not j["options"] and j["status"] in OPEN
+                              and j["units"] >= self.conf["protocol"][pid]["units"]
+                              for j in self.jobs())
+                if not waiting and not self.results(against[0], pid):
+                    put(pid, f["policy"], [], [])
+            previous = put(pid, policy, options, against, previous)["id"]
+        return out
+
+    # ------------------------------------------------------------ results
+
+    def results(self, fighter: str, protocol: str) -> list[Path]:
+        """A baseline's results dirs for a protocol: listed ones, and finished jobs."""
+        f = self.conf["fighter"][fighter]
+        dirs = [p for g in f.get("results", {}).get(protocol, []) for p in sorted(self.root.glob(g))
+                if (p / "results.jsonl").exists()]
+        full = self.conf["protocol"][protocol]["units"]          # not from a short try-out
+        for j in self.jobs():
+            if j["units"] >= full and (j["protocol"], j["policy"], j["options"], j["status"]) == (
+                    protocol, f["policy"], [], "done"):
+                dirs += [self.root / d for d in j["results"]]
+        return dirs
+
+    def verdicts(self, jid: str) -> dict:
+        return read_json(self.home / "verdicts" / f"{Path(jid).name}.json", {})
+
+
+def knows(code: Path, flag: str) -> bool:
+    """Whether that copy of the code has this `eval.run_eval` flag (jobs play old commits, too)."""
+    path = code / "eval" / "run_eval.py"
+    return path.exists() and f'"{flag}"' in path.read_text(encoding="utf-8")
+
+
+def fighter_name(policy: str, options: list[str]) -> str:
+    p = Path(policy)
+    return "-".join([p.parent.name if p.stem in ("best", "policy") else p.stem, *options])
+
+
+def file_sha(path: Path) -> str:
+    return hashlib.sha1(path.read_bytes()).hexdigest()[:12]
+
+
+def git(*args: str, cwd: Path = ROOT) -> str:
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True,
+                          stdin=subprocess.DEVNULL, timeout=120).stdout.strip()
+
+
+def uncommitted(root: Path = ROOT) -> list[str]:
+    """Code with local edits: a job plays the commit, so these aren't in it."""
+    out = git("status", "--porcelain", "--untracked-files=no", "--", "agent", "bridge", "eval",
+              cwd=root)
+    return [line[3:] for line in out.splitlines() if line.strip()]
+
+
+# --------------------------------------------------------------------------- progress
+
+def rows_of(job: dict, root: Path = ROOT) -> list[dict]:
+    out = []
+    for d in job["results"]:
+        path = root / d / "results.jsonl"
+        if path.exists():
+            out += [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()
+                    if x.strip()]
+    return out
+
+
+def ended_gauntlets(rows: list[dict]) -> set[str]:
+    from eval.gauntlet import LEGS
+    return {r["gauntlet"] for r in rows
+            if r["leg"] == len(LEGS) or r["outcome"] not in ("success", "empty")}
+
+
+def progress(job: dict, protocol: dict, rows: list[dict]) -> int:
+    """How many units the job has played."""
+    if protocol["measure"] == "gauntlet":
+        return len(ended_gauntlets(rows))
+    if protocol["runner"] == "rooms":
+        return len({r["challenge"] for r in rows})
+    return sum(r["outcome"] not in V.NOT_PLAYED for r in rows)
+
+
+def next_challenge(suite: Path, rows: list[dict]) -> int:
+    """Where a room suite goes on (1-based): after the last challenge played, or at the first
+    room of the gauntlet that was cut short."""
+    with open(suite, "rb") as f:
+        cs = tomllib.load(f)["challenge"]
+    ids = [c["id"] for c in cs]
+    done = {r["challenge"] for r in rows}
+    ended = ended_gauntlets(rows) if rows and "gauntlet" in rows[0] else set()
+    for i, c in enumerate(cs):
+        if c["gauntlet"] not in ended if "gauntlet" in c else ids[i] not in done:
+            return i + 1
+    return len(cs) + 1
+
+
+# --------------------------------------------------------------------------- runner
+
+def port_busy(port: int = DEFAULT_PORT) -> bool:
+    """Someone (another eval, the agent, a recording) is listening for the mod."""
+    with socket.socket() as s:
+        if sys.platform == "win32":
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError:
+            return True
+    return False
+
+
+def press_space() -> str:
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                        str(ROOT / "tools" / "press_space.ps1")], capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL, timeout=30)
+    return r.stdout.strip()
+
+
+class Blocked(Exception):
+    """The job can't start now; another one may."""
+
+
+class Runner:
+    def __init__(self, store: Store, busy: Callable[[], bool] = port_busy,
+                 press: Callable[[], str] = press_space, poll: float = 0.5) -> None:
+        self.store, self.busy, self.press, self.poll = store, busy, press, poll
+        self.needs_you = ""
+        self.log_path = store.home / "runner.log"
+        self._beat = 0.0
+        self._said: dict = {}
+        self._lock = threading.Lock()
+
+    def say(self, text: str) -> None:
+        print(f"{time.strftime('%m-%d %H:%M:%S')} {text}", flush=True)
+
+    def beat(self, state: str, job: dict | None = None, force: bool = False, **more) -> None:
+        same = self._said.get("state") == state and self._said.get("needs_you") == self.needs_you
+        if same and not force and time.time() - self._beat < 2.0:
+            return
+        self._beat = time.time()
+        self._said = {"pid": os.getpid(), "state": state, "job": job["id"] if job else "",
+                      "needs_you": self.needs_you, **more}
+        self._write()
+
+    def _write(self) -> None:
+        with self._lock:
+            write_json(self.store.home / "runner.json", {"time": time.time(), **self._said})
+
+    def _keep_alive(self) -> None:
+        while True:                    # judging a long eval takes longer than ALIVE_S
+            time.sleep(ALIVE_S / 4)
+            if self._said and self._said["state"] != "stopped":
+                self._write()
+
+    # ------------------------------------------------------------ loop
+
+    def run(self, once: bool = False) -> None:
+        self.recover()
+        self.say("runner started")
+        threading.Thread(target=self._keep_alive, daemon=True).start()
+        try:
+            while True:
+                played = self.turn()
+                if once and not played:
+                    return
+                if not played:
+                    time.sleep(2.0)
+        finally:
+            self.beat("stopped", force=True)
+
+    def recover(self) -> None:
+        """A runner that died mid-job left it `running`: end its eval and queue it again."""
+        for job in self.store.jobs():
+            if job["status"] == "running":
+                if job.get("pid"):
+                    end_orphan(job["pid"], self.store.home)
+                job["status"] = "queued"
+                self.store.save_state(job)
+
+    def turn(self) -> bool:
+        """Play the next job, if there is one and the game is free. False: nothing to do."""
+        if self.store.settings()["paused"]:
+            self.needs_you = ""
+            self.beat("paused")
+            return False
+        waiting = [j for j in self.store.jobs() if j["status"] == "queued"]
+        reasons = {}
+        for job in waiting:
+            if job["hold"]:
+                continue
+            try:
+                if not self.ready(job):
+                    return True                         # skipped: look at the next one
+                if self.busy():
+                    self.needs_you = ""
+                    self.beat("busy", job)
+                    return False
+                self.play(job)
+                return True
+            except Blocked as e:
+                reasons[job["id"]] = str(e)
+        self.needs_you = ""
+        self.beat("idle", blocked=reasons)
+        return False
+
+    def ready(self, job: dict) -> bool:
+        """False if the job was closed instead (its plan ended). Raises Blocked."""
+        if job.get("after"):
+            try:
+                before = self.store.job(job["after"])
+            except KeyError:
+                before = None                           # removed: nothing to wait for
+            if before and before["status"] in OPEN:
+                raise Blocked(f"waits for {before['id']}")
+            if before and before["status"] in ("failed", "skipped"):
+                self.close(job, "skipped", f"the step before it {before['status']}")
+                return False
+            first = next(iter(self.store.verdicts(before["id"]).values()), None) if before else None
+            if first and first.get("call") == "worse":
+                self.close(job, "skipped", f"worse than {job['against'][0]} in the step before")
+                return False
+        if job["against"] and self.protocol(job)["runner"] == "floors" \
+                and not self.store.results(job["against"][0], job["protocol"]):
+            raise Blocked(f"no {job['protocol']} results of {job['against'][0]} yet, whose seeds "
+                          "it replays")
+        policy = self.store.root / job["policy"]
+        if not policy.exists() or file_sha(policy) != job["policy_sha"]:
+            self.close(job, "failed", f"{job['policy']} changed since the job was added")
+            return False
+        return True
+
+    def close(self, job: dict, status: str, reason: str = "") -> None:
+        job |= {"status": status, "reason": reason, "ended": time.time()}
+        self.store.save_state(job)
+        self.say(f"{job['id']} {status}{': ' + reason if reason else ''}")
+
+    def protocol(self, job: dict) -> dict:
+        return self.store.conf["protocol"][job["protocol"]]
+
+    # ------------------------------------------------------------ one job
+
+    def code(self, commit: str) -> Path:
+        """A frozen copy of the repo at this commit."""
+        path = self.store.home / "code" / commit
+        if not path.exists():
+            git("worktree", "add", "--detach", str(path), commit, cwd=self.store.root)
+        return path
+
+    def argv(self, job: dict, code: Path) -> list[str]:
+        p, rows = self.protocol(job), rows_of(job, self.store.root)
+        suite = code / "eval" / "suites" / f"{p['suite']}.toml"
+        module = "eval.run_rooms" if p["runner"] == "rooms" else "eval.run_eval"
+        out = [sys.executable, "-P", "-u", "-m", module, "--suite", str(suite),
+               "--policy", job["policy"], *(f"--{o}" for o in job["options"])]
+        if p["runner"] == "rooms":
+            start = next_challenge(suite, rows)
+            out += ["--start", str(start)]
+            if job["units"] < p["units"]:
+                from eval.gauntlet import LEGS
+                last = job["units"] * (len(LEGS) if p["measure"] == "gauntlet" else 1)
+                out += ["--only", str(max(last - start + 1, 1))]
+            return out
+        if not p.get("abilities", True) and knows(code, "--no-abilities"):
+            out.append("--no-abilities")
+        base = self.store.results(job["against"][0], job["protocol"]) if job["against"] else []
+        if base:
+            out += ["--seeds-from", *map(str, base)]
+            if job["results"]:
+                out += ["--except", *(str(self.store.root / d) for d in job["results"])]
+        return [*out, "--seeds", str(job["units"] - job["done"])]
+
+    def play(self, job: dict) -> None:
+        p = self.protocol(job)
+        code = self.code(job["commit"])
+        argv = self.argv(job, code)
+        env = dict(os.environ, PYTHONPATH=str(code), PYTHONIOENCODING="utf-8",
+                   TBOI_REV=job["commit"],
+                   TBOI_RESULTS=str(self.store.root / "eval" / "results"))
+        proc = subprocess.Popen(argv, cwd=self.store.root, env=env, stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                encoding="utf-8", errors="replace", bufsize=1)
+        lines: stdqueue.Queue[str] = stdqueue.Queue()
+        threading.Thread(target=lambda: [lines.put(x.rstrip("\n")) for x in proc.stdout],
+                         daemon=True).start()
+        before, spent, t0 = job["done"], job["seconds"], time.time()
+        job |= {"status": "running", "pid": proc.pid, "reason": "",
+                "started": job.get("started") or t0}
+        self.store.save_state(job)
+        self.say(f"{job['id']}: {' '.join(argv[4:])}")
+        log = open(self.store.home / f"{job['id']}.log", "a", encoding="utf-8")
+        sent: dict[str, float] = {}
+        tail: list[str] = []
+        moved, pressed, presses, connected, status = time.time(), 0.0, 0, False, ""
+        asked = False                          # the user wanted the game back
+
+        def tell(line: str) -> None:
+            if line not in sent:
+                sent[line] = time.time()
+                try:
+                    proc.stdin.write(line + "\n")
+                    proc.stdin.flush()
+                except OSError:
+                    pass                       # it has just ended
+
+        try:
+            while proc.poll() is None or not lines.empty():
+                fresh = False
+                while not lines.empty():
+                    line = lines.get_nowait()
+                    if not line.startswith("updates/s"):
+                        tail = [*tail[-20:], line]
+                        log.write(line + "\n")
+                        log.flush()
+                    else:
+                        status = line
+                    if line.startswith(("updates/s", "---", "===", "mod connected", "resumed")):
+                        moved, connected, presses, self.needs_you = time.time(), True, 0, ""
+                    if m := re.search(r"results -> (.+)$", line):
+                        job["results"] = [*job["results"], self.rel(m.group(1).strip())]
+                        fresh = True
+                    if line.startswith("---"):
+                        fresh = True
+                    if line.strip() in FINISHED:
+                        tell("quit")
+                if fresh:
+                    job["done"] = progress(job, p, rows_of(job, self.store.root))
+                    job["seconds"] = spent + time.time() - t0
+                    self.store.save_state(job)
+                    if self.look(job, p):
+                        tell("finish")
+                want = self.store.settings()
+                if want["paused"] and proc.poll() is None:
+                    asked = True
+                    tell("quit" if want["give"] == "now" else "finish")
+                if "quit" in sent and time.time() - sent["quit"] > QUIT_S and proc.poll() is None:
+                    proc.terminate()
+                idle = time.time() - moved
+                if not connected and idle > CONNECT_S:
+                    self.needs_you = ("The game isn't connected: open it and start or continue "
+                                      "a run.")
+                elif connected and idle > STALL_S and "quit" not in sent \
+                        and time.time() - pressed > PRESS_EVERY_S and presses < PRESSES:
+                    said = self.press()
+                    presses, pressed = presses + 1, time.time()
+                    self.say(f"no sign of the game for {idle:.0f} s: {said} (try {presses})")
+                    if "no isaac window" in said:
+                        self.needs_you, presses = "The game is closed: open it and choose " \
+                                                  "Continue.", PRESSES
+                    elif presses >= PRESSES:
+                        self.needs_you = "The game is stuck, and pressing space didn't help."
+                self.beat("playing", job, status=status, tail=tail[-6:], idle=round(idle))
+                time.sleep(self.poll)
+        finally:
+            if proc.poll() is None:            # the runner itself is stopping
+                proc.terminate()
+            log.close()
+            job["seconds"] = spent + time.time() - t0
+            # An attempt that ended before its first result has nothing to go on from.
+            job["results"] = [d for d in job["results"]
+                              if (self.store.root / d / "results.jsonl").exists()]
+            job["done"] = progress(job, p, rows_of(job, self.store.root))
+            job["pid"] = 0
+            job["status"] = "queued"
+            self.store.save_state(job)
+        self.needs_you = ""
+        self.settle(job, p, before, asked, tail)
+
+    def rel(self, path: str) -> str:
+        try:
+            return Path(path).resolve().relative_to(self.store.root.resolve()).as_posix()
+        except ValueError:
+            return Path(path).as_posix()
+
+    def target(self, job: dict) -> int:
+        """Units to play: a replay can't have more runs than its baseline has seeds."""
+        if self.protocol(job)["runner"] == "floors" and job["against"]:
+            base = self.store.results(job["against"][0], job["protocol"])
+            return min(job["units"], len(dict(V.stage_rows(base)))) if base else job["units"]
+        return job["units"]
+
+    def look(self, job: dict, p: dict) -> bool:
+        """At a planned look, whether the question is settled already."""
+        limits = {int(n): float(x) for n, x in p.get("looks", [])}
+        n = job["done"]
+        if job.get("early") or not job["against"] or n not in limits or n >= self.target(job):
+            return bool(job.get("early"))
+        try:
+            v = V.look(self.store.results(job["against"][0], job["protocol"]),
+                       [self.store.root / d for d in job["results"]], limits[n])
+        except (ValueError, SystemExit) as e:
+            self.say(f"{job['id']}: couldn't look after {n}: {e}")
+            return False
+        self.say(f"{job['id']} after {n}: {v.text}")
+        if v.call != "unclear":
+            job["early"] = f"clearly {v.call} after {n} {p['unit']}"
+        elif n == p.get("futile_at") and v.main["diff"] <= 0:
+            job["early"] = f"not ahead after {n} {p['unit']}, so very unlikely to end up better"
+        self.store.save_state(job)
+        return bool(job.get("early"))
+
+    def settle(self, job: dict, p: dict, before: int, asked: bool, tail: list[str]) -> None:
+        """After its process ended: done, on again later, or failed."""
+        if job["done"] >= self.target(job) or job.get("early"):
+            self.beat("judging", job, force=True)
+            self.judge(job, p)
+            self.close(job, "done", job.get("early", ""))
+            self.tidy(job["commit"])
+            return
+        job["tries"] = 0 if asked or job["done"] > before else job.get("tries", 0) + 1
+        if job["tries"] >= TRIES:
+            self.close(job, "failed", f"stopped {TRIES} times without getting anywhere: "
+                       + (tail[-1] if tail else "no output"))
+            return
+        self.store.save_state(job)
+        self.say(f"{job['id']} at {job['done']}/{job['units']}, goes on later")
+
+    def judge(self, job: dict, p: dict) -> None:
+        cand = [self.store.root / d for d in job["results"]]
+        out, text = {}, [f"# {p['title']}: {job['name']}", ""]
+        limit = max((float(x) for n, x in p.get("looks", []) if n <= job["done"]), default=V.ALPHA)
+        for name in job["against"]:
+            base = self.store.results(name, job["protocol"])
+            if not base:
+                continue
+            try:
+                # The looks are planned for the first baseline; others get the plain limit.
+                v = V.judge(p["measure"], base, cand, limit if not out else V.ALPHA)
+            except (ValueError, SystemExit, OSError) as e:
+                self.say(f"{job['id']}: no verdict against {name}: {e}")
+                out[name] = {"call": "none", "text": f"Couldn't compare: {e}", "lines": []}
+                continue
+            out[name] = v.to_json()
+            text += [V.markdown(f"Against {name}", v), ""]
+            self.say(f"{job['id']} against {name}: {v.text}")
+        if out:
+            write_json(self.store.home / "verdicts" / f"{job['id']}.json", out)
+            (self.store.home / "verdicts" / f"{job['id']}.md").write_text(
+                "\n".join(text), encoding="utf-8")
+
+    def tidy(self, commit: str) -> None:
+        """Remove a frozen copy no waiting job needs. (git refuses if a file in it changed.)"""
+        path = self.store.home / "code" / commit
+        if path.exists() and not any(j["commit"] == commit and j["status"] in OPEN
+                                     for j in self.store.jobs()):
+            try:
+                git("worktree", "remove", str(path), cwd=self.store.root)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+                self.say(f"couldn't remove {path}: {getattr(e, 'stderr', e)}")
+
+
+def judge_again(store: Store, jid: str) -> dict:
+    """Recompute a finished job's verdicts, e.g. now that another baseline has been played."""
+    job = store.job(jid)
+    if job["status"] != "done":
+        raise ValueError("it hasn't finished")
+    r = Runner(store)
+    r.judge(job, r.protocol(job))
+    return store.verdicts(jid)
+
+
+def end_orphan(pid: int, home: Path) -> None:
+    """End an eval whose runner died, if that process id still is one of ours."""
+    if sys.platform != "win32":
+        return
+    q = f"(Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}').CommandLine"
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", q], capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL)
+    if str(home / "code").lower() in r.stdout.lower() and "eval.run_" in r.stdout:
+        subprocess.run(["taskkill", "/PID", str(int(pid)), "/T", "/F"], capture_output=True)
+
+
+def start_runner(home: Path = HOME) -> None:
+    """In the background, apart from this process: it keeps going when the terminal or the
+    dashboard closes."""
+    home.mkdir(parents=True, exist_ok=True)
+    flags = 0
+    if sys.platform == "win32":
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+    with open(home / "runner.log", "a", encoding="utf-8") as log:
+        subprocess.Popen([sys.executable, "-u", "-m", "eval.evalq", "run"], cwd=ROOT,
+                         stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=flags,
+                         start_new_session=sys.platform != "win32")
+
+
+# --------------------------------------------------------------------------- overview, CLI
+
+def minutes_left(job: dict, protocol: dict) -> float:
+    """From this job's own pace once it has one, else the protocol's estimate."""
+    each = 60 * protocol["minutes"] / protocol["units"]
+    if job["done"] >= 3:
+        each = job["seconds"] / job["done"]
+    return max(job["units"] - job["done"], 0) * each / 60
+
+
+def overview(store: Store) -> dict:
+    """Everything the page shows."""
+    runner, settings = store.runner(), store.settings()
+    jobs, eta = [], time.time()
+    for j in store.jobs():
+        p = store.conf["protocol"].get(j["protocol"])
+        if p is None:
+            continue
+        j |= {"title": p["title"], "unit": p["unit"], "verdicts": store.verdicts(j["id"]),
+              "blocked": runner.get("blocked", {}).get(j["id"], "")}
+        if j["status"] in OPEN:
+            j["minutes_left"] = minutes_left(j, p)
+            if not j["hold"]:
+                eta += 60 * j["minutes_left"]
+                j["eta"] = eta
+        jobs.append(j)
+    return {"runner": runner, "settings": settings, "jobs": jobs,
+            "protocols": list(store.conf["protocol"].values()),
+            "plans": list(store.conf["plan"].values()),
+            "fighters": [{"id": f["id"], "policy": f["policy"],
+                          "has": [p for p in store.conf["protocol"] if store.results(f["id"], p)]}
+                         for f in store.conf["fighter"].values()]}
+
+
+def text_overview(store: Store) -> str:
+    o = overview(store)
+    r, s = o["runner"], o["settings"]
+    state = r.get("state", "-") if r["alive"] else \
+        "not running (start it: python -m eval.evalq start)"
+    lines = [f"runner: {state}"
+             + (" | the game is yours (`resume` hands it back)" if s["paused"] else "")]
+    if r["alive"] and r.get("needs_you"):
+        lines.append(f"NEEDS YOU: {r['needs_you']}")
+    for j in o["jobs"]:
+        more = j.get("reason") or j["blocked"] or ("on hold" if j["hold"] else "")
+        if j["status"] in OPEN:
+            more = f"about {j['minutes_left'] / 60:.1f} h left" + (f"; {more}" if more else "")
+        lines.append(f"  {j['status']:8} {j['id']}  {j['done']}/{j['units']} {j['unit']}"
+                     + (f"  ({more})" if more else ""))
+        lines += [f"           against {n}: {v['text']}" for n, v in j["verdicts"].items()]
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description="Queue of standard evals (eval/protocols.toml)")
+    sub = ap.add_subparsers(dest="cmd")
+    a = sub.add_parser("add", help="queue a protocol or a plan for a policy")
+    a.add_argument("what", help="smoke, gauntlet, endless, or candidate (all three)")
+    a.add_argument("policy", help="runs/<run>[/best.npz], or a fighter's id (v25)")
+    a.add_argument("--beams", action="store_true")
+    a.add_argument("--shield", action="store_true")
+    a.add_argument("--against", nargs="*", help="fighters to compare with (default: all)")
+    a.add_argument("--units", type=int, help="play another amount than the protocol says")
+    sub.add_parser("status")
+    sub.add_parser("run", help="the runner, in this terminal")
+    sub.add_parser("start", help="the runner, in the background")
+    g = sub.add_parser("give", help="the game is yours after the current run")
+    g.add_argument("--now", action="store_true", help="right away: the current run is lost")
+    sub.add_parser("resume", help="hand the game back to the queue")
+    for name in ("up", "down", "hold", "release", "remove", "judge"):
+        sub.add_parser(name).add_argument("job")
+    args = ap.parse_args(argv)
+    store = Store()
+    try:
+        if args.cmd == "add":
+            for j in store.add(args.what, args.policy, [o for o in OPTIONS if getattr(args, o)],
+                               args.against, args.units):
+                print(f"queued {j['id']} (code {j['commit']})")
+            if dirty := uncommitted():
+                print(f"NOTE: it plays the last commit, without the edits in {', '.join(dirty)}")
+        elif args.cmd == "run":
+            lock = socket.socket()
+            if sys.platform == "win32":
+                lock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            try:
+                lock.bind(("127.0.0.1", LOCK_PORT))
+            except OSError:
+                raise SystemExit("a runner is already going") from None
+            try:
+                Runner(store).run()
+            except KeyboardInterrupt:
+                pass
+        elif args.cmd == "start":
+            if store.runner()["alive"]:
+                raise SystemExit("a runner is already going")
+            start_runner()
+            print(f"runner started; its log: {HOME / 'runner.log'}")
+        elif args.cmd == "give":
+            store.give(args.now)
+        elif args.cmd == "resume":
+            store.resume()
+        elif args.cmd in ("up", "down"):
+            store.move(args.job, -1 if args.cmd == "up" else 1)
+        elif args.cmd in ("hold", "release"):
+            store.edit(args.job, hold=args.cmd == "hold")
+        elif args.cmd == "judge":
+            judge_again(store, args.job)
+        elif args.cmd == "remove":
+            store.remove(args.job)
+    except (ValueError, KeyError) as e:
+        raise SystemExit(f"{args.cmd}: {e}") from None
+    if args.cmd not in ("run", "start"):
+        print(text_overview(store))
+
+
+if __name__ == "__main__":
+    main()

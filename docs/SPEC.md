@@ -220,12 +220,20 @@ Coordinates are in **tile units** (1 tile = 40 world units, measured in spike 6;
 | `tiles` | egocentric 15×9 window centered on the player, one-hot channels: out-of-bounds or wall, rock (bomb-only), shootable obstacle (poop, fireplace), pit, spikes, door (open), door (closed), pressure plate (unpressed) | (9, 15, C) |
 | `room` | room shape one-hot, `is_clear`, `ambush_active`, time in room (normalized) | vector |
 
-Exact feature lists, slot counts and normalization constants live in `bridge/schema.py` (schema v7). Beyond the table above, it adds:
+Exact feature lists, slot counts and normalization constants live in `bridge/schema.py` (schema v8). Beyond the table above, it adds:
 - player: `tile_dx`, `tile_dy`, the player's position inside its tile in [−0.5, 0.5] (v2). The tile window snaps to whole tiles while the player moves smoothly, so without this the policy can't line up with gaps.
 - enemies: `is_intangible` (`EntityCollisionClass` 0: burrowed, submerged, and similar).
 - projectiles: `tca` (time to closest approach, normalized by a 30-update horizon) and `dca` (distance at closest approach). Sorting puts projectiles that will pass within 2 tiles first, by `tca`, then the rest by distance.
 - hazards: `is_creep`/`is_laser`/`is_bomb`, position, direction (cos, sin), length, radius and `age` (v3). Bombs include troll bombs and the player's own (both hurt the player). Vanilla has no fuse getter, so a bomb carries its age (`Entity.FrameCount`) and an assumed blast radius (`BOMB_BLAST_RADIUS` × `RadiusMultiplier`; [VERIFY] the 75-unit default against explosion damage events).
 - `active_item`: the raw item id, as a separate int for an embedding.
+
+**v8 (2026-12-23): what one observation can't show** (task T6; `bridge/tracks.py` keeps the memory, `sim/env.py` `track` mirrors it).
+- player: `explosive_tears` (Ipecac-like tears, or Dr. Fetus and Epic Fetus: they hurt him up close).
+- enemies: `state_time` (updates since the attacking, jumping, intangible or invulnerable flags last changed, / 60); `beam_pending`, `beam_dx`, `beam_dy`, `beam_cos`, `beam_sin`: a beam being charged, its nearest point to the player and its direction, for the emitters in `BEAM_EMITTERS`, which fix their line when the charge starts (`docs/spikes.md` "Beams known ahead"). Once it fires it is a hazard row.
+- hazards: `creep_hurts` (0 for the kinds that only slow or slide).
+- tiles: `spikes_down` and `spikes_flip` (time to the next flip, once one was seen) for retracting spikes. The `spikes` channel still marks them in both states.
+- **Appended features no longer cost a retrain.** `FEATURES_ADDED` in `schema.py` lists what each version added to every group, and `policy_net.load` gives an older policy zero weights for them. v13, v22 and v25 play exactly as before under v8 (12,000 logged steps: same action every time). Changed or removed features still refuse to load.
+- The raw message is unchanged apart from optional fields (mod 0.3.7: `explosive`, and `pts`, points along bent lasers), so the mod still reports v = 7.
 
 **v7 (2026-12-20): a walking-path hint.** Four player features appended after `homing_tears`: `path_dx`, `path_dy` (the unit direction of the first step on the shortest 8-way walking path to the nearest enemy's tile, no corner cutting, over the tiles a walker can enter), `path_dist` (that path's length in tiles / `PATH_DIST_SCALE` 20, clipped at 1) and `path_none` (1 when no enemy is reachable, with dx = dy = 0 and dist = 1). One implementation, `bridge/pathing.py`, written against `xp`, serves the encoder (NumPy) and the sim (JAX, a fixed `PATH_ITERS` = 64 relaxation sweeps). Why: in the game the policies circle and shoot at random when the nearest enemy is behind rocks or far away, and the 13×7 tile window can't show the way. Only appended player features changed, so v6 policies load on v7 (`schema.PLAYER_FEATURES_ADDED`, `policy_net.upgrade`: zero weights and identity stats for the new inputs, so they act exactly as before) and the bridge accepts mods reporting schema 6 or 7. Datasets on v6 must be rebuilt (`train.dataset` encodes from the raw logs).
 
@@ -262,7 +270,7 @@ Kept raw-only on purpose:
 Raw-message details the encoder relies on:
 - `Room:GetGridPosition(0)` is the **center** of tile 0: in the first M1 recording `GetTopLeftPos()` was exactly `g0 + (20, 20)` in every room (1×1, 2×2, L-shaped).
 - Pressure plate `State`: 0 unpressed, 3 pressed (seen changing 0→3 when stepped on).
-- [VERIFY] Creep `Size` approximates its radius (observed sizes 4.7–20). On/off spikes are encoded as spikes in both states; their `State` is 0 up, 1 down (docs/spikes.md). Encode "up now" and "time to flip" at the next schema bump, with cycling spikes in the sim.
+- [VERIFY] Creep `Size` approximates its radius (observed sizes 4.7–20). On/off spikes are encoded as spikes in both states; their `State` is 0 up, 1 down (docs/spikes.md). Since v8, `spikes_down` and `spikes_flip` say when they are safe.
 
 The mod sends the room grid (types, states, collision classes) only when it changes; the encoder keeps the last one.
 
@@ -505,6 +513,7 @@ Projectile speed and size, enemy speeds, fire rates, emitter parameters, enemy c
 ### 12.3 PPO in the sim
 - PureJaxRL-style, fully jitted, with thousands of parallel environments.
 - Initialized from BC weights, with a KL penalty toward the BC policy that is annealed toward zero.
+- Room sequences (sim v1.15, `train/configs/ppo-seq.toml`): an episode is 3-8 rooms with the same player, so a hit costs him in the rooms after it (§16 M5).
 - Curriculum: few or slow enemies → dense rooms → boss-like encounters. Driven by success-rate thresholds.
 
 ### 12.4 DAgger / takeover
@@ -572,6 +581,80 @@ Every policy is compared against (a) the scripted baseline combat bot (M2) and (
 | Stuck / door fails / timeouts | 0 / 0 / 0 |
 
 A single 10-seed run can't rank two policies: the same code scored 6/10 and 2/10. Compare at least 3 runs per policy with `python -m eval.aggregate` (Fisher exact test on success, permutation test on hits per room, per-seed table). Room suites are compared room by room instead (`eval/paired.py`, 2026-12-22): sign-flip test and 95% interval on the per-room differences. Against 11/30, a policy needs about 20/30 to be clearly better on success, so the room suite (§14.1) carries most of the comparison.
+
+### 14.4 Standard evals and the eval queue (2026-12-23)
+
+**Built:** the health budget (V1), the gauntlet (V2), same-seed evals (V3), the queue with its protocols and dashboard page (V8). Still a plan: late starts (V4), item trials (V5), the planner's tests (V7).
+
+**How evals run now.** There is one game, and evals, takeovers and test sessions compete for it. So:
+- *One queue has the game* (`eval/evalq.py`, the dashboard's Queue page). It plays a frozen copy of the code, picks up where it stopped after an interruption, gets the game going again after a prompt, and says when it needs a person. "Give me the game after this run" frees it without losing anything.
+- *Three standard protocols* (`eval/protocols.toml`), each with its size and decision rule written down before it's played: room check (30 min), gauntlet (75 min), endless (up to 19 h). `candidate` runs all three and drops a policy that comes out clearly worse at any step, so most candidates cost two hours, not a day.
+- *Verdicts are computed, not eyeballed* (`eval/verdict.py`): better, worse, or no clear difference with the range the true one is likely in.
+- *Sizes come from a calculation* (`eval.power`), not from when somebody stopped the last one. 75 endless runs on shared seeds show a difference of about 0.6 stages; 50 show 0.7, 100 show 0.5 for another 6 hours. 40 gauntlets show about 0.9 rooms (resampling real rooms-wide rooms: v22 4.1 rooms of 8, v25 5.3).
+
+**The strategy layer in evals.** Full runs play with it by default (bombs, items, shops, special rooms: §10.1.4). A results row says so (`abilities`; none before 2026-12-23), and a verdict refuses to compare a side with it to one without, since that wouldn't be about the fighter. The queue's endless runs leave it off (`abilities = false`), as in v22's and v25's runs. To switch, play the baselines with it first. The planner's own test (V7) compares `--arm a=<policy> --arm b=<policy>+no-abilities`.
+
+**When something new needs measuring,** add a `[[protocol]]`: the question it decides, a suite that exercises the new part, the one measure that decides, and a size from `eval.power`. The queue, the page and the verdicts then handle it. If the measure is new, add its judge to `eval/verdict.py`. Retire a suite when most of its rooms always come out the same, as rooms-wide's normal rooms do.
+
+**Why change.** What the past evals showed (numbers and method: `docs/spikes.md` "What past evals could show"):
+
+| Finding | So |
+|---|---|
+| Rooms-wide is saturated: over 18 runs of 6 policies, 37 of 60 rooms were always cleared and 3 never. Hits in its normal rooms haven't moved since v19 (1.17-1.29); only boss rooms did (3.67 → 2.83) | It can catch a regression, not show progress |
+| It refills his health before every room | It can't show what sequence training is for |
+| Stage reached needs a change of about 0.8 stages to show with 53 runs a side | Confirm with it; don't steer by it |
+| Fights on stage 3+ cost about twice the health of those on stages 1-2 | Hits per room punishes a bot for getting further. Compare stage by stage |
+| Two endless baselines went stale because the controller changed between them (v22's first 100 runs, v24's 28) | Both sides play the same code, and the same seeds |
+| Every sim gain since v20 was larger than the real one. Half of v25's 8-room sim runs end on the time limit; in the real game 0 of its 29 failed rooms did | Sim scores choose what to try in the game, never what to adopt. Find out what times out there (T13) |
+
+**The idea: a health budget** (`python -m eval.budget <results> [--vs <later>]`). How far a run gets is the health he starts with, plus what he finds, minus what fights and mistakes cost. Each part of the bot owns one line, and is judged on that line first:
+
+| Part | Its line | Baseline (v22, `4239959`) |
+|---|---|---|
+| Fighter (seq policies) | Half hearts lost per fight, at a fixed mix of stages; boss fights apart | 0.44 normal, 1.55 boss |
+| Controller | Half hearts lost outside fights, per 10 rooms | 0.29 |
+| Planner | Half hearts gained per floor, minus what its errands cost | 2.7 gained |
+| Everything together | Stage reached, rooms per run | 3.13; 47 |
+
+It separates the parts: between v22's two endless evals only the controller changed, and only its line moved much (0.60 → 0.29, p = 0.001; fights 0.46 → 0.44, p = 0.61).
+
+A survival model fitted to the logs (S12's run simulator) turns the lines into an expected stage. If the lines improve and the stage doesn't, the model is missing something, and that is worth knowing.
+
+**The ladder.** Each rung is cheaper than the next and can only stop a candidate; the last one adopts it.
+
+| Rung | What | Cost | Passes if |
+|---|---|---|---|
+| 0. Sim | `train.sim_eval --sequence 8`: deaths and hits per room, time limits apart | minutes, no game | Better than the default |
+| 1. Room check (`smoke`) | Rooms-wide, 1 run | 30 min | Not clearly worse, normal and boss rooms apart |
+| 2. Gauntlet (`gauntlet`) | 40 fixed runs of 8 rooms in the real game, health carried over, from 3 hearts: the sim's test, for real. Stages 1, 2, 2, 3, 4, 4, 5, then a boss on 5; 9 items on the way; rooms no other suite uses | about 75 min (estimate) | Not clearly worse in rooms cleared, paired by gauntlet |
+| 3. Endless (`endless`) | The seeds the default played, same controller code | 9-15 min a run, up to 75 | See "Deciding" |
+
+**Seq policies.**
+- *Same seeds:* `ppo-seq1` replays v25's 75 seeds. Only the encoder and policy code changed since v25's run, and older policies act the same under it, so v25's half needn't be played again.
+- *Behaviour check:* does he take fewer risks when it matters? Share of fight steps within 1.5 tiles of an enemy, by health at the start of the fight. v22 already does this a little: 10.6% at 3 half hearts or less, 15.4% at 7 or more. Sequence training should lower both, and widen the gap. (Both are lines of the health budget.) If only the first room of a gauntlet improves, it learned something else.
+- *The gauntlet mirrors the sim's test,* so it also tells whether the sim ranks policies correctly (T7's question).
+
+**Late starts (V4).** Only 19% of v22's runs reach stage 5, so endless says little about late floors. Start runs at stage 4 or 5 with the items and health of real runs that got there, taken from the logs. Same seeds for both sides. Never mixed with stage-1 starts. Setting his health needs a mod command [VERIFY].
+
+**Planner.**
+1. *Offline first:* replay the logs through the decision log (S10). List what it would do differently, and read the 20 most costly differences by hand.
+2. *Does it work at all:* one session per new button press or errand, judged by its own count (hearts fetched, tinted rocks opened, D6 kept).
+3. *Two questions for one set of runs:* play each seed four ways, {v25, seq1} x {planner off, on}, in shuffled order. Every run then counts for both questions, and it shows whether they add up: a careful fighter may gain less from extra hearts. 25 seeds = 100 runs. Only after step 2, and only if seq1 passed rung 2; otherwise planner on against off with v25.
+4. *What it costs:* hits on errands, time per floor, keys and bombs left. The planner's target of 2 more half hearts per floor is a 60% rise, which about 20 runs a side should show.
+
+**Charge items: item trials (V5).** The same 20 rooms, 3 times each, with and without the item; nothing else differs.
+- *Arms:* normal tears; item held without a release rule; item with the rule (C11 or T11). The middle one shows whether the rule or the item helps.
+- *Measure:* time to clear (repeats vary by about 26%, so 20 x 3 shows a 13% change), half hearts lost, share of the time it sat fully charged, share of releases that hit.
+- *Take it off the blocklist* when the rule clears faster than normal tears and doesn't lose more health. With 60 rooms a side only a large rise in damage would show, so watch it in endless too.
+- *Also for the planner:* the same trial on any item gives a measured value for `item_values.toml`, 15-20 minutes each. Start with the items he sees most and whose value is least certain.
+
+**A human reference (V6).** The user plays the gauntlets once (`eval.run_rooms --human --suite eval/suites/gauntlet.toml`; it's logged to `data/human`, which no training set reads). The gap to the bot per kind of room says where training still pays; rooms where the user loses as much aren't worth chasing.
+
+**Deciding.**
+- Write down the main number, the number of runs and the looks *before* starting. For endless: 75 seeds, with looks at 25 (stop at p < 0.0005) and 50 (p < 0.014) and the last test at p < 0.045, which together keep false alarms at 5%. It also stops at 50 if the candidate isn't ahead: its chance of still ending up clearly better is about 3%. Past evals were stopped when the game was needed, which is fine for freeing the game but not for calling a winner.
+- *Adopt* when the part's own line improves and stage reached isn't worse. *Keep the default* when neither moves: several "not clearly better" adoptions in a row can drift.
+- Always also compare with a fixed reference (v22 until seq1 is decided).
+- *Fresh rooms:* rooms-wide has judged every version since v13. Make the gauntlets from rooms it doesn't use, and draw new ones about every 5 adopted versions.
 
 ---
 
@@ -930,7 +1013,19 @@ The v1.11 sim only had axis chargers: wander, then charge when lined up within ~
   With the four probabilities at 0 the sim reproduces v1.13 exactly (fingerprint of 256 rooms x 150 random steps). v24 `best.npz` on 512 rooms: v1.13 82.4% clears / 1.37 hits, v1.14 77.0% / 1.56.
 
   v25 = v24's best + 1.2B steps on v1.14, everything else as in v24, so a difference is the mechanics'.
+  **Sim, 1,024 rooms (clears / hits; v25, v24, v22):** v1.14 79.3% / 1.24, 76.7% / 1.41, 73.7% / 1.55; v1.13 81.8% / 1.15, 81.0% / 1.27, 77.7% / 1.46; one boss 74.0% / 1.73, 72.5% / 1.87, 67.3% / 2.09.
+  **Real game, rooms-wide (3 runs, all 60 rooms; `eval/baselines/rooms-wide-ppo-v25/`): not clearly better.** v25 151/180, bosses 20/36, 1.53 hits per room; v24 148 / 17 / 1.57; v22 147 / 17 / 1.59. Paired against v22: clears p = 0.54, hits p = 0.59; hits per boss room 3.17 → 2.83 (p = 0.044, one of six measures). The added mechanics' own hits barely moved: lasers 60 → 54, explosions 16 → 15. v25 is the default from 2026-12-23 (user's decision: at least level everywhere, best numbers); v22 stays the fixed reference for comparisons, and 100 floor runs of each on the same code decide whether it holds.
+  **v24 on random-seed floors** (28 of 100 seeds, stopped to free the game): mean stage 3.29, 12 of 28 reached stage 4, none stuck; v22's 100 runs 2.50, 15 of 100, 12 stuck (p = 0.004). The controller code changed in between, so this isn't the fighter alone.
   **Held for its own test: training on a sequence of rooms with HP carried over.** It changes the episode length, the discount and what a hit costs all at once, so in v25 nobody could tell it from the mechanics; v23 showed that raising the price of hits alone costs clears. It should be judged on floors (`endless.toml`), not on single rooms.
+- **Sim v1.15: room sequences** (2026-12-23, tasks T2 and T6; first trained as `ppo-seq1-600m`, result below).
+  - `seq_rooms = [3, 8]` in `[sim]`: on a clear the next room starts with the same health, stats and active item (one charge more). Death or the time limit ends the run. Between rooms he finds 1-4 half hearts with probability 0.14, as logged (`docs/spikes.md` "Health between fights"). The default (1, 1) is one room per episode, as before.
+  - `train/configs/ppo-seq.toml`: `max_steps` 1800 (120 s a room, the game evals' limit; was 60 s), `gamma` 0.997 (looks about 22 s ahead, not 7), `value_warmup` 20 (only the value head learns for 20 updates, since v25's values assume the old horizon). `best.npz` is picked by rooms cleared on fixed runs of 8 rooms from 3 hearts, also as `train.sim_eval --sequence 8`.
+  - **Before training, 1,024 runs of 8 rooms (rooms cleared / all 8 / died / hits per room):** v25 3.08 / 14% / 36% / 1.16; v24 2.79 / 10% / 46% / 1.32; v22 2.33 / 6% / 47% / 1.54. The rest, about half of the runs, ended at a room's 120 s limit: at about 9% of rooms not finished in time, eight in a row rarely go through.
+  - With T6's features: retracting spikes in 5% of rooms (together or in a wave), explosive tears in 3% of episodes, and the pending beams of the triggered emitters.
+  - With `spike_cycle_prob` and `explosive_prob` at 0 and one room per episode it reproduces v1.14 exactly (256 rooms x 150 random steps).
+  - **`ppo-seq1-600m` (v25's best + 600M steps on sequences): not better than v25 in the sim, so it stops at rung 0 (§14.4) and gets no game time.** 1,024 runs of 8 rooms (seq1, v25): 2.98 / 3.08 rooms cleared, 33.5% / 36.4% died, 1.15 / 1.16 hits per room, and 53.5% / 49.6% ended on the time limit. 1,024 single rooms: 73.5% / 77.8% cleared, 1.26 / 1.29 hits, 8.9% / 8.4% died, 17.6% / 13.8% out of time. So health lost is level, and it runs out of time more often. The 3.47 rooms in its training log (v25: 3.27 on the same 256 runs) was the best of 46 checkpoints on few runs, not a gain. Next: why sim rooms run out of time (T13), before training on sequences again.
+- **Beam reflex, `--beams`** (2026-12-23, task T9; `agent/beams.py`, opt-in). While an emitter charges, it keeps the policy's move as long as he can still get off the line in time, and otherwise plays the closest move that does. Replaying 87 logged charges with v22 and the fitted physics, a beam touches him in 31 without it and 10 with it (39 in the log itself); it changes 2-5% of the moves during most charges, and other contacts don't rise. Not for homing beams (Vis Versa). Not yet confirmed in the game. A policy trained on v8 sees the line itself, so the reflex should become unnecessary.
+- **Large rooms with passive enemies (r029, task T10): solved by sim v1.4.** v12 needed 55-120 s, v13 83-109 s, v14 22-33 s and v15 26-31 s with no hits (scripted 39-45 s). Later policies never played that suite, but clear the big rooms of rooms-wide in 26-33 s on average (v22 81%, v24 86%, v25 81% cleared).
 
 Open: whether fine-tuning PPO policies with BC on corrections helps at all, or corrections should only steer which sim mechanics to add; anchor and correction weights; takeover in full-floor play (it would make mid-level hits human too).
 

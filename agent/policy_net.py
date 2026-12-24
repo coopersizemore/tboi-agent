@@ -56,6 +56,10 @@ from bridge import schema as S
 
 ENTITY_SETS = ("enemies", "projectiles", "hazards")
 VECTOR_KEYS = ("player", "room")
+# Groups that `upgrade` can widen, with the code's features.
+_GROUPS = {"player": S.PLAYER_FEATURES, "enemies": S.ENEMY_FEATURES,
+           "projectiles": S.PROJECTILE_FEATURES, "hazards": S.HAZARD_FEATURES,
+           "tiles": S.TILE_CHANNELS}
 FORMAT = "tboi-policy-v1"
 
 
@@ -293,7 +297,7 @@ def save(path: Path | str, params: dict, stats: dict, arch: Arch, meta: dict | N
 
 def load(path: Path | str) -> tuple[dict, dict, Arch, dict]:
     """-> (params, stats, arch, descriptor). A policy from an older schema whose only
-    changes since are appended player features (`schema.PLAYER_FEATURES_ADDED`) is
+    changes since are features appended to a group (`schema.FEATURES_ADDED`) is
     upgraded: zero weights and identity stats for the new inputs, so it computes exactly
     what it did. Any other schema difference is refused."""
     with np.load(path) as z:
@@ -307,25 +311,41 @@ def load(path: Path | str) -> tuple[dict, dict, Arch, dict]:
         if not S.policy_loadable(v):
             raise ValueError(f"{path} was trained on schema v{v}, "
                              f"code is v{S.SCHEMA_VERSION}: retrain")
-        steps = range(int(v) + 1, S.SCHEMA_VERSION + 1)
-        params, stats = upgrade(params, stats, [f for s in steps
-                                                for f in S.PLAYER_FEATURES_ADDED[s]])
+        params, stats = upgrade(params, stats, int(v))
         desc = {**desc, "upgraded_from": v, "schema_version": S.SCHEMA_VERSION}
     return params, stats, Arch.from_dict(desc["arch"]), desc
 
 
-def upgrade(params: dict, stats: dict, added: list[str]) -> tuple[dict, dict]:
-    """Make room for player features appended at the end of PLAYER_FEATURES: zero rows in
-    the first dense layer (player features come first in its input), mean 0 / std 1."""
-    n_new = len(S.PLAYER_FEATURES)
-    n_old = n_new - len(added)
-    if tuple(S.PLAYER_FEATURES[n_old:]) != tuple(added) or stats["player/mean"].shape[0] != n_old:
-        raise ValueError("policy doesn't match the features it would be upgraded past")
-    w = params["vec/w"]
-    params = {**params, "vec/w": np.concatenate(
-        [w[:n_old], np.zeros((len(added), w.shape[1]), w.dtype), w[n_old:]], 0)}
-    n = len(added)
-    stats = {**stats,
-             "player/mean": np.concatenate([stats["player/mean"], np.zeros(n, np.float32)]),
-             "player/std": np.concatenate([stats["player/std"], np.ones(n, np.float32)])}
+def upgrade(params: dict, stats: dict, version: int) -> tuple[dict, dict]:
+    """Make room for the features appended to each group after schema `version`: zero rows
+    where each group first meets the network, mean 0 / std 1 in its input stats."""
+    added = {k: [f for v in range(version + 1, S.SCHEMA_VERSION + 1)
+                 for f in S.FEATURES_ADDED[v].get(k, ())] for k in _GROUPS}
+    params, stats = dict(params), dict(stats)
+
+    def insert(name: str, at: int, n: int, every: int | None = None) -> None:
+        """n zero rows before input `at` of params[name], repeated for each block of `every`."""
+        w = params[name]
+        blocks = [w] if every is None else np.split(w, w.shape[0] // every)
+        zero = np.zeros((n, w.shape[1]), w.dtype)
+        params[name] = np.concatenate([x for b in blocks for x in (b[:at], zero, b[at:])], 0)
+
+    for k, features in _GROUPS.items():
+        new = added[k]
+        n_old = len(features) - len(new)
+        if tuple(features[n_old:]) != tuple(new):
+            raise ValueError(f"the features added to {k} aren't its last ones")
+        have = (stats[f"{k}/mean"].shape[0] if k != "tiles"
+                else params["conv0/w"].shape[0] / 9)
+        if have != n_old:
+            raise ValueError("policy doesn't match the features it would be upgraded past")
+        if not new:
+            continue
+        if k == "tiles":                      # conv0 sees 9 tiles, channel by channel each
+            insert("conv0/w", n_old, len(new), every=n_old)
+            continue
+        # The player's features come first in `vec`'s input, the room's after them.
+        insert("vec/w" if k == "player" else f"{k}/0/w", n_old, len(new))
+        stats[f"{k}/mean"] = np.concatenate([stats[f"{k}/mean"], np.zeros(len(new), np.float32)])
+        stats[f"{k}/std"] = np.concatenate([stats[f"{k}/std"], np.ones(len(new), np.float32)])
     return params, stats

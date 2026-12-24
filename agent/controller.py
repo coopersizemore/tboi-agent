@@ -39,6 +39,7 @@ class AgentController(Controller):
         self.policy = policy or ItemPolicy.load()
         self.rng = random.Random(seed)
         self.world = World()
+        self.abilities = abilities
         use = ItemUser() if abilities else None
         self.decider = Decider(chooser or (ValueChooser() if use else RulesChooser()))
         self.room = RoomController(self.policy, seed, combat=combat, use=use,

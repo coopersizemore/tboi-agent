@@ -61,6 +61,8 @@ POLICY = [
           help="fight with a trained policy instead of the scripted combat bot"),
     Param("sample", "--sample", "flag", False,
           help="with a policy: sample actions instead of taking the most likely"),
+    Param("beams", "--beams", "flag", False,
+          help="with a policy: step off the line of a beam that is being charged"),
 ]
 GAME_QUICK = [["mode record", "mode record"], ["mode control", "mode control"]]
 TAKEOVER_QUICK = [["takeover on/off", "takeover"]]
@@ -131,6 +133,11 @@ COMMANDS: list[Command] = [
         params=[
             Param("suite", "--suite", "str", "eval/suites/basement.toml", source="suites"),
             Param("seeds", "--seeds", "int", 0, help="only the first N seeds (0 = all)"),
+            Param("seeds_from", "--seeds-from", "multi", [], source="evals",
+                  help="play the seeds of these earlier evals"),
+            Param("arm", "--arm", "lines", "", repeat_flag=True,
+                  help="instead of a policy: one NAME=POLICY[+beams] per line. Each plays every "
+                       "seed"),
             Param("harvest", "--harvest", "int", 0, help="harvest N seeds into the suite"),
             *POLICY,
             Param("no_abilities", "--no-abilities", "flag", False,
@@ -272,6 +279,33 @@ COMMANDS: list[Command] = [
         ],
         outputs="<first results dir, of vs if given>/run_report.md"),
     Command(
+        "budget", "Health budget", "Data",
+        "Full runs split by who is responsible: health lost in fights (fighter), outside them "
+        "(controller), found (planner). With vs: what changed, pair by pair on shared seeds.",
+        module="eval.budget",
+        params=[
+            Param("results", None, "multi", [], source="evals", required=True),
+            Param("vs", "--vs", "multi", [], source="evals", help="later runs to compare"),
+        ]),
+    Command(
+        "gauntlet", "Gauntlet score", "Data",
+        "Runs of 8 rooms on one health bar: rooms cleared and health lost. Play it with Room "
+        "eval on eval/suites/gauntlet.toml (tick 'human' to set the mark yourself).",
+        module="eval.gauntlet",
+        params=[
+            Param("results", None, "multi", [], source="evals", required=True),
+            Param("vs", "--vs", "multi", [], source="evals", help="later evals to compare"),
+        ]),
+    Command(
+        "power", "How much to play", "Data",
+        "The smallest difference an eval of each size can show, and its cost. For sizing a new "
+        "protocol in eval/protocols.toml.",
+        module="eval.power",
+        params=[
+            Param("results", None, "multi", [], source="evals", required=True),
+            Param("vs", "--vs", "multi", [], source="evals", required=True),
+        ]),
+    Command(
         "ledger", "Checkpoint ledger", "Data",
         "Every policy (parent, data, sim eval) and its pooled real-game results per "
         "challenge set, with the sim/real ranking from the latest train.sim_eval.",
@@ -330,6 +364,8 @@ COMMANDS: list[Command] = [
             Param("rooms", "--rooms", "int", 1024),
             Param("set", "--set", "lines", "", repeat_flag=True,
                   help="one sim.KEY=VALUE per line"),
+            Param("sequence", "--sequence", "int", None,
+                  help="runs of N rooms from 3 hearts instead, health carried over"),
             Param("no_save", "--no-save", "flag", False,
                   help="don't save the table to eval/sim_evals/"),
         ],

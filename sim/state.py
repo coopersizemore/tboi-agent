@@ -38,6 +38,8 @@ class State(NamedTuple):
     pl_path: Array        # (4,) schema v7 path_dx, path_dy, path_dist, path_none
     pl_pdist: Array       # () float32 walking path to the nearest enemy, tiles (pathing.FAR: none)
 
+    pl_explosive: Array   # () bool: tears explode where they end, hurting the player (v1.15)
+
     # Enemies [E_MAX].
     en_alive: Array       # bool
     en_arch: Array        # int32 archetype id
@@ -115,6 +117,13 @@ class State(NamedTuple):
     en_cling: Array       # int32 wall it clings to (config.CLING_*), -1 = none (v1.14)
     en_crawl: Array       # bool: a clinger that wanders and attacks on a timer
 
+    # What an observer has seen of each enemy so far (schema v8; bridge/tracks.py, `env.track`).
+    en_born: Array        # int32 frame it appeared
+    en_code: Array        # int32 bits: attacking, jumping, intangible, invulnerable; -1 = new
+    en_since: Array       # float32 updates since `en_code` last changed
+    en_baxis: Array       # (E, 2) axis nearest the player when the attack was first seen
+    en_fired: Array       # bool: a beam has come out of it during this attack
+
     # Enemy projectiles [P_MAX].
     pr_alive: Array
     pr_pos: Array         # (P, 2)
@@ -160,6 +169,9 @@ class State(NamedTuple):
     creep_slow: Array     # () float32 top-speed multiplier on slowing creep (per room)
 
     # Episode.
+    rooms_left: Array     # () int32 rooms left in the sequence, this one included
+    frame0: Array         # () int32 `frame` at reset
+    spike_phase: Array    # (H, W) int32 even, retracting spikes (config.spikes_up)
     frame: Array          # () int32 game updates since the room started
     steps: Array          # () int32 decision steps
     room_hp: Array        # () float32 total enemy HP at the start (reward scale)

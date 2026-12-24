@@ -65,7 +65,9 @@ def _sign(features: tuple[str, ...], axis: int, names: tuple[tuple[str, str], ..
     return s
 
 
-_ENT_SIGN = {ax: _sign(S.ENEMY_FEATURES, ax, (("dx", "dy"), ("vx", "vy"))) for ax in (0, 1)}
+_ENT_SIGN = {ax: _sign(S.ENEMY_FEATURES, ax, (("dx", "dy"), ("vx", "vy"),
+                                           ("beam_dx", "beam_dy"), ("beam_cos", "beam_sin")))
+             for ax in (0, 1)}
 _PROJ_SIGN = {ax: _sign(S.PROJECTILE_FEATURES, ax, (("dx", "dy"), ("vx", "vy")))
               for ax in (0, 1)}
 _HAZ_SIGN = {ax: _sign(S.HAZARD_FEATURES, ax, (("dx", "dy"), ("cos", "sin"))) for ax in (0, 1)}

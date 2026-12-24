@@ -1,0 +1,160 @@
+// The Queue page: who has the game, what's being measured, what comes next, and the verdicts.
+// Everything comes from GET /api/queue (eval/evalq.py `overview`); the runner is its own process.
+import { esc } from "./md.js";
+
+const HOW = { better: ["good", "better"], worse: ["bad", "worse"], unclear: ["", "no clear difference"], none: ["warn", "no verdict"] };
+const span = m => m < 1 ? "under a minute" : m < 90 ? `${Math.round(m)} min` : `${(m / 60).toFixed(1)} h`;
+const clock = t => {
+  const d = new Date(t * 1000), days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
+  const hm = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return days === 0 ? hm : days === 1 ? `tomorrow ${hm}` : `${d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })} ${hm}`;
+};
+const signed = (v, n) => v == null ? "–" : (v > 0 ? "+" : "") + v.toFixed(n);
+
+export function createQueue(el, { api, post, toast, policies }) {
+  let data = null, active = false, picked = "candidate", warned = "";
+  const open = new Set();                    // verdicts unfolded by hand
+  el.innerHTML = `
+    <div id="q-now" class="card"></div>
+    <div class="row" style="margin-top:14px">
+      <div class="grow stack">
+        <div class="card"><h2>Waiting</h2><div id="q-wait"></div></div>
+        <div class="card"><h2>Verdicts</h2><div id="q-done"></div></div>
+      </div>
+      <div class="card" style="width:340px;flex:0 0 340px">
+        <h2>Add an eval</h2>
+        <label class="q-field">What<select id="q-what"></select></label>
+        <div id="q-about" class="small"></div>
+        <label class="q-field">Policy<input id="q-policy" list="q-policies" placeholder="runs/<run>/best.npz" autocomplete="off"></label>
+        <datalist id="q-policies"></datalist>
+        <label class="q-check"><input type="checkbox" id="q-beams"> step off charging beams (--beams)</label>
+        <button class="primary" id="q-add">Add to the queue</button>
+        <p class="muted small" style="margin:10px 0 0">It plays the last commit, not edits made since. Sizes and rules are in eval/protocols.toml.</p>
+      </div>
+    </div>`;
+  const $ = s => el.querySelector(s);
+
+  async function act(path, body, said) {
+    try { const r = await post("/api/queue/" + path, body || {}); if (said) toast(typeof said === "function" ? said(r) : said); }
+    catch (e) { toast(e.message, true); }
+    await refresh();
+  }
+
+  function now() {
+    const { runner: r, settings: s, jobs } = data;
+    const job = jobs.find(j => j.status === "running");
+    const off = !r.alive;
+    let head, sub = "", buttons = "";
+    if (off) {
+      head = "The queue is off";
+      sub = "Nothing plays until its runner starts. It keeps going when you close this page.";
+      buttons = `<button class="primary" data-do="start">Start the queue</button>`;
+    } else if (r.state === "playing" && job) {
+      const share = Math.min(100, 100 * job.done / job.units);
+      head = `${esc(job.title)}: ${esc(job.name)}`;
+      sub = `<div class="q-bar" role="progressbar" aria-valuenow="${job.done}" aria-valuemax="${job.units}"><i style="width:${share}%"></i></div>
+        ${job.done} of ${job.units} ${esc(job.unit)}. About ${span(job.minutes_left)} left, done around ${clock(job.eta)}.`;
+      buttons = s.paused
+        ? `<span class="muted">${s.give === "now" ? "Stopping…" : "Stopping after this run…"}</span>${s.give === "now" ? "" : `<button data-do="now">Stop now</button>`}<button data-do="resume">Keep going</button>`
+        : `<button data-do="give">Give me the game after this run</button><button data-do="now" title="What it has finished is kept; the run in progress is not">Now</button>`;
+    } else if (s.paused) {
+      head = "The game is yours";
+      sub = "Evals go on where they stopped once you hand it back. Leave the game open, in a run.";
+      buttons = `<button class="primary" data-do="resume">Hand the game back</button>`;
+    } else if (r.state === "busy") {
+      head = "Waiting for the game";
+      sub = "Another program is using it. The next eval starts when that ends.";
+    } else if (r.state === "judging") {
+      head = "Working out the verdict";
+      sub = "Reading the logs of the runs takes a minute or two.";
+    } else {
+      head = "Nothing to play";
+      sub = jobs.some(j => j.status === "queued") ? "The jobs below can't start yet." : "Add an eval on the right.";
+    }
+    const need = !off && r.needs_you;
+    $("#q-now").classList.toggle("q-need", !!need);
+    $("#q-now").innerHTML = `${need ? `<div class="q-alert"><b>Needs you.</b> ${esc(r.needs_you)}</div>` : ""}
+      <div class="q-head"><div class="grow"><h2 style="margin:0 0 4px;font-size:18px">${head}</h2><div>${sub}</div></div><div class="q-buttons">${buttons}</div></div>
+      ${r.state === "playing" && r.tail?.length ? `<details class="small" ${open.has("tail") ? "open" : ""} data-open="tail"><summary>Last lines</summary><pre>${esc([...r.tail, r.status].filter(Boolean).join("\n"))}</pre></details>` : ""}`;
+    document.title = (need ? "(!) " : "") + "Isaac Agent dashboard";
+    if (need && need !== warned && window.Notification?.permission === "granted") new Notification("The eval queue needs you", { body: need });
+    warned = need || "";
+  }
+
+  function waiting() {
+    const js = data.jobs.filter(j => j.status === "queued");
+    $("#q-wait").innerHTML = js.map((j, i) => `
+      <div class="q-job"><div class="grow"><b>${esc(j.title)}</b> ${esc(j.name)}
+          ${j.hold ? '<span class="badge warn">on hold</span>' : ""}${j.done ? `<span class="badge accent">${j.done} of ${j.units} played</span>` : ""}
+          <div class="muted small">${j.blocked ? esc(j.blocked[0].toUpperCase() + j.blocked.slice(1)) + ". " : ""}${span(j.minutes_left)}${j.eta && !j.hold ? `, done around ${clock(j.eta)}` : ""}${j.against.length ? `, against ${esc(j.against.join(" and "))}` : ""}</div></div>
+        <button data-job="${esc(j.id)}" data-do="up" ${i ? "" : "disabled"} aria-label="Play earlier">↑</button>
+        <button data-job="${esc(j.id)}" data-do="down" ${i < js.length - 1 ? "" : "disabled"} aria-label="Play later">↓</button>
+        <button data-job="${esc(j.id)}" data-do="${j.hold ? "release" : "hold"}">${j.hold ? "Release" : "Hold"}</button>
+        <button class="danger" data-job="${esc(j.id)}" data-do="remove">Remove</button></div>`).join("")
+      || `<div class="muted">Nothing is waiting.</div>`;
+  }
+
+  const lineRow = (l, call) => `<tr><td style="white-space:normal">${esc(l.name)}</td><td>${esc(l.owner || "")}</td>
+    <td class="num">${l.base?.toFixed(l.digits) ?? "–"}</td><td class="num">${l.cand?.toFixed(l.digits) ?? "–"}</td>
+    <td class="num">${signed(l.diff, l.digits)}</td><td class="num muted">${signed(l.lo, l.digits)} to ${signed(l.hi, l.digits)}</td>
+    <td>${call ? `<span class="badge ${HOW[call][0]}">${call}</span>` : ""}</td></tr>`;
+  const callOf = l => l.p == null || !l.better || l.p >= 0.05 || !l.diff ? "" : (l.diff > 0) === (l.better > 0) ? "better" : "worse";
+
+  function verdicts() {
+    const js = data.jobs.filter(j => ["done", "failed", "skipped"].includes(j.status)).sort((a, b) => (b.ended || 0) - (a.ended || 0));
+    $("#q-done").innerHTML = js.map(j => {
+      const vs = Object.entries(j.verdicts || {});
+      const top = j.status === "done" ? "" : `<span class="badge ${j.status === "failed" ? "bad" : ""}">${j.status}</span>`;
+      return `<div class="q-verdict"><div class="q-head"><div class="grow"><b>${esc(j.title)}</b> ${esc(j.name)} ${top}
+          <span class="muted small">${j.done} ${esc(j.unit)}${j.ended ? ", " + clock(j.ended) : ""}${j.reason ? ". " + esc(j.reason[0].toUpperCase() + j.reason.slice(1)) : ""}</span></div>
+          ${j.status === "done" && j.against.length ? `<button class="link" data-job="${esc(j.id)}" data-do="judge" title="After another baseline has been played">Judge again</button>` : ""}
+          <button class="link" data-job="${esc(j.id)}" data-do="remove" title="Its results stay in eval/results">Clear</button></div>
+        ${vs.map(([name, v]) => { const k = j.id + name; return `<div class="q-vs"><span class="badge ${HOW[v.call][0]}">${HOW[v.call][1]}</span> than ${esc(name)}`.replace(/(no clear difference|no verdict)<\/span> than/, "$1</span> with") + `
+          <div>${esc(v.text)}</div>
+          ${v.lines.length ? `<details data-open="${esc(k)}" ${open.has(k) ? "open" : ""}><summary class="small">All measures (${esc(v.note)})</summary><div class="tablewrap"><table>
+            <thead><tr><th>measure</th><th>whose</th><th class="num">${esc(name)}</th><th class="num">new</th><th class="num">difference</th><th class="num">95% interval</th><th></th></tr></thead>
+            <tbody>${v.lines.map(l => lineRow(l, callOf(l))).join("")}</tbody></table></div></details>` : ""}</div>`; }).join("")
+          || (j.status === "done" ? `<div class="muted small">${j.against.length ? "No baseline has played this yet." : "Played as the baseline for others."}</div>` : "")}</div>`;
+    }).join("") || `<div class="muted">No eval has finished yet.</div>`;
+  }
+
+  function form() {
+    const sel = $("#q-what");
+    if (!sel.options.length) {
+      sel.innerHTML = [...data.plans, ...data.protocols].map(p => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join("");
+      sel.value = picked;
+    }
+    const by = Object.fromEntries(data.protocols.map(p => [p.id, p]));
+    const plan = data.plans.find(p => p.id === picked);
+    const steps = (plan ? plan.steps : [picked]).map(id => by[id]);
+    $("#q-about").innerHTML = steps.map(p => `<p><b>${esc(p.title)}</b>, ${p.units} ${esc(p.unit)}, up to ${span(p.minutes)}.<br>${esc(p.question)} <span class="muted">${esc(p.decides)}</span></p>`).join("")
+      + (plan ? `<p class="muted">Each step is skipped if the one before came out worse.</p>` : "");
+    $("#q-policies").innerHTML = policies().map(p => `<option value="${esc(p)}">`).join("");
+  }
+
+  function render() { now(); waiting(); verdicts(); form(); }
+
+  async function refresh() {
+    try { data = await api("/api/queue"); } catch { return; }
+    if (active) render(); else if (data.runner.alive) now();
+  }
+
+  el.addEventListener("toggle", e => { const k = e.target.dataset?.open; if (k) e.target.open ? open.add(k) : open.delete(k); }, true);
+  $("#q-what").onchange = e => { picked = e.target.value; form(); };
+  $("#q-add").onclick = () => {
+    if (window.Notification?.permission === "default") Notification.requestPermission();
+    act("add", { what: picked, policy: $("#q-policy").value.trim(), options: $("#q-beams").checked ? ["beams"] : [] },
+      r => `added ${r.added.length} job${r.added.length === 1 ? "" : "s"}` + (r.uncommitted.length ? `; edits in ${r.uncommitted.length} file(s) aren't committed, so they aren't in it` : ""));
+  };
+  el.addEventListener("click", e => {
+    const b = e.target.closest("button[data-do]");
+    if (!b) return;
+    const what = b.dataset.do;
+    if (b.dataset.job) {
+      b.disabled = true;
+      act("job", { id: b.dataset.job, do: what });
+    } else act("game", { do: what });
+  });
+  setInterval(refresh, 2000);
+  return { show() { active = true; refresh(); }, hide() { active = false; }, state: () => data };
+}

@@ -1,0 +1,383 @@
+"""The eval queue (eval/evalq.py), verdicts and protocols, with a fake eval process."""
+
+import json
+import socket
+import sys
+import time
+import tomllib
+
+import pytest
+
+from eval import evalq as Q
+from eval import power
+from eval import verdict as V
+
+# Plays one unit per line of plan.txt from where it is, as the real evals do on stdout/stdin.
+FAKE = """
+import json, os, sys, threading, time, queue
+out, start, count, pace = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), float(sys.argv[4])
+lines = queue.Queue()
+threading.Thread(target=lambda: [lines.put(x.strip()) for x in sys.stdin], daemon=True).start()
+os.makedirs(out)
+print("results -> " + out, flush=True)
+stop = False
+plan = json.load(open(sys.argv[5]))
+for i in range(start, start + count):
+    if stop: break
+    print("=== seed", i, flush=True)
+    t = time.time()
+    while time.time() - t < pace:
+        try: said = lines.get(timeout=0.01)
+        except queue.Empty: continue
+        if said == "quit": sys.exit(0)
+        if said == "finish": stop = True
+    with open(out + "/results.jsonl", "a") as f: f.write(json.dumps(plan[i]) + "\\n")
+    print("--- done", i, flush=True)
+print("eval finished: type `quit`", flush=True)
+while lines.get() != "quit": pass
+"""
+
+CONF = {
+    "protocol": {
+        "smoke": {"id": "smoke", "title": "Room check", "unit": "rooms", "units": 12,
+                  "minutes": 12, "runner": "rooms", "suite": "s", "measure": "rooms"},
+        "duel": {"id": "duel", "title": "Duel", "unit": "gauntlets", "units": 2, "minutes": 2,
+                 "runner": "rooms", "suite": "s", "measure": "gauntlet", "play_baseline": True},
+        "endless": {"id": "endless", "title": "Endless", "unit": "runs", "units": 30,
+                    "minutes": 30, "runner": "floors", "suite": "s", "measure": "budget",
+                    "looks": [[10, 0.01], [20, 0.02], [30, 0.045]], "futile_at": 20}},
+    "plan": {"candidate": {"id": "candidate", "title": "Full", "steps": ["smoke", "endless"]}},
+    "fighter": {"old": {"id": "old", "policy": "runs/old/best.npz",
+                        "results": {"smoke": ["base/smoke"], "endless": ["base/endless"]}}},
+}
+
+
+def _room(i, hits=2, outcome="success"):
+    return {"seed": f"r{i:03d}", "challenge": f"r{i:03d}", "goto": f"d.{i}", "run_seed": "S",
+            "suite": "s", "boss": False, "outcome": outcome, "hits_total": hits,
+            "hits_per_room": hits}
+
+
+def _floor(i, stage):
+    return {"seed": f"SEED {i:04d}", "outcome": "death", "stage_reached": stage}
+
+
+def _dump(path, rows):
+    path.mkdir(parents=True)
+    (path / "results.jsonl").write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+
+
+class Fake(Q.Runner):
+    """Runs FAKE instead of an eval. `plan`: the rows it will produce."""
+
+    def __init__(self, store, plan, pace=0.03, **kw):
+        super().__init__(store, busy=kw.pop("busy", lambda: False), poll=0.005, **kw)
+        self.plan, self.pace, self.played = plan, pace, []
+
+    def code(self, commit):
+        return self.store.root
+
+    def argv(self, job, code):
+        root = self.store.root
+        (root / "fake.py").write_text(FAKE)
+        (root / "plan.json").write_text(json.dumps(self.plan))
+        n = len(list(root.glob("eval/results/*")))
+        self.played.append(job["id"])
+        return [sys.executable, "-u", str(root / "fake.py"), str(root / f"eval/results/{n}"),
+                str(job["done"]), str(self.target(job) - job["done"]), str(self.pace),
+                str(root / "plan.json")]
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    for run in ("old", "new"):
+        (tmp_path / "runs" / run).mkdir(parents=True)
+        (tmp_path / "runs" / run / "best.npz").write_bytes(run.encode())
+    _dump(tmp_path / "base" / "smoke", [_room(i) for i in range(12)])
+    _dump(tmp_path / "base" / "endless", [_floor(i, 3) for i in range(30)])
+    monkeypatch.setattr(Q, "git", lambda *a, **kw: "abc1234")
+    # The logs behind the results don't exist here: judge full runs by the stage alone.
+    monkeypatch.setitem(V.JUDGES, "budget", V.look)
+    return Q.Store(tmp_path / "q", tmp_path, CONF)
+
+
+def _run(runner, turns=1):
+    for _ in range(turns):
+        runner.turn()
+
+
+# ---------------------------------------------------------------- playing
+
+def test_a_job_plays_and_gets_its_verdict(store):
+    [job] = store.add("smoke", "runs/new")
+    assert job["policy"] == "runs/new/best.npz" and job["against"] == ["old"]
+    r = Fake(store, [_room(i, hits=0) for i in range(12)])
+    _run(r)
+    done = store.job(job["id"])
+    assert (done["status"], done["done"]) == ("done", 12)
+    v = store.verdicts(job["id"])["old"]
+    assert v["call"] == "better" and v["main"]["diff"] == -2
+    assert "Clearly better" in (store.home / "verdicts" / f"{job['id']}.md").read_text()
+    assert not r.turn()                                    # nothing left
+    assert "against old" in Q.text_overview(store)
+
+
+def test_giving_the_game_back_keeps_what_was_played(store):
+    [job] = store.add("smoke", "runs/new")
+    r = Fake(store, [_room(i) for i in range(12)], pace=0.1)
+    first = {}
+
+    def busy():                                            # asked as the job starts
+        if not first:
+            first["t"] = 1
+            import threading
+            threading.Timer(0.6, store.give).start()
+        return False
+    r.busy = busy
+    _run(r)
+    half = store.job(job["id"])
+    assert half["status"] == "queued" and 0 < half["done"] < 12
+    assert not r.turn() and store.runner()["state"] == "paused"
+    store.resume()
+    r.pace = 0.01
+    _run(r)
+    done = store.job(job["id"])
+    assert done["status"] == "done" and len(done["results"]) == 2
+    assert [x["seed"] for x in Q.rows_of(done, store.root)] == [f"r{i:03d}" for i in range(12)]
+
+
+def test_now_means_now(store):
+    store.add("smoke", "runs/new")
+    r = Fake(store, [_room(i) for i in range(12)], pace=30)
+    import threading
+    threading.Timer(0.5, store.give, [True]).start()
+    t = time.time()
+    _run(r)
+    assert time.time() - t < 10 and store.jobs()[0]["status"] == "queued"
+    assert store.jobs()[0].get("tries", 0) == 0            # not a failure
+    assert store.jobs()[0]["results"] == []                # an empty folder can't be resumed
+
+
+def test_full_runs_stop_early_when_settled(store):
+    [job] = store.add("endless", "runs/new")
+    _run(Fake(store, [_floor(i, 5) for i in range(30)], pace=0.1))
+    done = store.job(job["id"])
+    assert done["status"] == "done" and 10 <= done["done"] < 20
+    assert done["early"] == "clearly better after 10 runs"
+    assert store.verdicts(job["id"])["old"]["call"] == "better"
+
+
+def test_full_runs_stop_when_they_can_only_tie(store):
+    [job] = store.add("endless", "runs/new")
+    _run(Fake(store, [_floor(i, 3 + (i % 2) - (i % 2 == 0)) for i in range(30)], pace=0.1))
+    done = store.job(job["id"])
+    assert 20 <= done["done"] < 30 and "not ahead after 20" in done["early"]
+    assert store.verdicts(job["id"])["old"]["call"] == "unclear"
+
+
+def test_a_plan_ends_where_the_policy_comes_out_worse(store):
+    smoke, endless = store.add("candidate", "runs/new")
+    assert endless["after"] == smoke["id"]
+    r = Fake(store, [_room(i, hits=5) for i in range(12)])
+    _run(r, 2)
+    assert store.verdicts(smoke["id"])["old"]["call"] == "worse"
+    last = store.job(endless["id"])
+    assert last["status"] == "skipped" and "worse than old" in last["reason"]
+    assert r.played == [smoke["id"]]
+
+
+def test_a_job_that_never_gets_anywhere_fails_and_the_next_one_plays(store):
+    [bad] = store.add("smoke", "runs/new")
+    [good] = store.add("smoke", "runs/new")
+    r = Fake(store, [_room(i) for i in range(12)])
+    real = r.argv
+    r.argv = lambda job, code: ([sys.executable, "-c", "print('no such suite')"]
+                                if job["id"] == bad["id"] else real(job, code))
+    _run(r, Q.TRIES + 1)
+    assert store.job(bad["id"])["status"] == "failed"
+    assert "no such suite" in store.job(bad["id"])["reason"]
+    assert store.job(good["id"])["status"] == "done"
+
+
+def test_a_changed_policy_is_not_played(store):
+    [job] = store.add("smoke", "runs/new")
+    (store.root / "runs/new/best.npz").write_bytes(b"trained on")
+    _run(Fake(store, []))
+    assert store.job(job["id"])["status"] == "failed"
+
+
+def test_the_runner_waits_for_the_game_and_presses_space_when_it_stalls(store, monkeypatch):
+    store.add("smoke", "runs/new")
+    r = Fake(store, [], busy=lambda: True)
+    assert not r.turn() and r.played == [] and store.runner()["state"] == "busy"
+    monkeypatch.setattr(Q, "STALL_S", 0.2)
+    monkeypatch.setattr(Q, "PRESS_EVERY_S", 0.1)
+    pressed, needed = [], []
+    r = Fake(store, [_room(i) for i in range(12)], pace=1.2)
+    r.press = lambda: pressed.append(1) or "pressed space"
+    beat = r.beat
+    r.beat = lambda *a, **kw: needed.append(r.needs_you) or beat(*a, **kw)
+    import threading
+    threading.Timer(1.0, store.give, [True]).start()
+    _run(r)
+    assert len(pressed) == Q.PRESSES                       # then it leaves the keyboard alone
+    assert any("didn't help" in n for n in needed) and r.needs_you == ""
+
+
+def test_recover_requeues_what_a_dead_runner_left(store):
+    [job] = store.add("smoke", "runs/new")
+    store.save_state({**store.job(job["id"]), "status": "running", "pid": 0})
+    Fake(store, []).recover()
+    assert store.job(job["id"])["status"] == "queued"
+
+
+# ---------------------------------------------------------------- the queue itself
+
+def test_order_hold_and_remove(store):
+    a, b, c = (store.add("smoke", "runs/new")[0]["id"] for _ in range(3))
+    store.move(c, -1)
+    assert [j["id"] for j in store.jobs()] == [a, c, b]
+    store.move(a, -1)                                      # already first
+    store.edit(a, hold=True)
+    r = Fake(store, [_room(i) for i in range(12)], pace=0)
+    _run(r)
+    assert r.played == [c]
+    store.remove(b)
+    assert [j["id"] for j in store.jobs()] == [a, c]
+    with pytest.raises(ValueError):
+        store.move(c, 1)                                   # done
+
+
+def test_add_refuses_nonsense(store):
+    for args in (("smoke", "runs/none"), ("nothing", "runs/new"),
+                 ("smoke", "runs/new", ["wings"]), ("smoke", "runs/new", [], ["nobody"])):
+        with pytest.raises(ValueError):
+            store.add(*args)
+    assert store.jobs() == []
+
+
+def test_the_policy_to_beat_plays_first_once(store):
+    first, mine = store.add("duel", "runs/new")
+    assert (first["policy"], first["against"]) == ("runs/old/best.npz", [])
+    assert len(store.add("duel", "runs/new", ["beams"])) == 1       # it's queued already
+    assert mine["policy"] == "runs/new/best.npz"
+
+
+def test_a_short_try_out_is_not_a_baseline(store):
+    [short] = store.add("duel", "runs/old", units=1)
+    store.save_state({**store.job(short["id"]), "status": "done", "results": ["base/smoke"]})
+    assert store.results("old", "duel") == []
+    assert len(store.add("duel", "runs/new")) == 2
+
+
+def test_a_replay_waits_for_its_seeds(store):
+    for f in (store.root / "base" / "endless").iterdir():
+        f.unlink()
+    [job] = store.add("endless", "runs/new")
+    r = Fake(store, [])
+    assert not r.turn() and r.played == []
+    assert "no endless results of old" in store.runner()["blocked"][job["id"]]
+
+
+def test_real_command_lines(store, tmp_path):
+    suite = tmp_path / "eval" / "suites" / "s.toml"
+    suite.parent.mkdir(parents=True)
+    suite.write_text("\n".join(f'[[challenge]]\nid = "g{g}-{n}"\ngauntlet = "g{g}"\nleg = {n}'
+                               for g in (1, 2, 3) for n in range(1, 9)))
+    r = Q.Runner(store)
+    rows = [{"challenge": f"g1-{n}", "gauntlet": "g1", "leg": n, "outcome": o}
+            for n, o in ((1, "success"), (2, "death"))]
+    rows += [{"challenge": "g2-1", "gauntlet": "g2", "leg": 1, "outcome": "success"}]
+    _dump(tmp_path / "part", rows)
+    [_, job] = store.add("duel", "runs/new", ["beams"], units=2)
+    job = {**store.job(job["id"]), "results": ["part"]}
+    argv = r.argv(job, tmp_path)
+    assert "eval.run_rooms" in argv and "--beams" in argv
+    assert argv[argv.index("--start") + 1] == "9"          # g2 again, from its first room
+    [e] = store.add("endless", "runs/new")
+    e = {**store.job(e["id"]), "results": ["part"], "done": 12}
+    argv = r.argv(e, tmp_path)
+    assert argv[argv.index("--seeds-from") + 1] == str(tmp_path / "base" / "endless")
+    assert argv[argv.index("--except") + 1] == str(tmp_path / "part")
+    assert argv[argv.index("--seeds") + 1] == "18"
+
+
+def test_full_runs_match_the_baselines_strategy_layer(store, tmp_path):
+    r = Q.Runner(store)
+    [e] = store.add("endless", "runs/new")
+    e = store.job(e["id"])
+    code = tmp_path / "copy"
+    (code / "eval").mkdir(parents=True)
+    r.protocol(e)["abilities"] = False
+    (code / "eval" / "run_eval.py").write_text("old code")
+    assert "--no-abilities" not in r.argv(e, code)         # a commit from before the flag
+    (code / "eval" / "run_eval.py").write_text('p.add_argument("--no-abilities")')
+    assert "--no-abilities" in r.argv(e, code)
+    r.protocol(e)["abilities"] = True
+    assert "--no-abilities" not in r.argv(e, code)
+
+
+def test_no_verdict_when_only_one_side_had_the_strategy_layer(tmp_path):
+    from eval import verdict as V
+    rows = [{"seed": f"S{i}", "outcome": "death", "stage_reached": 2 + i % 3} for i in range(6)]
+    _dump(tmp_path / "a", rows)
+    _dump(tmp_path / "b", [{**x, "abilities": True} for x in rows])
+    _dump(tmp_path / "c", [{**x, "abilities": False} for x in rows])
+    with pytest.raises(ValueError, match="strategy layer"):
+        V.look([tmp_path / "a"], [tmp_path / "b"], 0.05)
+    assert V.look([tmp_path / "a"], [tmp_path / "c"], 0.05).call == "unclear"
+
+
+def test_port_busy_sees_a_listener():
+    with socket.create_server(("127.0.0.1", 0)) as s:
+        assert Q.port_busy(s.getsockname()[1])
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        free = s.getsockname()[1]
+    assert not Q.port_busy(free)
+
+
+# ---------------------------------------------------------------- the committed protocols
+
+def test_protocols_are_complete_and_their_suites_exist():
+    conf = Q.protocols()
+    for p in conf["protocol"].values():
+        assert p["measure"] in V.JUDGES and p["runner"] in ("rooms", "floors")
+        with open(Q.ROOT / "eval" / "suites" / f"{p['suite']}.toml", "rb") as f:
+            suite = tomllib.load(f)
+        assert suite["name"] == p["suite"]
+        n = len({c.get("gauntlet", c["id"]) for c in suite.get("challenge", [])})
+        assert p["units"] == n if n else p["units"] <= suite["random_seeds"]
+        if looks := p.get("looks"):
+            assert looks[-1][0] == p["units"] and [x for _, x in looks] == sorted(
+                x for _, x in looks)
+    for plan in conf["plan"].values():
+        assert set(plan["steps"]) <= set(conf["protocol"])
+
+
+def test_looks_keep_false_alarms_at_five_percent():
+    import numpy as np
+    p = Q.protocols()["protocol"]["endless"]
+    z = np.random.default_rng(0).normal(size=(200_000, p["units"])).cumsum(1)
+    alarm = np.zeros(len(z), bool)
+    from statistics import NormalDist
+    for n, limit in p["looks"]:
+        alarm |= np.abs(z[:, n - 1]) / n ** 0.5 > NormalDist().inv_cdf(1 - limit / 2)
+    assert 0.045 < alarm.mean() < 0.053
+
+
+def test_verdict_words():
+    row = {"name": "rooms", "digits": 1, "better": 1, "base": 4.0, "cand": 4.5, "diff": 0.5,
+           "lo": -0.3, "hi": 1.3, "p": 0.2}
+    assert V.direction(row) == "unclear"
+    assert "between 0.3 worse and 1.3 better" in V._say(row, "unclear", 0.05)
+    assert V.direction({**row, "p": 0.01}) == "better"
+    assert V.direction({**row, "p": 0.01, "better": -1}) == "worse"
+
+
+def test_power_uses_the_paired_spread(tmp_path):
+    _dump(tmp_path / "a", [_floor(i, i % 6 + 1) for i in range(40)])
+    _dump(tmp_path / "b", [_floor(i, i % 6 + 1 + i % 2) for i in range(40)])
+    sd, unit = power.spread([tmp_path / "a"], [tmp_path / "b"])
+    assert "same seeds" in unit and sd == pytest.approx(0.5, abs=0.02)
+    assert power.shown(sd, 100) == pytest.approx(0.14, abs=0.01)

@@ -49,9 +49,13 @@ def _pick_tiles(key, valid: jax.Array, n: int) -> jax.Array:
 
 
 @partial(jax.jit, static_argnames="cfg")
-def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
+def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = None,
+          carry: jax.Array | bool = False) -> tuple[State, dict]:
+    """A fresh room. With `prev` and where `carry`: the next room of `prev`'s sequence, with
+    the same player (`_carry_player`)."""
     ks = jax.random.split(key, 20)
     tiles, layout, corridor, cling_side, islets = R.random_layout(ks[0], cfg)
+    tiles, spike_phase = _cycling_spikes(tiles, jax.random.fold_in(key, 28), cfg)
     tile_hp = jnp.where(tiles == C.POOP, C.POOP_HITS,
                         jnp.where(tiles == C.FIRE, C.FIRE_HP, 0.0)).astype(F32)
     walk, fly, _ = R.solid_masks(tiles)
@@ -266,6 +270,7 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
     beams = jnp.array([1, 2, 4])[jax.random.categorical(
         kv[7], jnp.log(jnp.array(cfg.trig_beam_probs, F32)), shape=(E,))]
     beams = jnp.where(t_laser, jnp.where(cling, 1, beams), 0).astype(jnp.int32)
+    explode = explode & ~(trig & (beams > 0))          # an emitter's type says what it fires
     wdur = _uniform(kv[8], cfg.trig_wind, (E,))
     wdur = jnp.where(t_laser, jnp.maximum(wdur, cfg.trig_wind_laser_min), wdur)
     lay_h, lay_w = jnp.asarray(R._LAYOUT_HW)[layout]
@@ -319,6 +324,12 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         pl_active_max=active_max.astype(jnp.int32),
         prev_move=jnp.int32(0), prev_shoot=jnp.int32(0),
         pl_path=jnp.zeros(4, F32), pl_pdist=pathing.FAR,
+        pl_explosive=jax.random.uniform(jax.random.fold_in(key, 30), ()) < cfg.explosive_prob,
+        en_born=jnp.full(E, frame0, jnp.int32), en_code=jnp.full(E, -1, jnp.int32),
+        en_since=jnp.zeros(E, F32), en_baxis=z2(E), en_fired=jnp.zeros(E, bool),
+        rooms_left=jax.random.randint(jax.random.fold_in(key, 29), (), cfg.seq_rooms[0],
+                                      cfg.seq_rooms[1] + 1).astype(jnp.int32),
+        frame0=frame0.astype(jnp.int32), spike_phase=spike_phase,
         en_alive=alive, en_arch=arch.astype(jnp.int32), en_pos=en_pos, en_vel=z2(E),
         en_radius=radius,
         en_hp=hp, en_max_hp=hp, en_speed=speed, en_flying=flying,
@@ -379,9 +390,73 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG) -> tuple[State, dict]:
         room_shape=shape.astype(jnp.int32),
     )
     state = _link_up(state, jax.random.fold_in(key, 15), cfg)
+    if prev is not None:
+        state = _carry_player(state, prev, carry, jax.random.fold_in(key, 31), cfg)
     path, pdist = path_hint(state)
-    state = state._replace(pl_path=path, pl_pdist=pdist)
+    state = track(state._replace(pl_path=path, pl_pdist=pdist))
     return state, observe(state)
+
+
+def _cycling_spikes(tiles, key, cfg):
+    """v1.15: in a share of rooms the spikes retract, together or in a wave.
+    -> (tiles, (H, W) int32 even phases)."""
+    k = jax.random.split(key, 6)
+    cyc = jax.random.uniform(k[0], ()) < cfg.spike_cycle_prob
+    more = ((jax.random.uniform(k[1], tiles.shape) < _uniform(k[2], cfg.spike_cycle_density))
+            & (tiles == C.FLOOR))
+    spiked = cyc & (more | (tiles == C.SPIKES))
+    # A flood of spikes could leave no floor to stand on.
+    spiked = spiked & (((tiles == C.FLOOR) & ~spiked).sum() > 8)
+    rows, cols = jnp.arange(tiles.shape[0])[:, None], jnp.arange(tiles.shape[1])[None, :]
+    wave = (jax.random.uniform(k[3], ()) < cfg.spike_wave_prob) * C.SPIKE_WAVE
+    along = jnp.where(jax.random.uniform(k[4], ()) < 0.5, rows, cols)
+    phase = 2 * jax.random.randint(k[5], (), 0, S.SPIKE_PERIOD) + wave * along
+    phase = jnp.broadcast_to(phase % (2 * S.SPIKE_PERIOD), tiles.shape).astype(jnp.int32)
+    return jnp.where(spiked, C.SPIKES_CYCLE, tiles), phase
+
+
+# What a player keeps from one room of a sequence to the next.
+_KEPT = ("pl_hearts", "pl_max_hearts", "pl_soul", "pl_iframes", "pl_speed", "pl_fire_delay",
+         "pl_shot_speed", "pl_range", "pl_damage", "pl_radius", "pl_active", "pl_active_max",
+         "pl_active_charge", "pl_explosive")
+
+
+def _carry_player(s: State, prev: State, carry, key, cfg) -> State:
+    """The player of `prev` in the new room `s` where `carry`: his health and stats, a charge
+    more on the active item, now and then some health picked up on the way."""
+    k = jax.random.split(key, 2)
+    kept = {f: getattr(prev, f) for f in _KEPT}
+    found = (jax.random.randint(k[0], (), cfg.seq_heal[0], cfg.seq_heal[1] + 1)
+             * (jax.random.uniform(k[1], ()) < cfg.seq_heal_prob))
+    kept["pl_hearts"] = jnp.minimum(prev.pl_hearts + found, prev.pl_max_hearts)
+    kept["pl_active_charge"] = jnp.minimum(prev.pl_active_charge + 1, prev.pl_active_max)
+    kept["rooms_left"] = prev.rooms_left - 1
+    return s._replace(**{f: jnp.where(carry, v, getattr(s, f)) for f, v in kept.items()})
+
+
+def track(s: State) -> State:
+    """What an observer sees of each enemy's state over time (bridge/tracks.py, which this
+    mirrors): called once per observation, on the state being observed."""
+    ghost = C.airborne_ghost(s.en_arch, s.en_hop_left, s.en_ghost)
+    atk = C.attacking(s.en_arch, s.en_timer, s.en_telegraph, s.en_guard, s.en_open, s.en_dash,
+                      s.en_armed, s.en_gun_t, s.en_move, s.en_trig, s.en_wind, s.en_hold) & ~ghost
+    code = (atk * 1 + ghost * 2 + (ghost | s.en_under) * 4
+            + ~C.vulnerable(s.en_guard, s.en_open) * 8).astype(jnp.int32)
+    same = s.en_code == code
+    onset = atk & ~((s.en_code >= 0) & (s.en_code & 1 > 0))
+    to = s.pl_pos[None, :] - s.en_pos
+    ax, ay, zero = jnp.abs(to[:, 0]), jnp.abs(to[:, 1]), jnp.zeros(C.E_MAX, F32)
+    axis = jnp.where((ax >= ay)[:, None], jnp.stack([jnp.sign(to[:, 0]), zero], -1),
+                     jnp.stack([zero, jnp.sign(to[:, 1])], -1))
+    inward = jnp.array(C.CLING_INWARD, F32)[jnp.maximum(s.en_cling, 0)]
+    axis = jnp.where((s.en_cling >= 0)[:, None], inward, axis)
+    near = ((jnp.linalg.norm(s.lz_pos[None, :, :] - s.en_pos[:, None, :], axis=-1)
+             < S.BEAM_START_NEAR) & s.lz_alive[None, :]).any(1)
+    return s._replace(
+        en_code=jnp.where(s.en_alive, code, -1),
+        en_since=jnp.where(same & s.en_alive, s.en_since + S.DECISION_INTERVAL, 0.0),
+        en_baxis=jnp.where(onset[:, None], axis, s.en_baxis),
+        en_fired=jnp.where(onset, False, s.en_fired) | near)
 
 
 def _link_up(s: State, key, cfg) -> State:
@@ -603,11 +678,15 @@ def _tears(s: State, shot_solid):
     # Guarded enemies absorb tears without damage.
     vuln = C.vulnerable(s.en_guard, s.en_open)
     dmg = (target * s.te_damage[:, None]).sum(0) * vuln
-    blocked = (target * ~vuln[None, :]).sum()
+    wasted = (target * ~vuln[None, :]).sum()
     dealt = jnp.minimum(dmg, jnp.maximum(s.en_hp, 0.0)) * s.en_alive
     hp = s.en_hp - dmg
+    # Explosive tears go off where they end.
+    ended = s.te_alive & ~(alive & ~any_hit)
+    near = jnp.linalg.norm(pos - s.pl_pos, axis=-1) < C.BOMB_RADIUS
+    boom = s.pl_explosive & (ended & near).any()
     return s._replace(te_pos=pos, te_life=life, te_alive=alive & ~any_hit,
-                      en_hp=hp, en_alive=s.en_alive & (hp > 0)), dealt.sum(), blocked
+                      en_hp=hp, en_alive=s.en_alive & (hp > 0)), dealt.sum(), wasted, boom
 
 
 def _tangible(s: State) -> jax.Array:
@@ -1016,6 +1095,7 @@ def _summon(s: State, summon, key, cfg) -> State:
         en_hold=w(f(0.0), s.en_hold), en_cling=w(i32(-1), s.en_cling),
         en_crawl=w(b(False), s.en_crawl),
         en_summons=w(i32(0), s.en_summons - spent.astype(jnp.int32)),
+        en_code=w(i32(-1), s.en_code), en_born=w(i32(s.frame), s.en_born),
     )
 
 
@@ -1136,7 +1216,9 @@ def _player_damage(s: State, boom, boom_dmg):
     reach = C.TILE / 2 + s.pl_radius + 1.0
     fire = ((s.tiles == C.FIRE) & (ax < reach) & (ay < reach)).any()
     inner = C.TILE / 2 + s.pl_radius / 2
-    spikes = ((s.tiles == C.SPIKES) & (ax < inner) & (ay < inner)).any()
+    up = ((s.tiles == C.SPIKES) | ((s.tiles == C.SPIKES_CYCLE)
+                                   & C.spikes_up(s.frame, s.frame0, s.spike_phase)))
+    spikes = (up & (ax < inner) & (ay < inner)).any()
     acid = (_on_creep(s) & (s.cr_kind == C.CREEP_DAMAGE)).any()
     # Lasers: the player's hitbox touches the beam (a segment `lz_half` wide).
     rel = s.pl_pos[None, :] - s.lz_pos
@@ -1197,7 +1279,7 @@ def _update(s: State, move, shoot, key, cfg, field):
     s = _player_move(s, move, walk)
     s, aimless = _player_fire(s, shoot, cfg)
     alive0 = s.en_alive
-    s, dealt, blocked = _tears(s, shot)
+    s, dealt, blocked, boom_t = _tears(s, shot)
     # Exploding enemies killed by this update's tears go off where they died.
     died = alive0 & ~s.en_alive & s.en_explode
     boom_e = (died & (jnp.linalg.norm(s.en_pos - s.pl_pos, axis=-1) < C.BOMB_RADIUS)).any()
@@ -1207,7 +1289,9 @@ def _update(s: State, move, shoot, key, cfg, field):
     s = _creep(s, jax.random.fold_in(key, 11), cfg)
     s = _projectiles(s, shot)
     s, boom_b, boom_dmg = _bombs(s)
-    s, hit = _player_damage(s, boom_e | boom_b, jnp.maximum(boom_dmg, boom_e.astype(jnp.int32)))
+    boom_dmg = jnp.maximum(boom_dmg, jnp.maximum(boom_e.astype(jnp.int32),
+                                                 boom_t * cfg.explosive_damage))
+    s, hit = _player_damage(s, boom_e | boom_b | boom_t, boom_dmg)
     return s._replace(frame=s.frame + 1), dealt, hit, blocked, aimless
 
 
@@ -1231,7 +1315,7 @@ def step(state: State, action: jax.Array, key: jax.Array, cfg: C.SimConfig = DEF
     cleared = ~(s.en_alive & (s.en_guard != C.GUARD_NEVER)).any()
     s = s._replace(en_alive=s.en_alive & ~cleared)     # the unkillable ones die with the room
     path, pdist = path_hint(s)
-    s = s._replace(pl_path=path, pl_pdist=pdist)
+    s = track(s._replace(pl_path=path, pl_pdist=pdist))
     # Progress along the walking path to the nearest enemy, as a potential (see SimConfig).
     span = cfg.progress_far - cfg.progress_near
     phi = lambda d: -jnp.clip(d - cfg.progress_near, 0.0, span)  # noqa: E731

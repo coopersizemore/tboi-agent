@@ -6,6 +6,7 @@ exported policy's meta), so a result can be traced back to its code.
 
 from __future__ import annotations
 
+import os
 import subprocess
 
 # The repo lives on the Windows drive and training runs in WSL. WSL's git sees
@@ -24,6 +25,8 @@ def _git(*args: str) -> str:
 
 def git_info() -> dict:
     """{"commit": short hash or "unknown", "dirty": tracked files differ from it}."""
+    if os.environ.get("TBOI_REV"):       # the eval queue runs a frozen copy of this commit
+        return {"commit": os.environ["TBOI_REV"], "dirty": False}
     try:
         commit = _git("rev-parse", "--short", "HEAD")
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):

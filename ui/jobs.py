@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from eval import evalq
 from ui import catalog
 from ui.commands import BY_ID, ROOT, WSL_DISTRO, build_argv, display
 
@@ -92,8 +93,9 @@ def _game_state(line: str) -> str | None:
 
 
 class JobManager:
-    def __init__(self, jobs_dir: Path = JOBS_DIR):
+    def __init__(self, jobs_dir: Path = JOBS_DIR, queue: evalq.Store | None = None):
         self.dir = jobs_dir
+        self.queue = queue             # the eval queue, which may have the game
         self.jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
 
@@ -108,6 +110,10 @@ class JobManager:
             if busy:
                 raise RuntimeError(f"'{busy[0].title}' is already using the game "
                                    f"(job {busy[0].id}); stop it first")
+            if self.queue and self.queue.runner().get("state") == "playing" \
+                    and self.queue.runner()["alive"]:
+                raise RuntimeError("the eval queue is using the game: ask for it back on the "
+                                   "Queue page first")
         argv = build_argv(cmd, values)
         shown = display(cmd, values)
         with self._lock:

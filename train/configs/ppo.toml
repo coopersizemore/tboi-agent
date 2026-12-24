@@ -36,6 +36,11 @@ stats_envs = 256              # random-play rollout that fixes the input normali
 stats_steps = 64
 eval_every = 25               # updates between greedy sim evals (and checkpoints)
 eval_envs = 512               # rooms per eval (fixed seeds), first episode only
+value_warmup = 0              # updates at the start that train only the value head
+# Only with room sequences (sim.seq_rooms; train/configs/ppo-seq.toml):
+eval_seq_envs = 256           # runs per sequence eval, from 3 hearts
+eval_seq_rooms = 8
+eval_seq_steps = 3600         # decision steps per run at most (4 minutes)
 
 [out]
 root = "runs"

@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from bridge import pathing
+from bridge import pathing, tracks
 from bridge import schema as S
 
 # GridEntityType values (enums.lua). Rocks, metal blocks, key blocks, statues and
@@ -19,6 +19,7 @@ from bridge import schema as S
 # (collision NONE) correctly read as passable.
 GRID_TNT, GRID_POOP = 12, 14
 GRID_SPIKES, GRID_SPIKES_ONOFF = 8, 9
+SPIKE_DOWN = 1            # State of a retracted tile (docs/spikes.md "On/off spikes")
 GRID_WALL, GRID_DOOR = 15, 16
 GRID_PRESSURE_PLATE = 20
 PLATE_PRESSED = 3
@@ -46,6 +47,8 @@ class RoomGrid:
     g0_x: float   # world position of grid index 0: the tile's center (M1: top-left = g0 + 20)
     g0_y: float
     classes: np.ndarray
+    cycling: np.ndarray | None = None      # (h, w) retracting spikes
+    down: np.ndarray | None = None         # ... that are down now
 
     def tile_of(self, x: float, y: float) -> tuple[int, int]:
         """(col, row) of the tile containing world point (x, y)."""
@@ -71,7 +74,8 @@ def classify_grid(types: np.ndarray, states: np.ndarray, colls: np.ndarray,
     out[..., CH["rock"]] = blocking & ~shootable & ~is_door & ~wall
     out[..., CH["pit"]] = (colls == COLL_PIT) & ~wall
     # On/off spikes count as spikes up (State 0) and down (1): what the policies trained on.
-    # The room controller times its crossings itself (agent/spikes.py).
+    # The encoder adds `spikes_down` and `spikes_flip` (v8); the room controller times its
+    # crossings itself (agent/spikes.py).
     out[..., CH["spikes"]] = np.isin(types, (GRID_SPIKES, GRID_SPIKES_ONOFF))
     # Pressure plate State: 0 unpressed, 3 pressed (M1 recording).
     out[..., CH["plate"]] = (types == GRID_PRESSURE_PLATE) & (states != PLATE_PRESSED)
@@ -98,10 +102,12 @@ def parse_grid(room: dict) -> RoomGrid | None:
             raise ValueError(f"grid has {a.size} cells, expected {w}x{h}")
         return a.reshape(h, w)
 
-    classes = classify_grid(arr(g["types"]), arr(g["states"]), arr(g["colls"]),
-                            room.get("doors", []))
+    types, states = arr(g["types"]), arr(g["states"])
+    classes = classify_grid(types, states, arr(g["colls"]), room.get("doors", []))
+    cycling = types == GRID_SPIKES_ONOFF
     return RoomGrid(idx=int(room.get("idx", 0)), w=w, h=h,
-                    g0_x=float(room["g0_x"]), g0_y=float(room["g0_y"]), classes=classes)
+                    g0_x=float(room["g0_x"]), g0_y=float(room["g0_y"]), classes=classes,
+                    cycling=cycling, down=cycling & (states == SPIKE_DOWN))
 
 
 def empty_obs() -> dict[str, np.ndarray]:
@@ -116,13 +122,18 @@ class EncodeInfo:
 
 
 class Encoder:
-    """Stateful: keeps the last room grid (the mod only sends it when it changes)."""
+    """Stateful: keeps the last room grid (the mod only sends it when it changes), and since
+    v8 what the enemies and the retracting spikes were doing before (bridge/tracks.py)."""
 
     def __init__(self) -> None:
         self.grid: RoomGrid | None = None
+        self.tracks = tracks.EnemyTracks()
+        self.spikes = tracks.SpikeTimer()
 
     def reset(self) -> None:
         self.grid = None
+        self.tracks.reset()
+        self.spikes.reset()
 
     def encode(self, raw: dict, prev_action: tuple[int, int] = (0, 0)
                ) -> tuple[dict[str, np.ndarray], EncodeInfo]:
@@ -148,13 +159,19 @@ class Encoder:
             obs["player"][PLAYER_TILE_DY] = (py - self.grid.g0_y) / S.TILE - r
         obs["room"][:] = _room(room)
         obs["active_item"][...] = int(p.get("active") or 0)
-        _enemies(raw.get("npcs", []), px, py, pvx, pvy, obs, info)
+        _enemies(raw.get("npcs", []), px, py, pvx, pvy, obs, info,
+                 int(raw.get("frame", 0)), self.tracks.update(raw))
         _projectiles(raw.get("projectiles", []), px, py, pvx, pvy, obs, info)
         _hazards(raw.get("creep", []), raw.get("lasers", []), raw.get("bombs", []),
                  px, py, obs, info, raw.get("effects", []))
         obs["player"][PLAYER_PATH] = (0.0, 0.0, 1.0, 1.0)     # no grid: nothing reachable
         if self.grid is not None and not info.grid_missing:
             classes = _room_classes(self.grid, raw.get("npcs", []), raw.get("slots", []))
+            g = self.grid
+            if g.cycling is not None and g.cycling.any():
+                self.spikes.update(g.idx, g.cycling, g.down, int(room.get("frame", 0)))
+                classes[..., CH["spikes_down"]] = g.down
+                classes[..., CH["spikes_flip"]] = self.spikes.flip_in()
             obs["tiles"][:] = _window(self.grid, classes, px, py)
             obs["player"][PLAYER_PATH] = _path(self.grid, classes, raw.get("npcs", []), px, py)
         return obs, info
@@ -194,6 +211,9 @@ def _player(p: dict, prev_action: tuple[int, int]) -> np.ndarray:
     f["spectral"] = float(bool(p.get("spectral")))
     f["piercing"] = float(bool(p.get("piercing")))
     f["homing_tears"] = float(bool(p.get("homing")))
+    # `explosive` is sent since mod 0.3.7; the two weapons show in older logs too.
+    f["explosive_tears"] = float(bool(p.get("explosive"))
+                                 or any(weapons & (1 << t) for t in S.WEAPONS_EXPLOSIVE))
     return np.array([f[k] for k in S.PLAYER_FEATURES], np.float32)
 
 
@@ -210,17 +230,27 @@ def _room(room: dict) -> np.ndarray:
 
 def _enemy_npcs(npcs):
     """The NPCs that are enemies: active, not fireplaces, not on the player's side."""
-    for n in npcs:
+    for _, n in _indexed_enemies(npcs):
+        yield n
+
+
+def _indexed_enemies(npcs):
+    for i, n in enumerate(npcs):
         if not n.get("active") or n.get("type") == ENTITY_FIREPLACE:
             continue
         if int(n.get("eflags", 0)) & (S.ENTITY_FLAG_CHARM | S.ENTITY_FLAG_FRIENDLY):
             continue
-        yield n
+        yield i, n
 
 
-def _enemies(npcs, px, py, pvx, pvy, obs, info):
+def _enemies(npcs, px, py, pvx, pvy, obs, info, frame, seen):
     rows = []
-    for n in _enemy_npcs(npcs):
+    for i, n in _indexed_enemies(npcs):
+        t = seen[i]
+        beam = (0.0,) * 5
+        if t is not None and t.beams:
+            beam = (1.0, *tracks.beam_rows((n["x"] - px) / S.TILE, (n["y"] - py) / S.TILE,
+                                           t.axis, t.beams))
         dx, dy = (n["x"] - px) / S.TILE, (n["y"] - py) / S.TILE
         max_hp = n.get("max_hp") or 0
         state = n.get("state")
@@ -236,6 +266,8 @@ def _enemies(npcs, px, py, pvx, pvy, obs, info):
             min(max(-n.get("off_y", 0) / S.TILE, 0.0), S.HEIGHT_CLIP),
             float(n.get("champion", -1) not in (-1, None)),
             float((n.get("type"), n.get("var", 0)) in S.EXPLODING_ENEMIES),
+            min((frame - t.since) / S.STATE_TIME_SCALE, 1.0) if t is not None else 0.0,
+            *beam,
         )))
     _fill(rows, obs, "enemies", S.K_ENEMIES, info)
 
@@ -272,31 +304,33 @@ def _projectiles(projs, px, py, pvx, pvy, obs, info):
 
 def _hazards(creep, lasers, bombs, px, py, obs, info, effects=()):
     # Rows follow S.HAZARD_FEATURES:
-    # is_creep, is_laser, is_bomb, dx, dy, cos, sin, length, radius, age, is_effect
+    # is_creep, is_laser, is_bomb, dx, dy, cos, sin, length, radius, age, is_effect,
+    # creep_hurts
     rows = []
     for c in creep:
         dx, dy = (c["x"] - px) / S.TILE, (c["y"] - py) / S.TILE
         r = c["size"] / S.TILE
         rows.append((math.hypot(dx, dy) - r,
-                     (1.0, 0.0, 0.0, dx, dy, 0.0, 0.0, 0.0, r, 0.0, 0.0)))
+                     (1.0, 0.0, 0.0, dx, dy, 0.0, 0.0, 0.0, r, 0.0, 0.0,
+                      float(c.get("var") not in S.CREEP_HARMLESS))))
     for b in bombs:
         dx, dy = (b["x"] - px) / S.TILE, (b["y"] - py) / S.TILE
         r = S.BOMB_BLAST_RADIUS * (b.get("radius_mult") or 1.0) / S.TILE
         age = min(b.get("age", 0) / S.BOMB_AGE_SCALE, 1.0)
         rows.append((math.hypot(dx, dy) - r,
-                     (0.0, 0.0, 1.0, dx, dy, 0.0, 0.0, 0.0, r, age, 0.0)))
+                     (0.0, 0.0, 1.0, dx, dy, 0.0, 0.0, 0.0, r, age, 0.0, 0.0)))
     for e in effects:
         dx, dy = (e["x"] - px) / S.TILE, (e["y"] - py) / S.TILE
         r = e.get("size", 0) / S.TILE
         rows.append((math.hypot(dx, dy) - r,
-                     (0.0, 0.0, 0.0, dx, dy, 0.0, 0.0, 0.0, r, 0.0, 1.0)))
+                     (0.0, 0.0, 0.0, dx, dy, 0.0, 0.0, 0.0, r, 0.0, 1.0, 0.0)))
     for las in lasers:
         dx, dy = (las["x"] - px) / S.TILE, (las["y"] - py) / S.TILE
         half_w = las.get("size", 0) / S.TILE
         if las.get("circle"):
             r = las.get("radius", 0) / S.TILE
             rows.append((abs(math.hypot(dx, dy) - r),
-                         (0.0, 1.0, 0.0, dx, dy, 0.0, 0.0, 0.0, r, 0.0, 0.0)))
+                         (0.0, 1.0, 0.0, dx, dy, 0.0, 0.0, 0.0, r, 0.0, 0.0, 0.0)))
             continue
         a = math.radians(las.get("angle", 0.0))
         cos, sin = math.cos(a), math.sin(a)
@@ -306,7 +340,8 @@ def _hazards(creep, lasers, bombs, px, py, obs, info, effects=()):
         # Distance from the player (origin) to the segment.
         t = min(max(-(dx * cos + dy * sin), 0.0), length)
         d = math.hypot(dx + cos * t, dy + sin * t) - half_w
-        rows.append((d, (0.0, 1.0, 0.0, dx, dy, cos, sin, length, half_w, 0.0, 0.0)))
+        rows.append((d, (0.0, 1.0, 0.0, dx, dy, cos, sin, length, half_w,
+                         0.0, 0.0, 0.0)))
     _fill(rows, obs, "hazards", S.H_HAZARDS, info)
 
 
