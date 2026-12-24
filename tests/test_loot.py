@@ -189,6 +189,25 @@ def test_what_is_worth_a_bomb(inside, bombs, goes):
         assert agent.room.counts["reach_done"] == 1
 
 
+def test_no_bomb_for_a_heart_once_another_has_healed_him():
+    """12-24, `20261224-003922-p8125` stage 2: he chose to bomb his way to a half heart, took
+    another on the way there, and bombed on at full health."""
+    halves = [pickup(1, 1, HEART, 2), pickup(6, 5, HEART, 2)]
+    for lost, bombed in ((1, False), (2, True)):
+        sim = LootSim(obs(player={"hearts": 6 - lost, "max_hearts": 6, "bombs": 9, "soul": 0},
+                          pickups=[dict(h) for h in halves], doors=[door(2, 3, type_=5)]),
+                      POCKET, (9, 5))
+        agent = AgentController("play")
+        act, seen = agent_act(agent), set()
+        for step in range(1, 300):
+            sim.step(*act(sim.obs(), step))
+            sim.msg["player"]["hearts"] = 6 - lost + sim.taken.count(HEART)
+            seen.add(agent.goal.why)
+            if sim.x > G0[0] + 13.2 * 40:
+                break
+        assert "reach" in seen and bool(sim.blast_dist) == bombed
+
+
 def test_things_together_are_worth_a_bomb_that_none_is_alone():
     pocket = {**{(c, 2): ROCK for c in range(1, 5)}, (4, 1): ROCK}
     coins = [pickup(c, 1, COIN, 2) for c in (1, 2, 3)]       # nickels

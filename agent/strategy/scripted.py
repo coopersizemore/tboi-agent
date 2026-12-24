@@ -141,6 +141,7 @@ class ScriptedStrategy:
         self.trips: Counter = Counter()              # (what for, room) -> trips there
         self.trip: tuple[str, int] | None = None     # the one being made
         self.bombing: Goal | None = None             # what is being bombed or opened (JOBS)
+        self._had = (0, 0)                           # hearts, bombs when that was chosen
         self._cache: tuple | None = None             # (what the errands depend on, errands)
 
     # ------------------------------------------------------------------ interface
@@ -179,6 +180,11 @@ class ScriptedStrategy:
         if (self.bombing is not None and self.bombing.why == "tinted"
                 and self.bombing.aim not in tinted_rocks(world) and not own_bombs(world)):
             self.bombing = None                      # something else broke it (Hagalaz)
+        if (self.bombing is not None and self.bombing.kind == "reach"
+                and state["hearts"] > self._had[0] and state["bombs"] >= self._had[1]
+                and not own_bombs(world)):
+            # Healed before any bomb was spent: a heart back there may be worth none now.
+            self.bombing = None
         if self.bombing is not None:
             return replace(self.bombing, hearts=phase)   # spending the bomb must not change it
         if (self.policy is not None and world.room_clear and world.grid_ok
@@ -194,6 +200,7 @@ class ScriptedStrategy:
                 self.trip = ("card" if "card" in chosen.args else errand, chosen.args["room"])
             if chosen.plan.kind in JOBS:
                 self.bombing = chosen.plan
+                self._had = state["hearts"], state["bombs"]
         # The plan may be a cached one: never hand it out to be changed.
         return replace(chosen.plan, hearts=phase if self.policy is not None else "leave")
 
