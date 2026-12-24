@@ -11,7 +11,7 @@ from agent.loot import Loot
 from agent.room_controller import ItemPolicy
 from agent.shopping import Shopping, reserved_keys
 from agent.world import RoomMemory, World
-from tests.fixtures import G0, tile_center
+from tests.fixtures import G0, npc, tile_center
 from tests.test_abilities import (
     PIT,
     ROCK,
@@ -130,6 +130,36 @@ def test_leaves_a_chest_and_walks_around_it(var, player):
 def test_a_chest_that_will_not_open_is_given_up():
     sim, agent, out = _visit({"keys": 2}, [pickup(4, 3, GOLDEN, 1)], stage=1, opens=False)
     assert out and agent.room.counts["open_failed"] == 1 and sim.touched
+
+
+class FireSim(LootSim):
+    """Fireplaces: solid until shot 4 times."""
+
+    def solid(self, x, y):
+        t = round((x - G0[0]) / 40), round((y - G0[1]) / 40)
+        return (any(f["hp"] > 1 and tile_center(*t) == (f["x"], f["y"]) for f in self.msg["npcs"])
+                or super().solid(x, y))
+
+    def step(self, move, shoot, presses):
+        dx, dy = {0: (0, 0), 1: (0, -1), 2: (1, 0), 3: (0, 1), 4: (-1, 0)}[shoot]
+        for f in self.msg["npcs"]:
+            fx, fy = (f["x"] - self.x), (f["y"] - self.y)
+            if shoot and fx * dx + fy * dy > 0 and abs(fx * dy - fy * dx) < 18 and f["hp"] > 1:
+                f["hp"] -= 1
+                f["coll"] = 4 if f["hp"] > 1 else 0
+                break
+        super().step(move, shoot, presses)
+
+
+def test_opens_a_red_chest_between_four_fires():
+    """He paid a curse room's door and went out again without opening it (12-24, stage 10)."""
+    fires = [npc(c, r, type=33, var=2, hp=5.0, max_hp=5.0)
+             for c, r in ((7, 3), (6, 4), (8, 4), (7, 5))]
+    msg = obs(player={"hearts": 10, "max_hearts": 12}, pickups=[pickup(7, 4, RED, 1)],
+              doors=[door(2, 2)], npcs=fires)
+    sim, agent = FireSim(msg, {}, (1, 4)), AgentController("play")
+    play(sim, agent_act(agent), 700, lambda: sim.x > G0[0] + 13.2 * 40)
+    assert sim.opened == [RED]
 
 
 def test_a_key_is_kept_for_a_locked_treasure_room():

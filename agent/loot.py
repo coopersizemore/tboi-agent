@@ -190,7 +190,9 @@ class Loot:
     def _chests(self, view: World, stats: dict, bombs: int, spare: int) -> list[Find]:
         grid, p = view.grid, view.player
         cost = off_limits(view, room_cost(view))
-        field_ = walk_field(view, cost, grid.tile_of(p.x, p.y))
+        # Fires and poop on the way are no obstacle: he shoots them. A red chest often stands
+        # between four fires.
+        field_ = _reach(view)
         out = []
         for pk in view.pickups:
             tile = grid.tile_of(pk.x, pk.y)
