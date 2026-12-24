@@ -32,3 +32,4 @@ def test_mod_runs_in_a_fake_game(ver, tmp_path, monkeypatch):
         pytest.skip("the game's resources/scripts aren't installed here")
     lines = fg.run_version(ver, str(tmp_path))
     assert lines[0].startswith(f"{ver}: OK")
+    fg.check_port(ver)

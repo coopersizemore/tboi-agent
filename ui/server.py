@@ -171,11 +171,13 @@ def create_app(jobs: JobManager | None = None, queue: evalq.Store | None = None)
     @app.post("/api/queue/game")
     def queue_game(body: JsonBody):
         """Who has the game: give (after this run), now, resume; or start the runner."""
-        do = body.get("do")
+        do, game = body.get("do"), body.get("game")
+        if game not in (None, 1, 2):
+            raise HTTPException(400, f"no game {game}")
         if do in ("give", "now"):
-            store.give(now=do == "now")
+            store.give(now=do == "now", game=game)
         elif do == "resume":
-            store.resume()
+            store.resume(game)
         elif do == "start":
             if not store.runner()["alive"]:
                 evalq.start_runner(store.home)

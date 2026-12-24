@@ -10,6 +10,21 @@ M.available = socket_ok
 M.load_error = (not socket_ok) and tostring(socket) or nil
 
 local HOST, PORT = "127.0.0.1", 8123
+-- One port per game, so several can run at once (scripts/launch_game.ps1 sets it).
+-- `os` needs --luadebug, like `socket`.
+local env_ok, env = pcall(function() return os.getenv("ISAAC_AGENT_PORT") end)
+local port_error = nil
+if env_ok and env and env ~= "" then
+  local n = env:match("^%d+$") and math.tointeger(tonumber(env))
+  if n and n >= 1024 and n <= 65535 then
+    M.custom_port = n ~= PORT
+    PORT = n
+  else
+    -- Never fall back to the default port: that's another game's bridge.
+    port_error = "bad ISAAC_AGENT_PORT: " .. env
+  end
+end
+M.port = PORT
 local SEND_TIMEOUT = 1.0
 
 local client = nil
@@ -34,6 +49,7 @@ end
 
 function M.connect()
   if not socket_ok then return false end
+  if port_error then M.status = port_error; return false end
   local c = socket.tcp()
   c:settimeout(0.05)
   local ok, err = c:connect(HOST, PORT)

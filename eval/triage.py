@@ -49,7 +49,6 @@ import argparse
 import gzip
 import json
 import math
-import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -59,6 +58,7 @@ import numpy as np
 from agent.damage import DAMAGE_ACID, DAMAGE_SPIKES, classify
 from bridge import schema as S
 from bridge.logger import read_raw
+from bridge.schema import STAMP_RE
 from ui.analysis import src_name
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -484,22 +484,21 @@ def bucket(h: Hit, cover: Counter) -> str:
 
 # --------------------------------------------------------------------------- results
 
-TS = re.compile(r"^(\d{8}-\d{6})")
-
 
 def find_session(results_dir: Path, sessions_root: Path = ROOT / "data" / "eval",
                  slack_s: int = 5) -> Path | None:
     """The eval session a results dir came from: the latest session that started no later
-    than the results dir (+ a few seconds). --repeat runs share the first run's session."""
-    m = TS.match(results_dir.name)
+    than the results dir (+ a few seconds), from the same game (port): several can play at
+    once. --repeat runs share the first run's session."""
+    m = STAMP_RE.match(results_dir.name)
     if not m or not sessions_root.exists():
         return None
     from datetime import datetime, timedelta
     t = datetime.strptime(m.group(1), "%Y%m%d-%H%M%S") + timedelta(seconds=slack_s)
     best = None
     for d in sessions_root.iterdir():
-        mm = TS.match(d.name)
-        if not mm or not (d / "raw.jsonl.gz").exists():
+        mm = STAMP_RE.match(d.name)
+        if not mm or mm["port"] != m["port"] or not (d / "raw.jsonl.gz").exists():
             continue
         dt = datetime.strptime(mm.group(1), "%Y%m%d-%H%M%S")
         if dt <= t and (best is None or dt > best[0]):

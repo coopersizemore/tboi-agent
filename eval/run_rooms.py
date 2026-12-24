@@ -49,6 +49,7 @@ from agent.policy_combat import add_policy_args, combat_from_args
 from agent.world import GRID_TRAPDOOR, parse_grid
 from bridge import schema as S
 from bridge.encode import ENTITY_FIREPLACE
+from bridge.games import game_port
 from bridge.server import Controller, serve
 from eval.aggregate import UNSCORED
 from eval.catalog import stage_command
@@ -566,6 +567,8 @@ def main(argv: list[str] | None = None) -> None:
                    help="DAgger: the bot plays, any move/shoot key you press overrides it; "
                         "logged to data/takeover as corrections. Train suites only")
     p.add_argument("--port", type=int, default=S.DEFAULT_PORT)
+    p.add_argument("--game", dest="port", type=game_port, default=argparse.SUPPRESS,
+                   metavar="1|2", help="which open copy of the game (docs/two-games.md)")
     p.add_argument("--no-log", action="store_true", help="don't log the session")
     add_policy_args(p)
     args = p.parse_args(argv)
@@ -593,7 +596,7 @@ def main(argv: list[str] | None = None) -> None:
     suffix = "-human" if args.human else (f"-{combat.name}" if combat else "")
     if args.takeover:
         suffix += "-takeover"
-    out_dir = new_results_dir(suffix)
+    out_dir = new_results_dir(suffix, port=args.port)
     runs = f" x {args.repeat} runs" if args.repeat > 1 else ""
     print(f"{len(suite.challenges)} challenges from {suite.path} ({player}){runs}; "
           f"results -> {out_dir}")
@@ -604,12 +607,13 @@ def main(argv: list[str] | None = None) -> None:
     args.delay_ms = 0.0
     agent = AgentController("fight", combat=combat, abilities=False)
     serve(args, RoomEvalController(suite, out_dir, player, agent=agent, repeat=args.repeat,
-                                   new_out_dir=lambda: new_results_dir(suffix)))
+                                   new_out_dir=lambda: new_results_dir(suffix, port=args.port)))
 
 
-def new_results_dir(suffix: str, root: Path = RESULTS) -> Path:
-    """eval/results/<timestamp><suffix>, made unique if a run ended within the same second."""
-    base = time.strftime("%Y%m%d-%H%M%S")
+def new_results_dir(suffix: str, root: Path = RESULTS, port: int = S.DEFAULT_PORT) -> Path:
+    """eval/results/<timestamp>[-p<port>]<suffix>, made unique if a run ended within the same
+    second."""
+    base = time.strftime("%Y%m%d-%H%M%S") + S.port_tag(port)
     d, n = root / (base + suffix), 2
     while d.exists():
         d, n = root / f"{base}-{n}{suffix}", n + 1

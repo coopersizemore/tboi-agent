@@ -15,12 +15,24 @@ PLAYER_VELOCITY_PER_UPDATE and everything else by ENTITY_VELOCITY_PER_UPDATE (v6
 v5 and earlier scaled everything by 2).
 """
 
+import re
+
 SCHEMA_VERSION = 8
 # The raw message (mod/extract.lua) has only gained optional fields since v6: v7 and v8 add
 # encoder-side features. The bridge accepts a mod that reports any of these.
 MOD_SCHEMA_OK = (6, 7, 8)
 
 DEFAULT_PORT = 8123
+# Session and results folders start with this: <date>-<time>, then the port of the game they
+# came from unless it's the default one (several games at once, scripts/launch_game.ps1).
+STAMP_RE = re.compile(r"^(?P<ts>\d{8}-\d{6})(?P<port>-p\d{4,5}(?=-|$))?")
+
+
+def port_tag(port: int) -> str:
+    """"" for the default port, else "-p8125": two games' folders never share a name."""
+    return "" if port == DEFAULT_PORT else f"-p{port}"
+
+
 DECISION_INTERVAL = 2  # game updates per decision step [DEFAULT]
 TILE = 40.0            # world units per tile (spike 6)
 PLAYER_VELOCITY_PER_UPDATE = 2.0  # world units the player moves per update per unit of Velocity

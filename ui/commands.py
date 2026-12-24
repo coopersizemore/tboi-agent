@@ -2,7 +2,7 @@
 
 Each `Command` names the module it runs, its parameters (rendered as a form),
 where it runs (Windows, WSL or PowerShell), whether it talks to the game (only
-one of those at a time: they all listen on the bridge port), and quick stdin
+one of those at a time per open game: they listen on its bridge port), and quick stdin
 lines for the commands that read the terminal. Adding a CLI to the project
 means adding one entry here.
 
@@ -64,6 +64,8 @@ POLICY = [
     Param("beams", "--beams", "flag", False,
           help="with a policy: step off the line of a beam that is being charged"),
 ]
+GAME = Param("game", "--game", "choice", "1", ["1", "2"],
+             help="which open copy of the game (docs/two-games.md)")
 GAME_QUICK = [["mode record", "mode record"], ["mode control", "mode control"]]
 TAKEOVER_QUICK = [["takeover on/off", "takeover"]]
 
@@ -80,6 +82,7 @@ COMMANDS: list[Command] = [
             Param("pattern", "--pattern", "choice", "square",
                   ["still", "square", "spin", "random"]),
             Param("no_log", "--no-log", "flag", False, help="don't write a session"),
+            GAME,
         ],
         quick=GAME_QUICK + [["pattern square", "pattern square"],
                             ["pattern random", "pattern random"]],
@@ -99,6 +102,7 @@ COMMANDS: list[Command] = [
             Param("no_abilities", "--no-abilities", "flag", False,
                   help="play as before mod 0.4: no bombs, actives, cards, pills or errands"),
             Param("no_log", "--no-log", "flag", False),
+            GAME,
         ],
         quick=[["task walk", "task walk"], ["task fight", "task fight"],
                ["task play", "task play"]] + GAME_QUICK + TAKEOVER_QUICK,
@@ -121,6 +125,7 @@ COMMANDS: list[Command] = [
                        "dir (3 = a full measurement)"),
             *POLICY,
             Param("no_log", "--no-log", "flag", False),
+            GAME,
         ],
         quick=GAME_QUICK + TAKEOVER_QUICK,
         outputs="eval/results/<timestamp>[-run]/ and data/eval/<timestamp>/ "
@@ -143,6 +148,7 @@ COMMANDS: list[Command] = [
             Param("no_abilities", "--no-abilities", "flag", False,
                   help="play as before mod 0.4: no bombs, actives, cards, pills or errands"),
             Param("no_log", "--no-log", "flag", False),
+            GAME,
         ],
         quick=GAME_QUICK,
         outputs="eval/results/<timestamp>[-run]/ and data/eval/<timestamp>/"),
@@ -156,8 +162,16 @@ COMMANDS: list[Command] = [
             Param("floors", "--floors", "choice", "full", ["full", "classic"],
                   help="full: every floor of a run; classic: Basement/Caves/Depths"),
             Param("show", "--show", "flag", False, help="print the summary and exit"),
+            GAME,
         ],
         outputs="eval/catalog/catalog.json"),
+
+    Command("launch_game", "Open the game", "Game",
+            "Opens game 1, or game 2 if game 1 is already open. Then choose its save slot (game 1: "
+            "slot 2, game 2: slot 3) and start a run.", side="shell",
+            argv=["powershell", "-ExecutionPolicy", "Bypass", "-File",
+                  "scripts/launch_game.ps1"],
+            outputs="printed"),
 
     # ---------------------------------------------------------------- data
     Command(

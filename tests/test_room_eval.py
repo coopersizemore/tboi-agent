@@ -372,6 +372,7 @@ def test_aggregate_skips_unscored_room_outcomes(tmp_path):
 def test_repeat_plays_the_suite_again_into_a_new_results_dir(tmp_path, capsys):
     from eval.run_rooms import new_results_dir
     first = new_results_dir("-bot", root=tmp_path)
+    assert "-p8125-bot" in new_results_dir("-bot", root=tmp_path / "b", port=8125).name
     ctl = RoomEvalController(_suite(1), first, agent=StubAgent(), repeat=3,
                              new_out_dir=lambda: new_results_dir("-bot", root=tmp_path))
     for run in (1, 2, 3):

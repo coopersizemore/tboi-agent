@@ -43,7 +43,7 @@ package.preload["socket"] = function()
     local c = {}
     function c:settimeout() end
     function c:setoption() end
-    function c:connect() if CONNECT_FAIL then return nil, "connection refused" end; return 1 end
+    function c:connect(_, p) CONNECT_PORT = p; if CONNECT_FAIL then return nil, "connection refused" end; return 1 end
     function c:close() end
     function c:send(s) return py_send(s:sub(1, -2)) end
     function c:receive()
@@ -170,6 +170,26 @@ Input = {IsActionPressed=function(a, i) return a == 2 and HUMAN_UP end, IsButton
 Keyboard = {KEY_F5=294, KEY_F6=295, KEY_F7=296, KEY_F8=297}
 dofile("mod/main.lua")
 ''' % GAME_SCRIPTS
+
+
+def check_port(ver: str) -> None:
+    """ISAAC_AGENT_PORT (mod 0.3.9) picks the port; a bad one connects nowhere."""
+    lupa = importlib.import_module("lupa." + ver)
+    for env, want in ((None, 8123), ("", 8123), ("8123", 8123), ("8125", 8125),
+                      ("81x4", None), ("80", None), ("99999", None)):
+        L = lupa.LuaRuntime()
+        G = L.globals()
+        G.py_send, G.py_recv, G.ENV_PORT = (lambda s: len(s)), (lambda: None), env
+        L.execute('os.getenv = function(k) if k == "ISAAC_AGENT_PORT" then return ENV_PORT end end')
+        L.execute(FAKE)
+        G.REGISTERED[15](False)
+        for f in range(4):
+            G.FRAME = f
+            G.REGISTERED[1]()
+            G.REGISTERED[2]()
+        assert G.CONNECT_PORT == want, f"ISAAC_AGENT_PORT={env!r}: connected to {G.CONNECT_PORT}"
+        assert ("port 8125" in G.LAST_TEXT) == (want == 8125), G.LAST_TEXT
+        assert ("bad ISAAC_AGENT_PORT" in G.LAST_TEXT) == (want is None), G.LAST_TEXT
 
 
 def run_version(ver: str, tmp: str | None = None) -> list[str]:
@@ -365,6 +385,7 @@ def main() -> int:
     for ver in VERSIONS:
         try:
             print("\n".join(run_version(ver)))
+            check_port(ver)
         except ImportError:
             sys.exit("lupa is not installed: uv pip install lupa")
         except Exception:

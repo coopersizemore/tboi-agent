@@ -183,3 +183,4 @@ tr.total td { border-bottom: 2px solid var(--border); }
 .q-check { display: block; margin: 10px 0; }
 #tab-queue .row > .grow { flex-basis: 440px; } .q-job { flex-wrap: wrap; } .q-job > .grow { flex-basis: 220px; }
 .gamebadge { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.q-line { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }

@@ -41,9 +41,22 @@ export function createQueue(el, { api, post, toast, policies }) {
   }
 
   function now() {
-    const { runner: r, settings: s, jobs } = data;
-    const job = jobs.find(j => j.status === "running");
-    const off = !r.alive;
+    const off = !data.runner.alive;
+    // Game 2 only shows once it's open; until then, a line on how to open it.
+    const shown = off ? data.games.slice(0, 1) : data.games.filter(g => g.game === 1 || (g.runner.alive && g.runner.state !== "closed"));
+    const needs = off ? [] : shown.map(g => g.runner.needs_you).filter(Boolean);
+    $("#q-now").classList.toggle("q-need", needs.length > 0);
+    $("#q-now").innerHTML = shown.map(g => one(g, shown.length > 1)).join('<hr class="q-line">')
+      + (off || shown.length > 1 ? "" : `<p class="muted small" style="margin:12px 0 0">Two evals at once: run "Open the game" on the Control page while game 1 is open, choose save slot ${data.games[1].slot} and start a run. It takes the next job by itself (docs/two-games.md).</p>`);
+    document.title = (needs.length ? "(!) " : "") + "Isaac Agent dashboard";
+    const need = needs.join(" ");
+    if (need && need !== warned && window.Notification?.permission === "granted") new Notification("The eval queue needs you", { body: need });
+    warned = need;
+  }
+
+  function one({ game, runner: r, settings: s, slot }, many) {
+    const jobs = data.jobs, job = jobs.find(j => j.status === "running" && (j.game || 1) === game);
+    const off = !data.runner.alive, at = many ? ` data-game="${game}"` : "", tail = "tail" + game;
     let head, sub = "", buttons = "";
     if (off) {
       head = "The queue is off";
@@ -55,12 +68,15 @@ export function createQueue(el, { api, post, toast, policies }) {
       sub = `<div class="q-bar" role="progressbar" aria-valuenow="${job.done}" aria-valuemax="${job.units}"><i style="width:${share}%"></i></div>
         ${job.done} of ${job.units} ${esc(job.unit)}. About ${span(job.minutes_left)} left, done around ${clock(job.eta)}.`;
       buttons = s.paused
-        ? `<span class="muted">${s.give === "now" ? "Stopping…" : "Stopping after this run…"}</span>${s.give === "now" ? "" : `<button data-do="now">Stop now</button>`}<button data-do="resume">Keep going</button>`
-        : `<button data-do="give">Give me the game after this run</button><button data-do="now" title="What it has finished is kept; the run in progress is not">Now</button>`;
+        ? `<span class="muted">${s.give === "now" ? "Stopping…" : "Stopping after this run…"}</span>${s.give === "now" ? "" : `<button data-do="now"${at}>Stop now</button>`}<button data-do="resume"${at}>Keep going</button>`
+        : `<button data-do="give"${at}>Give me ${many ? `game ${game}` : "the game"} after this run</button><button data-do="now"${at} title="What it has finished is kept; the run in progress is not">Now</button>`;
     } else if (s.paused) {
       head = "The game is yours";
       sub = "Evals go on where they stopped once you hand it back. Leave the game open, in a run.";
-      buttons = `<button class="primary" data-do="resume">Hand the game back</button>`;
+      buttons = `<button class="primary" data-do="resume"${at}>Hand ${many ? `game ${game}` : "the game"} back</button>`;
+    } else if (r.state === "waiting") {
+      head = "Open, but not in a run";
+      sub = `Choose save slot ${slot} and start a run. It then takes the next job by itself.`;
     } else if (r.state === "busy") {
       head = "Waiting for the game";
       sub = "Another program is using it. The next eval starts when that ends.";
@@ -72,13 +88,9 @@ export function createQueue(el, { api, post, toast, policies }) {
       sub = jobs.some(j => j.status === "queued") ? "The jobs below can't start yet." : "Add an eval on the right.";
     }
     const need = !off && r.needs_you;
-    $("#q-now").classList.toggle("q-need", !!need);
-    $("#q-now").innerHTML = `${need ? `<div class="q-alert"><b>Needs you.</b> ${esc(r.needs_you)}</div>` : ""}
-      <div class="q-head"><div class="grow"><h2 style="margin:0 0 4px;font-size:18px">${head}</h2><div>${sub}</div></div><div class="q-buttons">${buttons}</div></div>
-      ${r.state === "playing" && r.tail?.length ? `<details class="small" ${open.has("tail") ? "open" : ""} data-open="tail"><summary>Last lines</summary><pre>${esc([...r.tail, r.status].filter(Boolean).join("\n"))}</pre></details>` : ""}`;
-    document.title = (need ? "(!) " : "") + "Isaac Agent dashboard";
-    if (need && need !== warned && window.Notification?.permission === "granted") new Notification("The eval queue needs you", { body: need });
-    warned = need || "";
+    return `${need ? `<div class="q-alert"><b>Needs you.</b> ${esc(r.needs_you)}</div>` : ""}
+      <div class="q-head"><div class="grow">${many ? `<div class="muted small">Game ${game}, save slot ${slot}</div>` : ""}<h2 style="margin:0 0 4px;font-size:18px">${head}</h2><div>${sub}</div></div><div class="q-buttons">${buttons}</div></div>
+      ${r.state === "playing" && r.tail?.length ? `<details class="small" ${open.has(tail) ? "open" : ""} data-open="${tail}"><summary>Last lines</summary><pre>${esc([...r.tail, r.status].filter(Boolean).join("\n"))}</pre></details>` : ""}`;
   }
 
   function waiting() {
@@ -153,7 +165,7 @@ export function createQueue(el, { api, post, toast, policies }) {
     if (b.dataset.job) {
       b.disabled = true;
       act("job", { id: b.dataset.job, do: what });
-    } else act("game", { do: what });
+    } else act("game", { do: what, ...(b.dataset.game ? { game: +b.dataset.game } : {}) });
   });
   setInterval(refresh, 2000);
   return { show() { active = true; refresh(); }, hide() { active = false; }, state: () => data };

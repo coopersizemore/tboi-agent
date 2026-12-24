@@ -106,12 +106,14 @@ class JobManager:
         if cmd is None:
             raise ValueError(f"unknown command {command_id}")
         if cmd.game and not (cmd.id == "catalog" and values.get("show")):
-            busy = [j for j in self.jobs.values() if j.game and j.state in ("running", "stopping")]
+            game = str(values.get("game") or 1)
+            busy = [j for j in self.jobs.values() if j.game and j.state in ("running", "stopping")
+                    and str(j.values.get("game") or 1) == game]
             if busy:
                 raise RuntimeError(f"'{busy[0].title}' is already using the game "
                                    f"(job {busy[0].id}); stop it first")
-            if self.queue and self.queue.runner().get("state") == "playing" \
-                    and self.queue.runner()["alive"]:
+            q = self.queue.runner(int(game)) if self.queue and game in ("1", "2") else {}
+            if q.get("state") == "playing" and q["alive"]:
                 raise RuntimeError("the eval queue is using the game: ask for it back on the "
                                    "Queue page first")
         argv = build_argv(cmd, values)

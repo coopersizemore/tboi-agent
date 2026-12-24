@@ -27,7 +27,7 @@ local extract = load_module("extract")
 local input = load_module("input")
 local catalog = load_module("catalog")
 
-local MOD_VERSION = "0.4.0"   -- 0.4.0: `press` in an act (bomb, active item, card/pill), map cell, heart room, identified pills, golden key and bomb; 0.3.8: `agent_speed <n>` (experimental fast-forward); 0.3.7: explosive tears, the points of bent beams; 0.3.6: takeover keys go straight to the game; 0.3.5: `agent_seed <n>` starts a run on seed n (random seeds for evals); 0.3.4: drop Camo Undies' camouflage when the agent shoots; 0.3.3: reconnect on the death screen/paused; 0.3.2: catalog dumps for the room eval; 0.3.1: input hook only in control, timing fields
+local MOD_VERSION = "0.4.0"   -- 0.4.0: `press` in an act (bomb, active item, card/pill), map cell, heart room, identified pills, golden key and bomb; 0.3.9: the port comes from ISAAC_AGENT_PORT (several games at once); 0.3.8: `agent_speed <n>` (experimental fast-forward); 0.3.7: explosive tears, the points of bent beams; 0.3.6: takeover keys go straight to the game; 0.3.5: `agent_seed <n>` starts a run on seed n (random seeds for evals); 0.3.4: drop Camo Undies' camouflage when the agent shoots; 0.3.3: reconnect on the death screen/paused; 0.3.2: catalog dumps for the room eval; 0.3.1: input hook only in control, timing fields
 local SCHEMA_VERSION = 7       -- bridge/schema.py (the bridge also takes MOD_SCHEMA_OK)
 local DECISION_INTERVAL = 2    -- game updates per decision step
 local ACT_TIMEOUT = 1.0        -- seconds to wait for an action in control mode
@@ -94,6 +94,7 @@ local function send_hello()
     t = "hello",
     frame = frame_now(),
     mod_version = MOD_VERSION,
+    port = bridge.port,
     lua_version = _VERSION,
     repentogon = REPENTOGON ~= nil,
     controller_index = player and player.ControllerIndex or nil,
@@ -385,6 +386,7 @@ function mod:OnRender()
     text = "Isaac Agent: socket unavailable (start with --luadebug): " .. tostring(bridge.load_error)
   else
     text = "Isaac Agent: " .. bridge.status .. " | mode " .. mode
+    if bridge.custom_port then text = text .. " | port " .. string.format("%d", bridge.port) end
     if timed_out then text = text .. " | TIMEOUT" end
   end
   -- Anchor to the bottom of the screen: fixed coordinates fall off-screen in

@@ -55,6 +55,16 @@ def test_plan_picks_only_what_the_schema_cant_use(tmp_path):
     }
 
 
+def test_copies_from_a_second_game_are_matched_to_their_own_original(tmp_path):
+    demos = tmp_path / "data" / "demos"
+    copy = f"20260101-000000-p8125-v{V - 1}"
+    (demos / "20260101-000000").mkdir(parents=True)
+    (demos / copy).mkdir()
+    assert archive.plan(tmp_path) == []            # the other game's session isn't its original
+    (demos / "20260101-000000-p8125").mkdir()
+    assert [mv.src.name for mv in archive.plan(tmp_path)] == [copy]
+
+
 def test_apply_moves_logs_and_is_idempotent(tmp_path, capsys):
     _tree(tmp_path)
     assert len(archive.main([], root=tmp_path)) == 3   # dry run: nothing moves
