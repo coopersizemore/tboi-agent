@@ -580,6 +580,11 @@ def test_with_the_polaroid_he_waits_for_the_beam_but_not_forever():
     assert agent.goal.kind == "idle"
     agent.act(sim.msg, 1 + TRAPDOOR_WAIT)
     assert agent.goal.kind == "trapdoor"
+    for curses, goal in ((0, "trapdoor"), (2, "idle")):      # Womb I, and both Wombs in one
+        agent, sim = AgentController("play"), _exits("polaroid", stage=7, lights=())
+        sim.msg["room"]["curses"] = curses
+        agent.act(sim.msg, 1)
+        assert agent.goal.kind == goal
     agent, sim = AgentController("play"), _exits("polaroid", lights=None)
     agent.act(sim.msg, 1)
     assert agent.goal.kind == "trapdoor"                     # this mod can't show him a beam

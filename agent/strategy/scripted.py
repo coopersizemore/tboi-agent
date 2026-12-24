@@ -92,6 +92,7 @@ from bridge.encode import GRID_SPIKES
 EXPLORE_BUDGET = 9000   # decision steps (10 min) of exploring before heading to the boss
 STATS = ("hearts", "max_hearts", "soul", "bombs", "keys", "coins", "active", "active_charge",
          "card", "pill")
+CURSE_OF_LABYRINTH = 2  # LevelCurse bit: two floors in one
 TRAPDOOR_WAIT = 150     # decision steps (10 s) in a cleared boss room before looking elsewhere
 RETRY_WAIT = 150        # ... with no way on before he tries the doors that failed again
 ERRAND_BUDGET = 4500    # decision steps (5 min) of errands per floor
@@ -183,8 +184,12 @@ class ScriptedStrategy:
                           and not any(m.type == ROOM_SHOP for m in known)),
             "explore": step - self.floor_start < EXPLORE_BUDGET,
             "waited": waited,
-            # Which way on after It Lives and Hush. `beams`: the mod can see the light at all.
-            "photo": world.photo, "beams": "lights" in world.raw,
+            # Which way on after It Lives and Hush. `beam_due`: a light to the Cathedral should
+            # come here, and the mod can see it (0.4.1). An XL Womb is stage 7, not 8.
+            "photo": world.photo,
+            "beam_due": "lights" in world.raw and (
+                world.stage in (8, 9) or world.stage == 7
+                and bool(int(world.room.get("curses", 0)) & CURSE_OF_LABYRINTH)),
             "secret_tries": len(self.walls),
             "explore_all": (self.rooms is not None and world.stage <= LAST_TREASURE_STAGE
                             and self.rooms.explore_all(stats))}

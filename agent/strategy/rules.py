@@ -34,7 +34,6 @@ SECRET_TOUCHING = 3     # known rooms next to a cell worth a bomb: the first gue
 SECRET_TRIES = 2        # wrong walls bombed per floor
 KEEPER_BOMBS = 10       # a shopkeeper gives a few coins: only with plenty (a golden one is)
 SECRET_RESERVE = 1      # bombs kept back for blocked ways and tinted rocks
-CATHEDRAL_FROM = (8, 9)  # stages whose boss leaves a trapdoor to Sheol and a beam to the Cathedral
 LAST_BOMB = 3.0         # points a pickup must gain him to spend that one on it (a good item)
 
 
@@ -217,8 +216,7 @@ def way_through(s: dict, options: list[Option]) -> tuple[int, str]:
         photo = s.get("photo")
         if photo == "polaroid" and beam is not None:
             return beam, "up, with the Polaroid"
-        if (photo == "polaroid" and s.get("beams") and s["stage"] in CATHEDRAL_FROM
-                and not s["waited"]):
+        if photo == "polaroid" and s.get("beam_due") and not s["waited"]:
             return wait, "no beam of light yet"
         if beam is not None and trapdoor is None and (photo != "negative" or s["waited"]):
             return beam, "up"
