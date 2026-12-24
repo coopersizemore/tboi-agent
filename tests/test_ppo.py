@@ -118,7 +118,7 @@ def test_tiny_run_from_a_bc_policy(tmp_path):
 
 def test_sequence_config_only_changes_what_it_says():
     a, b = load_config(), load_config("train/configs/ppo-seq.toml")
-    assert {k for k in a["sim"] if a["sim"][k] != b["sim"][k]} == {"seq_rooms", "max_steps"}
+    assert {k for k in a["sim"] if a["sim"][k] != b["sim"][k]} == {"seq_rooms"}
     assert {k for k in a["ppo"] if a["ppo"][k] != b["ppo"][k]} == {"gamma", "value_warmup",
                                                                     "eval_every"}
     assert a["model"] == b["model"]

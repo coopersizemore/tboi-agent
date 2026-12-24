@@ -5,13 +5,16 @@
     python -m eval.gauntlet eval/results/<ts> [--vs <later ts>]        # score, compare
 
 The room suites start every room at full health, so they can't show what a bot does with
-the health it has left. Here only the first room starts a run. Health and items carry over,
-floors rise as in a real run, items are added at each new floor, and the last room is a
-boss. A death (or a time limit) ends that gauntlet.
+the health it has left. Here only the first room starts a run. Health and items carry over
+from stage 3 to stage 5, items are added at each new floor, and every floor ends with a boss.
+A death (or a time limit) ends that gauntlet.
 
 Main measure: rooms cleared out of 8. Second: half hearts lost per room, on the rooms both
-sides scored. Both are paired by gauntlet. 40 gauntlets show a difference of about 0.9 rooms
-(estimated by stringing together real rooms-wide rooms, docs/spikes.md) and take over an hour.
+sides scored. Both are paired by gauntlet.
+
+This is the second version (12-24, task V11). The first ran from stage 1 to 5 with one boss:
+nearly everything was cleared up to the boss (v25 6.8 of 8 rooms), so it couldn't tell good
+fighters apart, and some of its rooms had no enemies. Results of the two don't compare.
 
 Rooms and seeds are held out from the other suites. `purpose = "eval"`: never train on it.
 """
@@ -30,10 +33,16 @@ from eval.room_suite import SUITES, draw_items, load_holdout, room_key, write_su
 
 COUNT = 40
 RNG_SEED = 0
-# The stage of each leg, and the items given on arriving there: one from the first floor's
-# treasure room, then two per floor (treasure room and boss).
-LEGS = (1, 2, 2, 3, 4, 4, 5, 5)
-FIRST_ITEMS, FLOOR_ITEMS = 1, 2
+# The stage of each leg, and the items given on arriving there: two per floor (treasure room
+# and boss), one from the first.
+LEGS = (3, 3, 3, 4, 4, 5, 5, 5)
+BOSSES = tuple(i for i, s in enumerate(LEGS, 1) if i == len(LEGS) or LEGS[i] != s)
+FIRST_ITEMS, FLOOR_ITEMS = 5, 2          # first: what the two floors before would have given
+# Not fights: Mirror and Mineshaft floors (no enemies, or the setup fails), and rooms that
+# turned out empty or that he left by accident when played (stage, stage type, room).
+NO_FIGHT = ("Mirror Room", "Mineshaft", "Knife Piece")
+MOM = ("Mom", "Mom (mausoleum)")         # on stage 5 only when two floors are merged into one
+BAD_ROOMS = {(5, 4, "d.342"), (5, 4, "d.537"), (2, 0, "d.374"), (2, 5, "d.91")}
 HOLDOUT = [SUITES / f"{n}.toml" for n in
            ("rooms", "rooms-wide", "rooms-train", "rooms-wide-train", "rooms-focus-train")]
 BROKEN = ("setup_failed", "skipped", "retried", "left", "ended")    # says nothing about the bot
@@ -49,7 +58,9 @@ def generate(cat: Catalog, count: int = COUNT, rng_seed: int = RNG_SEED,
         types.setdefault(stage, []).append(stype)
     seeds = {f: {s for s in cat.floor_seeds(*f) if (s, *f) not in held_seeds}
              for f in cat.floors()}
-    rooms = {(f, boss): [r for r in cat.floor_rooms(*f, boss) if (*f, r.goto) not in held_rooms]
+    held_rooms = held_rooms | BAD_ROOMS
+    rooms = {(f, boss): [r for r in cat.floor_rooms(*f, boss) if (*f, r.goto) not in held_rooms
+                         and not r.name.startswith(NO_FIGHT) and r.name not in MOM]
              for f in cat.floors() for boss in (False, True)}
     used: set[tuple] = set()
     out: list[dict] = []
@@ -62,7 +73,7 @@ def generate(cat: Catalog, count: int = COUNT, rng_seed: int = RNG_SEED,
             picks = []
             for leg, stage in enumerate(LEGS, 1):
                 f = floor[stage]
-                left = [r for r in rooms[f, leg == len(LEGS)] if (*f, r.goto) not in used
+                left = [r for r in rooms[f, leg in BOSSES] if (*f, r.goto) not in used
                         and r.goto not in [p.goto for _, p in picks]]
                 if not left:
                     break
@@ -79,7 +90,7 @@ def generate(cat: Catalog, count: int = COUNT, rng_seed: int = RNG_SEED,
                 FIRST_ITEMS if leg == 1 else FLOOR_ITEMS
             given, items = items[:new], items[new:]
             c = {"id": f"g{g:02d}-{leg}", "gauntlet": f"g{g:02d}", "leg": leg,
-                 "boss": leg == len(LEGS), "depth": chapter(stage), "stage": stage,
+                 "boss": leg in BOSSES, "depth": chapter(stage), "stage": stage,
                  "stage_type": stype, "seed": seed, "goto": room.goto, "room_type": room.type,
                  "variant": room.variant, "shape": room.shape, "room_name": room.name,
                  "enemies": room.enemies, "items": [int(it["id"]) for it in given],

@@ -31,8 +31,8 @@ def test_generate_rises_through_the_floors(tmp_path):
     assert cs == G.generate(_cat(), 2) and len(cs) == 16
     g = cs[:8]
     assert [c["stage"] for c in g] == list(G.LEGS) and [c["leg"] for c in g] == list(range(1, 9))
-    assert [c["boss"] for c in g] == [False] * 7 + [True]
-    assert [len(c["items"]) for c in g] == [1, 2, 0, 2, 2, 0, 2, 0]
+    assert [c["boss"] for c in g] == [False, False, True, False, True, False, False, True]
+    assert [len(c["items"]) for c in g] == [5, 0, 0, 2, 0, 2, 0, 0]
     items = [i for c in g for i in c["items"]]
     assert len(set(items)) == 9 and len({c["seed"] for c in g}) == 1
     floors = {c["stage"]: c["stage_type"] for c in g}
@@ -41,11 +41,11 @@ def test_generate_rises_through_the_floors(tmp_path):
 
 def test_generate_keeps_off_held_out_rooms(tmp_path):
     path = tmp_path / "held.toml"
-    held = [{"id": "x", "boss": False, "stage": 1, "stage_type": t, "seed": "ZZZZ ZZZZ",
-             "goto": f"d.{100 + 10 * k + t}", "items": []} for k in range(6) for t in (0, 1)]
+    held = [{"id": "x", "boss": False, "stage": 3, "stage_type": t, "seed": "ZZZZ ZZZZ",
+             "goto": f"d.{300 + 10 * k + t}", "items": []} for k in range(6) for t in (0, 1)]
     write_suite(path, "held", "eval", 0, held, "x")
     cs = G.generate(_cat(), 2, 0, load_holdout([str(path)]))
-    assert {c["variant"] // 10 for c in cs if c["leg"] == 1} <= {16, 17}
+    assert {c["variant"] // 10 for c in cs if c["leg"] <= 2} <= {36, 37}
 
 
 def _enter(ctl, room, hearts=6):

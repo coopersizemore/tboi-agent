@@ -15,7 +15,6 @@ self_motion = true
 
 [sim]                         # sim.config.SimConfig fields; empty = its defaults
 seq_rooms = [3, 8]            # sequences
-max_steps = 1800              # sequences: 120 s a room, the game evals' limit (was 60 s)
 # n_enemies = [1, 4]
 # arch_probs = [0.4, 0.2, 0.2, 0.2]   # chaser, fly, shooter, hopper
 
