@@ -365,5 +365,7 @@ def test_looks_into_a_deal_room_before_the_trapdoor(type_):
 
 
 def test_paying_with_health_is_not_a_hit():
-    assert classify(268435584, 14) == classify(268435584, 22) == "intentional"
-    assert classify(128, 2) == "hit"
+    # Spikes as a price, source grid entity 28 (demos/20261216-004745), wherever it is sold.
+    assert {classify(268435584, room, 0) for room in (14, 22, 2, 4)} == {"intentional"}
+    # Real spikes next to a deal, and an enemy there.
+    assert classify(128, 14, 0) == classify(128, 2, 0) == classify(0, 14, 81) == "hit"

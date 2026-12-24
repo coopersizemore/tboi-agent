@@ -2,8 +2,10 @@
 
 Every self-inflicted hit seen in M0 carried DAMAGE_NO_PENALTIES together with
 a flag naming its source (curse door, sacrifice spikes, spiked chest, IV bag).
-Those are "intentional": a high-level choice, not a dodging failure. Devil
-deal payments look the same (SPIKES | NO_PENALTIES, in a devil room). Fake
+Those are "intentional": a high-level choice, not a dodging failure. An item
+whose price is spikes (-10) looks the same (SPIKES | NO_PENALTIES), wherever it
+is sold. Spikes in the way never carry NO_PENALTIES (85 logged hits). A price in
+heart containers is no damage at all: they are just gone (5 logged deals). Fake
 damage (Dull Razor and friends) isn't a hit at all. Machine damage (blood
 donation: RED_HEARTS from an ENTITY_SLOT) is counted on its own: deliberate
 for a human, a navigation mistake for the bot.
@@ -24,23 +26,19 @@ DAMAGE_CHEST = 1 << 20
 DAMAGE_FAKE = 1 << 21
 DAMAGE_NO_PENALTIES = 1 << 28
 
-SELF_INFLICTED = DAMAGE_CURSED_DOOR | DAMAGE_IV_BAG | DAMAGE_CHEST
-ROOM_SACRIFICE, ROOM_DEVIL, ROOM_BLACK_MARKET = 13, 14, 22
+SELF_INFLICTED = DAMAGE_CURSED_DOOR | DAMAGE_IV_BAG | DAMAGE_CHEST | DAMAGE_SPIKES
 ENTITY_SLOT = 6
 
 
 def classify(flags: int, room_type: int, source_type: int | None = None) -> str:
-    """'fake', 'intentional', 'machine' or 'hit'."""
+    """'fake', 'intentional', 'machine' or 'hit'. (The room's type doesn't matter: a price can
+    be paid anywhere.)"""
     if flags & DAMAGE_FAKE:
         return "fake"
     if source_type == ENTITY_SLOT and flags & DAMAGE_RED_HEARTS:
         return "machine"
-    if flags & DAMAGE_NO_PENALTIES:
-        if flags & SELF_INFLICTED:
-            return "intentional"
-        if flags & DAMAGE_SPIKES and room_type in (
-                ROOM_SACRIFICE, ROOM_DEVIL, ROOM_BLACK_MARKET):
-            return "intentional"
+    if flags & DAMAGE_NO_PENALTIES and flags & SELF_INFLICTED:
+        return "intentional"
     return "hit"
 
 
