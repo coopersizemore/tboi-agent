@@ -108,10 +108,12 @@ class Navigator:
         start = grid.tile_of(p.x, p.y)
         path = None
         if start != goal:
+            # Not diagonally past a poop or barrel: he got stuck between two that touch.
+            shoot = cost == COST_SHOOTABLE
             # The A* spike cost alone still let diagonal steps clip a spike's corner.
-            path = astar(avoid_spikes(grid, cost), start, goal)
+            path = astar(avoid_spikes(grid, cost), start, goal, corners=shoot)
             if path is None and allow_spikes:
-                path = astar(cost, start, goal)
+                path = astar(cost, start, goal, corners=shoot)
                 self.over_spikes = path is not None
             if path is None:
                 self.path = None

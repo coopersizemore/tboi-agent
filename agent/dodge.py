@@ -11,7 +11,8 @@ when it has to, so the walk goes on around the danger.
 
 Predicted, from the raw observation: shots (straight, stopped by rocks and walls), bodies
 (at the speed they were seen to move: some, like Eternal Flies, report velocity 0; Wall
-Huggers around the corners they follow), bomb blasts (from the shortest fuse seen on),
+Huggers around the corners they follow), bomb blasts (from the shortest fuse seen on,
+with the TNT barrels they set off),
 fires, lasers already firing. Spikes and other
 rooms' doors are never dodged into. Without any threat it still keeps him from sliding or
 cutting a corner onto plain spikes (`keep_off`). Not foreseen: shots not fired yet, other
@@ -25,6 +26,7 @@ import math
 import numpy as np
 
 from agent import physics
+from agent.bombing import blasts
 from agent.world import PLAYER_TYPE, World
 from bridge import schema as S
 from bridge.encode import CH, ENTITY_FIREPLACE, GRID_DOOR
@@ -162,7 +164,7 @@ class Dodger:
         def near(x, y, vx, vy, r) -> bool:
             return math.hypot(x - p.x, y - p.y) < reach + math.hypot(vx, vy) * HORIZON + r + p.r
 
-        blasts = []
+        booms = []
         for b in raw.get("bombs", []):
             r = S.BOMB_BLAST_RADIUS * (b.get("radius_mult") or 1.0) + BLAST_MARGIN
             fuse = FUSE_MIN_OWN if b.get("spawner") == PLAYER_TYPE else FUSE_MIN
@@ -170,9 +172,14 @@ class Dodger:
                 slide = (_T if b.get("var") == BOMB_SUPERTROLL
                          else (1 - BOMB_FRICTION ** _T) / (1 - BOMB_FRICTION))
                 track = np.stack([b["x"] + b["vx"] * slide, b["y"] + b["vy"] * slide], -1)
-                blasts.append((track, r, b.get("age", 0) + _T >= fuse))
-        if blasts:
-            out.append(_discs(blasts))
+                booms.append((track, r, b.get("age", 0) + _T >= fuse))
+            # The barrels it sets off, within a few updates of each other.
+            for x, y in blasts(world, (b["x"], b["y"]))[1:]:
+                r = S.BOMB_BLAST_RADIUS + BLAST_MARGIN
+                if near(x, y, 0.0, 0.0, r):
+                    booms.append((np.tile([x, y], (HORIZON, 1)), r, b.get("age", 0) + _T >= fuse))
+        if booms:
+            out.append(_discs(booms))
         if only_bombs:
             return out
 

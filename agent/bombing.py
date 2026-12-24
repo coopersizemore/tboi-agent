@@ -138,7 +138,7 @@ def plan_breach(world: World, cost: np.ndarray, goal: tuple[int, int],
 
     way = in_the_way(through, rocks)
     best = None
-    for barrel, (walk, stand, shoot) in _shots(world, cost, start).items():
+    for barrel, (walk, stand, shoot) in safe_shots(world, cost, start).items():
         centers = blasts(world, g.center(*barrel))
         opened, left = through.copy(), rocks.copy()
         for r, c in zip(*np.nonzero(rocks), strict=True):
@@ -164,7 +164,9 @@ def _bomb(world, cost, start, rock, bombs) -> Breach | None:
     return Breach("bomb", spot, rock) if spot else None
 
 
-def _shots(world, cost, start) -> dict[tuple[int, int], tuple[float, tuple[int, int], int]]:
+def safe_shots(world: World, cost: np.ndarray, start: tuple[int, int],
+               clear: float = CLEAR_OF_BLAST,
+               ) -> dict[tuple[int, int], tuple[float, tuple[int, int], int]]:
     """Barrels he can shoot from out of reach of all they set off: (walk, from where, shot)."""
     g = world.grid
     barrels = tnt_tiles(world)
@@ -182,7 +184,7 @@ def _shots(world, cost, start) -> dict[tuple[int, int], tuple[float, tuple[int, 
                 if not g.inside(c, r) or not (solid[r, c] or pits[r, c]):
                     break
                 if (n >= TNT_STANDOFF and field[r, c] < INF
-                        and min(math.dist(g.center(c, r), b) for b in centers) >= CLEAR_OF_BLAST):
+                        and min(math.dist(g.center(c, r), b) for b in centers) >= clear):
                     key = (field[r, c], (c, r), direction_to_shoot(-dx, -dy))
                     out[c0, r0] = min(out.get((c0, r0), key), key)
     return out

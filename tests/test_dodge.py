@@ -267,6 +267,47 @@ def test_never_dodges_out_of_another_door():
         assert (paths[..., 1].min() < 160) == leaves
 
 
+def tnt(*tiles):
+    return {t: (12, 0, 2) for t in tiles}
+
+
+def test_a_bomb_sets_off_the_barrels_beside_it():
+    """v25 endless, stage 3: well away from a troll bomb, he stood beside a ring of barrels."""
+    ring = tnt((6, 3), (8, 3), (5, 4), (9, 4), (6, 5), (8, 5))
+    x, y = tile_center(5, 3)
+    for cells, moves in ((ring, True), ({}, False)):
+        world = World()
+        world.update(raw_obs(room={"clear": True, "grid": grid_1x1(cells)}, bombs=[bomb(7, 4, 44)],
+                             player={"x": x - 10, "y": y, "vx": 0.0}))
+        assert (dodge.Dodger().steer(world, 0) != 0) == moves
+
+
+def test_no_wild_shots_beside_tnt():
+    """v25 endless, stage 1, twice: the random walk out of a tight spot blew up a barrel."""
+    for cells, shots in ((tnt((8, 5)), False), ({}, True)):
+        world, rc = World(), RoomController(ItemPolicy.load())
+        world.update(raw_obs(room={"clear": True, "list_idx": 5, "grid": grid_1x1(cells)},
+                             player={"vx": 0.0}))
+        rc.act(world, Goal(), 0)
+        rc.state.wander_until = 60
+        outs = [rc.act(world, Goal(), t) for t in range(1, 60)]
+        assert all(o.mode == "stuck" for o in outs)
+        assert any(o.shoot for o in outs) == shots
+
+
+def test_dodges_while_shooting_a_way_to_a_plate():
+    """`blocked` in a room that isn't clear: he stood still in front of what was coming."""
+    cells = {(c, r): (GRID_ROCK, 1, COLL_SOLID) for c in range(9, 12) for r in (3, 5)}
+    cells |= {(11, 4): (20, 0, COLL_NONE), (9, 4): (14, 0, 2)}
+    x, y = tile_center(8, 4)
+    world, rc = World(), RoomController(ItemPolicy.load())
+    world.update(raw_obs(room={"clear": False, "list_idx": 5, "grid": grid_1x1(cells)},
+                         projectiles=[projectile(8, 5.2, 0.0, -9.0, size=5)],
+                         player={"x": x, "y": y, "vx": 0.0}))
+    out = rc.act(world, Goal(), 0)
+    assert out.mode == "blocked" and out.wanted is not None
+
+
 def test_a_standoff_ends():
     """Something parked in a corridor can't hold him for ever: after DODGE_LIMIT he walks on."""
     cells = {(c, r): (GRID_ROCK, 1, COLL_SOLID) for c in range(9, 14) for r in (1, 2, 3, 5, 6, 7)}

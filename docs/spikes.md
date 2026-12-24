@@ -557,3 +557,21 @@ v22 (53 runs) and v25 (75 runs) on endless, after C5. No run got stuck in one, a
 | Rag Man | 16 | 1 (after 142 s) | 28-41 s | 142 s |
 
 Two Rag Man fights took over two minutes (one won, one lost); the rest were over within 46 s.
+
+## TNT with the fighter off (12-24)
+
+TNT cost v22 and v25 (128 endless runs) 14 hits of a full heart each while the fighter was off: 9 after shooting a barrel in the way, 4 in random walks, 1 from a chain that a troll bomb set off.
+
+- **Reach:** hurt in 37 of 39 blasts within 84 units, unhurt in 28 of 30 at 84-104 (bombs and barrels, all sessions of 12-22 and 12-23).
+- **Barrels set each other off up to about 90 units apart** (e.g. two tiles across and one down), 2-4 updates per link.
+- **What went wrong:** (1) he kept away from the barrel he shot, not from those it set off, and from none of them in time; (2) a troll bomb far enough away set off barrels beside him; (3) in a room that isn't clear, `blocked` mode was never dodged; (4) routes slipped diagonally between two barrels or poops that touch at a corner, he pushed there until "stuck", and (5) the random walk then fired into the barrels. All 3 times v25 got stuck while navigating were (4).
+- **Fixes:** a barrel in the way is shot from a place 115 units (95 if there is none) from everything that goes off, then he waits for the rest; the dodger counts the barrels a bomb sets off; `blocked` is dodged; no diagonal steps past something shootable; the first two random walks in a room hold fire near TNT.
+- **Offline**, walks between doors or to the plate in logged rooms (fitted physics, barrels as above), before and after:
+
+  | rooms | walks | hits | steps in total | of them "stuck" |
+  |---|---|---|---|---|
+  | TNT and a plate (25 layouts) | 114 | 78 -> 38 | 16,640 -> 8,701 | 7,285 -> 1,666 |
+  | TNT, no plate (every 2nd of 267) | 690 | 1 -> 0 | 22,618 -> 22,409 | 150 -> 0 |
+  | Poop (every 9th of 1,200) | 476 | - | 19,858 -> 16,027 | 2,040 -> 30 |
+
+  The 38 left are in two layouts where no tile he can reach is far enough from the barrels. Not yet seen in the game.

@@ -34,6 +34,7 @@ Read before changing `agent/baseline_combat.py`, `agent/room_controller.py`, `ag
 - Navigator progress is measured **along the A* path**, not straight-line. A detour that first leads away (spike maze) used to trip "stuck" after 3 s.
 - The STUCK random walk only picks moves whose hitbox stays off spikes for 48 units (it killed the bot at one heart in a spike maze).
 - Fires (entities) are reported as blockers a tile early, and `_shoot_blocker` backs off to 64 units from a fire while shooting it: stopping next to a red fire, the player slid into it.
+- **TNT barrels set each other off** (up to about 90 units apart): judge a place by `bombing.blasts`, never by the distance to one barrel. Routes don't step diagonally past a poop or barrel (`corners` in `Navigator._walk`): he wedged between two that touch.
 - A trapdoor is **shut (state 0) while the player is near** and opens at about 90-130 units. On a shut one, walk 140+ units away first (the bot hovered on one for 150 frames).
 - **Plates before unhurtable enemies**: with only `vuln=False` enemies left and an unpressed plate, go to the plate (PUZZLE). Fighting them for `GUARDED_LIMIT` (90 s) first killed 8 of 100 endless runs. After `PUZZLE_TRIES` failed walks it fights again (a Host may guard the way).
 - **Retracting spikes** (`agent/spikes.py`): he slides ~29 units after a release, so braking starts before the last floor tile. Don't let a route double back on the spikes to pass time, or bolt when the next tile is due down within a few updates: both got him hit.

@@ -42,9 +42,11 @@ from agent.baseline_combat import BaselineCombat, walk_dist
 from agent.bombing import (
     CLEAR_OF_BLAST,
     Breach,
+    blasts,
     own_bombs,
     plan_breach,
     retreat,
+    safe_shots,
     standing,
     tnt_tiles,
 )
@@ -110,6 +112,10 @@ CLEAR_FIGHT_LIMIT = 600   # steps spent fighting leftovers in an already clear r
 CLEANUP_LIMIT = 450       # steps spent collecting pickups per room
 PUSH_LIMIT = 40           # steps pushing into a door before calling it failed
 WANDER_STEPS = 30         # length of a STUCK random walk
+TNT_CLEAR = 95.0          # ... from all that go off with it, if there is no better place
+TNT_LIMIT = 225           # steps (15 s) to set off a barrel from a safe place, walk included
+TNT_SETTLE = 8            # steps to stay there after: barrels go off one after another
+TNT_WANDERS = 2           # random walks per room that hold fire near TNT
 COMBAT_STALL = 60         # steps (4 s) of combat without moving a tile or hurting anything
 COMBAT_DRY = 225          # steps (15 s) with targets and nothing hurt, however much he moves
                           # (6 times in 669 logged rooms, never against a boss)
@@ -352,6 +358,8 @@ class _RoomState:
     push_last: int = 0                  # last step on the way through the door
     wander_until: int = -1
     wander_move: tuple[int, int] = (0, 0)
+    wandered: int = -1                  # the last random walk's end, and how many there were
+    wanders: int = 0
     stall: tuple[int, float, float, float] | None = None   # combat watchdog (step, x, y, hp)
     dry_since: int | None = None        # last step something was hurt, or no targets were there
     last_hp: float = 0.0
@@ -383,6 +391,10 @@ class _RoomState:
     buying: Pickup | None = None        # what he chose to buy
     buy_wait: int = 0
     tnt_since: int | None = None        # backing off from a barrel since
+    # The barrel being shot from a safe place: (it, from where, shot, step to give up at)
+    tnt_job: tuple[tuple[int, int], tuple[int, int], int, int] | None = None
+    tnt_wait: int = -1                  # step until which its neighbors may still go off
+    tnt_failed: bool = False
     pickup_dodges: Counter = field(default_factory=Counter)   # ... on the way to each pickup
 
 
@@ -443,7 +455,7 @@ class RoomController:
         st.pickup = None
         self.nav.over_spikes = False
         out = self._decide(world, goal, step)
-        if (out.mode in ("puzzle", "approach", "stuck")
+        if (out.mode in ("puzzle", "approach", "stuck", "blocked")
                 or (out.tier == "mid" and world.room_clear)):
             self._dodge(world, goal, out)
         return out
@@ -484,13 +496,21 @@ class RoomController:
     def _decide(self, world: World, goal: Goal, step: int) -> RoomOutput:
         st = self.state
         if step < st.wander_until:
+            if st.wander_until != st.wandered:
+                st.wandered, st.wanders = st.wander_until, st.wanders + 1
             # Re-pick every 6 steps, or now if the current move heads onto spikes
             # (a random walk in a spike maze killed the bot at one heart).
             if (st.wander_until - step) % 6 == 0 or not self._wander_safe(world, st.wander_move[0]):
                 safe = [m for m in range(1, S.N_MOVE) if self._wander_safe(world, m)]
                 move = self.rng.choice(safe or range(1, S.N_MOVE))   # none safe: on a spike already
                 st.wander_move = (move, self.rng.randrange(S.N_SHOOT))
-            return RoomOutput(*st.wander_move, "stuck", "mid")
+            # No shots in the dark beside a barrel of TNT, unless it is what holds him up.
+            move, shoot = st.wander_move
+            p, center = world.player, world.grid.center
+            if st.wanders <= TNT_WANDERS and any(math.dist(center(*t), (p.x, p.y)) < CLEAR_OF_BLAST
+                                                 for t in tnt_tiles(world)):
+                shoot = 0
+            return RoomOutput(move, shoot, "stuck", "mid")
 
         out = self._fight_or_wait(world, step)
         if out is not None:
@@ -1219,12 +1239,17 @@ class RoomController:
 
     def _navigate(self, world: World, cost: np.ndarray, tile: tuple[int, int], step: int,
                   mode: str, arrive: float = 12.0, allow_spikes: bool = True) -> RoomOutput:
+        out = self._safe_shot(world, cost, step)
+        if out is not None:
+            return out
         res = self.nav.to_tile(world, cost, tile, step, arrive=arrive, allow_spikes=allow_spikes)
         if res.status == "moving":
             return RoomOutput(res.move, 0, mode, "mid")
         if res.status == "arrived":
             return RoomOutput(0, 0, mode, "mid", "arrived")
         if res.status == "blocked":
+            if tnt_at(world, res.blocker) and self._plan_shot(world, cost, res.blocker, step):
+                return self._safe_shot(world, cost, step) or RoomOutput(0, 0, "blocked", "mid")
             return self._shoot_blocker(world, res.blocker, step)
         if res.status == "stuck":
             self.counts["stuck"] += 1
@@ -1232,6 +1257,42 @@ class RoomController:
             return RoomOutput(0, 0, "stuck", "mid", "stuck")
         self.counts["no_path"] += 1
         return RoomOutput(0, 0, mode, "mid", "no_path")
+
+    def _plan_shot(self, world: World, cost: np.ndarray, tile: tuple[int, int], step: int) -> bool:
+        """Is there a place out of reach of everything that goes off, to shoot the barrel on
+        `tile` from, or one that sets it off?"""
+        st, g, p = self.state, world.grid, world.player
+        if st.tnt_failed:
+            return False
+        at = g.center(*tile)
+        for clear in (CLEAR_OF_BLAST, TNT_CLEAR):
+            shots = [(*shot, barrel)
+                     for barrel, shot in safe_shots(world, cost, g.tile_of(p.x, p.y), clear).items()
+                     if at in blasts(world, g.center(*barrel))]
+            if shots:
+                break
+        if shots:
+            _, stand, shoot, barrel = min(shots)
+            st.tnt_job = barrel, stand, shoot, step + TNT_LIMIT
+        return bool(shots)
+
+    def _safe_shot(self, world: World, cost: np.ndarray, step: int) -> RoomOutput | None:
+        """One step of the barrel being shot from afar, if there is one."""
+        st = self.state
+        if st.tnt_job is None:
+            return RoomOutput(0, 0, "blocked", "mid") if step < st.tnt_wait else None
+        barrel, stand, shoot, until = st.tnt_job
+        if not tnt_at(world, barrel):
+            st.tnt_job, st.tnt_wait = None, step + TNT_SETTLE
+            return RoomOutput(0, 0, "blocked", "mid")
+        if step < until:
+            res = self.nav.to_tile(world, cost, stand, step, arrive=8.0, allow_spikes=False)
+            if res.status == "arrived":
+                return RoomOutput(0, shoot, "blocked", "mid")
+            if res.status == "moving":
+                return RoomOutput(res.move, 0, "blocked", "mid")
+        st.tnt_job, st.tnt_failed = None, True       # the old way: as far off as he gets
+        return None
 
     def _shoot_blocker(self, world: World, tile: tuple[int, int], step: int) -> RoomOutput:
         """Line up with the obstacle on one axis and shoot it.

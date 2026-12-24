@@ -73,7 +73,9 @@ class Sim:
                     and self.cells.get(pit, (0,))[0] == 7):
                 self.cells[pit] = (7, 2, 0)
         for t in list(self.cells):
-            if t in self.cells and math.dist(tile_center(*t), (x, y)) <= 75:
+            # A barrel sets off another up to 90 away (logged).
+            reach = 90 if self.cells.get(t, (0,))[0] == 12 else 75
+            if t in self.cells and math.dist(tile_center(*t), (x, y)) <= reach:
                 kind = self.cells[t][0]
                 if kind in bombing.BREAKABLE or kind == 12:
                     del self.cells[t]
@@ -89,6 +91,9 @@ class Sim:
             {"x": self.bomb[0], "y": self.bomb[1], "vx": 0, "vy": 0, "size": 13, "var": 0,
              "spawner": 1, "age": self.frame - self.bomb[2], "radius_mult": 1.0}]
         return m
+
+    def at(self):
+        return round((self.x - G0[0]) / 40), round((self.y - G0[1]) / 40)
 
     def step(self, move, shoot, presses):
         if "bomb" in presses and self.bomb is None and self.msg["player"]["bombs"] > 0:
@@ -403,6 +408,45 @@ def test_shoots_a_barrel_instead_of_spending_a_bomb():
         play(sim, agent_act(breach_agent()), 500, until=lambda s=sim: s.x > tile_center(12, 4)[0])
         assert sim.x > tile_center(12, 4)[0], "still behind the rocks"
         assert sim.msg["player"]["bombs"] == bombs and min(sim.blast_dist) > 87
+
+
+# v25 endless, stage 1 (three runs): a plate with barrels around it that set each other off.
+PLATE_AND_TNT = {(7, 1): (20, 0, 0),
+                 **{t: TNT for t in ((3, 1), (11, 1), (5, 2), (9, 2), (2, 3), (7, 3), (12, 3),
+                                     (8, 4), (4, 5), (10, 5))},
+                 **{t: ROCK for t in ((4, 1), (5, 1), (9, 1), (10, 1), (6, 2), (8, 2), (7, 5),
+                                      *((c, 7) for c in (1, 2, 3, 4, 5, 9, 10, 11, 12, 13)))}}
+
+
+def _clear_a_way(cells, start, goal, room, steps=400):
+    """The room controller alone; (steps, the modes seen, the sim)."""
+    sim = Sim(obs(cells=cells, **room), cells, start)
+    world, rc, modes = World(), RoomController(), []
+
+    def act(msg, step):
+        world.update(msg)
+        out = rc.act(world, goal, step)
+        modes.append(out.mode)
+        return out.move, out.shoot, []
+
+    end = play(sim, act, steps, lambda: sim.at() == (7, 1) if goal.kind == "idle"
+               else sim.at() == goal.tile)
+    return end, modes, sim
+
+
+def test_shoots_barrels_from_out_of_reach_of_all_they_set_off():
+    steps, _, sim = _clear_a_way(PLATE_AND_TNT, (1, 4), Goal(), {"clear": False})
+    assert steps < 400 and sim.blast_dist
+    assert min(sim.blast_dist) >= 90
+
+
+def test_not_wedged_between_poops_that_touch_at_a_corner():
+    """A route slipped diagonally between two barrels, and he pushed there until "stuck"."""
+    poop = (14, 0, 2)
+    cells = {(8, r): ROCK for r in range(1, 8) if r not in (3, 4)}
+    cells |= {(9, r): ROCK for r in range(1, 8) if r not in (3, 4)} | {(9, 3): poop, (8, 4): poop}
+    _, modes, _ = _clear_a_way(cells, (5, 3), Goal("tile", tile=(11, 4)), {}, steps=40)
+    assert "blocked" in modes and "stuck" not in modes
 
 
 # v25's stuck run FBSZ V8MY, stage 3 (TASKS C12): a wall of rocks and TNT from top to bottom.
