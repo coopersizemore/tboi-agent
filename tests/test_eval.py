@@ -121,7 +121,7 @@ def test_eval_room_timeout_counts_as_stuck(tmp_path):
 
 def test_a_won_run_ends_at_the_big_chest(tmp_path):
     """The first win ever (12-24, Satan): the chest reads as opened, no trapdoor, and he walked
-    in and out of the room for 40 minutes."""
+    in and out of the room for 6 minutes."""
     path = tmp_path / "s.toml"
     path.write_text(SUITE.replace("seeds = []", 'seeds = ["AAAA BBBB"]'), encoding="utf-8")
     ec = EvalController(Suite.load(path), tmp_path)
