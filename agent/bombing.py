@@ -28,7 +28,8 @@ BREAKABLE = (GRID_ROCK, GRID_ROCK_TINTED, GRID_ROCK_BOMB, GRID_ROCK_ALT, GRID_RO
 BREAK_REACH = 60.0        # world units, bomb to rock center: a neighbor, diagonals included
 CLEAR_OF_BLAST = 115.0    # world units: he was hit from 86 away
 WELL_CLEAR = 130.0        # better, if he can make it: after he took Magic Mushroom, his own
-#                           bombs hit him 6 times from 107-115 away (he is bigger; the logged size isn't)
+#                           bombs hit him 6 times from 107-115 away (he is bigger; the logged
+#                           size isn't)
 CHAIN_REACH = 95.0        # a TNT barrel this close to an explosion goes off too
 RUN_TILES = 6.0           # path tiles he can cover before it goes off, per unit of speed
 BREACH_COST = 12.0        # A* cost of a rock he would have to bomb

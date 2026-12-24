@@ -543,6 +543,19 @@ def test_the_trapdoor_goes_before_the_big_chest():
     assert agent.goal.kind == "trapdoor"
 
 
+def test_leaves_the_devil_room_a_red_chest_sent_him_to_through_the_curse_room():
+    """Its door leads back into the curse room, a dead end for any other walk (12-24)."""
+    agent = AgentController("play")
+    agent.act(obs(room=9, cell=72, doors=[door(2, 5, type_=10, cell=73), door(1, 11)]), 1)
+    agent.act(obs(room=5, cell=73, doors=[door(0, 9, cell=72)], room_={"type": 10}), 2)
+    for step in range(3, 6):
+        agent.act(obs(room=507, cell=-1, doors=[door(3, 5, type_=1, cell=73)],
+                      room_={"type": 14}), step)
+    assert (agent.goal.kind, agent.goal.slot) == ("door", 3)
+    agent.act(obs(room=5, cell=73, doors=[door(0, 9, cell=72)], room_={"type": 10}), 6)
+    assert (agent.goal.kind, agent.goal.slot) == ("door", 0)
+
+
 def test_gives_up_when_nothing_can_open_the_way():
     metal = {(9, r): (3, 1, 3) for r in range(1, 8)}
     sim = Sim(obs(player={"bombs": 5}, doors=[door(2, 2, cell=85)]), metal, (4, 4))

@@ -67,10 +67,12 @@ from agent.world import (
     GRID_TRAPDOOR,
     LAST_TREASURE_STAGE,
     PICKUP_HEART,
+    ROOM_ANGEL,
     ROOM_BLACK_MARKET,
     ROOM_BOSS,
     ROOM_CRAWLSPACE,
     ROOM_CURSE,
+    ROOM_DEVIL,
     ROOM_ERROR,
     ROOM_PLANETARIUM,
     ROOM_SACRIFICE,
@@ -614,12 +616,17 @@ class ScriptedStrategy:
         rooms, ways = world.floor.rooms, world.floor.ways
         start = world.room_id
         first_hop: dict[int, int] = {}
+        # A red chest in a curse room can send him to the devil room, whose door leads back
+        # there: then the way on is through it. (A run stood still there until time ran out.)
+        exits = ({v for v, _ in rooms[start].doors.values()}
+                 if start in rooms and rooms[start].type in (ROOM_DEVIL, ROOM_ANGEL) else set())
         dist = {start: 0}
         queue = deque([start])
         while queue:
             u = queue.popleft()
             mem = rooms.get(u)
-            if mem is None or not mem.visited or mem.type in SPECIAL and u != start:
+            if (mem is None or not mem.visited
+                    or mem.type in SPECIAL and u != start and u not in exits):
                 continue
             for slot, (v, vtype) in sorted(mem.doors.items()):
                 if v in dist or vtype not in allowed:
