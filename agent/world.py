@@ -20,6 +20,8 @@ from bridge import schema as S
 from bridge.encode import CH, ENTITY_FIREPLACE, GRID_SPIKES_ONOFF, classify_grid
 
 # GridEntityType / RoomType / PickupVariant values from enums.lua.
+GRID_PIT, SPIKED_BRIDGE = 7, 3    # state of a pit that a spiked rock fell into: a full heart per
+#                               crossing (3 of 3, 12-24); other rocks leave state 2, harmless
 GRID_LOCK = 11                # key block
 GRID_TRAPDOOR = 17
 GRID_STAIRS = 18              # hatch to a crawl space
@@ -163,7 +165,12 @@ class Grid:
 
     def __post_init__(self) -> None:
         if self.spikes is None:
-            self.spikes = self.classes[..., CH["spikes"]] > 0
+            self.spikes = self.spike_tiles()
+
+    def spike_tiles(self) -> np.ndarray:
+        """(h, w) bool: spikes, on/off ones included, and bridges made of a spiked rock."""
+        return ((self.classes[..., CH["spikes"]] > 0)
+                | (self.types == GRID_PIT) & (self.states == SPIKED_BRIDGE))
 
     def tile_of(self, x: float, y: float) -> tuple[int, int]:
         """(col, row) of the tile containing world point (x, y)."""
@@ -403,7 +410,7 @@ class World:
         plates = g.types == GRID_PRESSURE_PLATE
         done = bool(plates.any() and (g.states[plates] == PLATE_PRESSED).all())
         self.spike_clock.tick(frame, done)
-        g.spikes = (g.classes[..., CH["spikes"]] > 0) & ~self.spike_clock.floor
+        g.spikes = g.spike_tiles() & ~self.spike_clock.floor
 
     # ----------------------------------------------------------------- room
 

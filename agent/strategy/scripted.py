@@ -78,6 +78,7 @@ from agent.world import (
     ROOM_SACRIFICE,
     ROOM_SECRET,
     ROOM_SHOP,
+    ROOM_SUPERSECRET,
     ROOM_TREASURE,
     SECRET_TYPES,
     Pickup,
@@ -401,7 +402,10 @@ class ScriptedStrategy:
         dist, out = {world.room_id: 0, **dist}, []
         # A floor has one secret room. What may be left is the super secret one, which touches
         # a single room.
-        found = any(m.type == ROOM_SECRET for m in world.floor.rooms.values())
+        types = {m.type for m in world.floor.rooms.values()}
+        found = ROOM_SECRET in types
+        if found and ROOM_SUPERSECRET in types:
+            return []                                # never more than one of each (61 floors)
         for cand in candidates(world.floor):         # sorted: most rooms touching first
             if len(out) >= SECRETS_LISTED:
                 break

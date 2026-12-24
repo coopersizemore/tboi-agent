@@ -941,7 +941,7 @@ class RoomController:
     @staticmethod
     def _on_spikes(world: World) -> bool:
         p, k = world.player, 0.7 * world.player.r
-        return any(world.grid.has(*world.grid.tile_of(p.x + dx, p.y + dy), "spikes")
+        return any(world.grid.spiky(*world.grid.tile_of(p.x + dx, p.y + dy))
                    for dx in (-k, k) for dy in (-k, k))
 
     def _goal(self, world: World, cost: np.ndarray, goal: Goal, step: int) -> RoomOutput:

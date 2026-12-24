@@ -28,6 +28,7 @@ LOCK, METAL, POOP = (11, 0, 4), (3, 1, 3), (14, 0, 3)
 COIN, KEY, BOMB, HEART, ITEM = 20, 30, 40, 10, 100
 BROWN, STONE, SPIKED, ETERNAL, MIMIC, OLD, WOODEN, MEGA, GOLDEN, RED = (
     50, 51, 52, 53, 54, 55, 56, 57, 60, 360)
+SPIKED_ROCK = (25, 1, 3)
 POCKET = {(1, 2): ROCK, (2, 2): ROCK, (2, 1): ROCK}          # shuts off the corner tile (1, 1)
 
 
@@ -105,6 +106,9 @@ def _world(player=None, **kw):
 
 def _find(world, phase="boss", bombs=0, spare=0):
     return Loot(Shopping(ItemPolicy.load())).find(world, world, phase, bombs, spare)
+
+
+SPIKED_ROCK = (25, 1, 3)
 
 
 # ------------------------------------------------------------------ chests in the open
@@ -267,6 +271,23 @@ def test_a_bomb_makes_a_bridge_to_a_pickup():
     assert not sim.taken and not sim.blast_dist and out
 
 
+def test_no_bridge_made_of_a_spiked_rock_for_loot():
+    """12-24, stage 7: three chests behind gaps cost him a full heart at each bridge."""
+    cells = {(3, r): PIT for r in range(1, 8)}
+    item = [pickup(1, 4, ITEM, 7)]
+    sim, _, out = _visit({"bombs": 2}, item, {**cells, (4, 5): SPIKED_ROCK})
+    assert not sim.taken and not sim.blast_dist and out
+    sim, _, out = _visit({"bombs": 2}, item, {**cells, (4, 3): SPIKED_ROCK, (4, 7): ROCK})
+    assert sim.taken == [ITEM] and len(sim.blast_dist) == 1 and out      # the other rock
+
+
+@pytest.mark.parametrize("state,crosses", [(2, True), (3, False)])
+def test_keeps_off_a_bridge_with_spikes(state, crosses):
+    cells = {(3, r): PIT for r in range(1, 8)} | {(3, 4): (7, state, 0)}
+    sim, _, out = _visit({}, [pickup(1, 4, KEY, 1)], cells)
+    assert (sim.taken == [KEY]) == crosses and out
+
+
 def test_two_bombs_at_most_and_only_if_worth_both():
     layers = {(c, r): ROCK for r in (3, 5, 7) for c in range(1, 14)}
     for rows, n in (((3,), 1), ((3, 5), 2), ((3, 5, 7), None)):
@@ -337,6 +358,17 @@ def test_a_golden_bomb_tries_more_than_one_wall():
     sim = LootSim(m, {}, (7, 4))
     play(sim, agent_act(agent), 900, lambda: len(agent.strategy.walls) > 1)
     assert len(agent.strategy.walls) > 1 and min(sim.blast_dist) > 87
+
+
+def test_a_golden_bomb_is_done_once_both_secret_rooms_are_found():
+    """12-24, stage 7: he bombed 11 more walls, 80 seconds, with nothing left to find."""
+    for known in ((7,), (7, 8)):
+        agent, m = plus_shape(bombs=0)
+        m["player"]["golden_bomb"] = True
+        for n, kind in enumerate(known):
+            agent.world.floor.rooms[50 + n] = RoomMemory(50 + n, kind, entries={(1, 1 + n)})
+        agent.act(m, 1)
+        assert (agent.goal.why == "secret") == (len(known) == 1)
 
 
 def test_a_troll_bomb_is_not_a_pickup():

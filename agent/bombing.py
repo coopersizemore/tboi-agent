@@ -229,7 +229,8 @@ def fire_shots(world: World, cost: np.ndarray, start: tuple[int, int],
 
 def bridged(world: World, stand: tuple[int, int]) -> list[tuple[int, int]]:
     """Pits that a bomb on `stand` fills: a rock it breaks falls into the gap right behind it.
-    Seen 2 out of 2 times; never (0 of 9) into a gap that wasn't straight behind the rock."""
+    Seen 2 out of 2 times; never (0 of 9) into a gap that wasn't straight behind the rock. A
+    spiked rock fills it too, but with spikes (`spiked_bridges`)."""
     g, (c, r), out = world.grid, stand, []
     for dc, dr in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         rock, pit = (c + dc, r + dr), (c + 2 * dc, r + 2 * dr)
@@ -239,9 +240,17 @@ def bridged(world: World, stand: tuple[int, int]) -> list[tuple[int, int]]:
     return out
 
 
+def spiked_bridges(world: World, stand: tuple[int, int]) -> list[tuple[int, int]]:
+    """Those of `bridged` that cost a heart to cross."""
+    g, (c, r) = world.grid, stand
+    return [(x, y) for x, y in bridged(world, stand)
+            if g.types[(y + r) // 2, (x + c) // 2] == GRID_ROCK_SPIKED]
+
+
 def _bridge(world: World, cost: np.ndarray, start: tuple[int, int],
             goal: tuple[int, int]) -> Breach | None:
-    """The nearest place for one bomb that fills a gap on the way to `goal`."""
+    """The nearest place for one bomb that fills a gap on the way to `goal`, without spikes on
+    the bridge if there is a choice."""
     g = world.grid
     field, best = walk_field(world, cost, start), None
     for rock in standing(world):
@@ -256,9 +265,10 @@ def _bridge(world: World, cost: np.ndarray, start: tuple[int, int],
                 opened[y, x] = COST_FLOOR
             if (astar(opened, start, goal) is not None
                     and retreat(world, cost, stand, at) is not None):
-                key = (field[r, c], stand, rock)
+                key = ((c + 2 * dc, r + 2 * dr) in spiked_bridges(world, stand), field[r, c],
+                       stand, rock)
                 best = min(best, key) if best else key
-    return Breach("bomb", *best[1:]) if best else None
+    return Breach("bomb", *best[2:]) if best else None
 
 
 def own_bombs(world: World) -> list[dict]:

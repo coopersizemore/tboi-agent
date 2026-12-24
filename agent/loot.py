@@ -30,6 +30,7 @@ from agent.bombing import (
     bomb_spot,
     bridged,
     plan_breach,
+    spiked_bridges,
     walk_field,
 )
 from agent.navigation import avoid_spikes
@@ -314,7 +315,10 @@ def _bomb_way(view: World, tile: tuple[int, int], most: int):
         rocks = _tiles(np.isin(g.types, BREAKABLE) | (g.types == GRID_TNT))
         gone = [(c, r) for c, r in rocks
                 if min(math.dist(g.center(c, r), b) for b in centers) <= BREAK_REACH]
-        filled = bridged(view, plan.stand) if plan.kind == "bomb" else []
+        filled = []                                  # with spikes on it, it is no way for loot
+        if plan.kind == "bomb":
+            spiked = spiked_bridges(view, plan.stand)
+            filled = [t for t in bridged(view, plan.stand) if t not in spiked]
         view = _without(view, gone + filled)
         if _reach(view)[tile[1], tile[0]] < INF:
             return view, "reach", n, None, None
