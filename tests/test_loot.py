@@ -361,7 +361,7 @@ def test_a_golden_bomb_tries_more_than_one_wall():
 
 
 def test_a_golden_bomb_is_done_once_both_secret_rooms_are_found():
-    """12-24, stage 7: he bombed 11 more walls, 80 seconds, with nothing left to find."""
+    """12-24, stage 7: he bombed 10 more walls, 80 seconds, with nothing left to find."""
     for known in ((7,), (7, 8)):
         agent, m = plus_shape(bombs=0)
         m["player"]["golden_bomb"] = True
