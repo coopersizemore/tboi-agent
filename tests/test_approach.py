@@ -172,6 +172,56 @@ def test_never_approaches_what_cannot_be_hurt(kind):
     assert "approach" not in f.modes
 
 
+class HostFight(Fight):
+    """Hosts open only when he is near and no tear has hit them for a while (12-24 logs)."""
+
+    def _shoot(self, shoot):
+        shut = [e for e in self.enemies if not e["vuln"]]
+        hp = [e["hp"] for e in shut]
+        super()._shoot(shoot)
+        for e, was in zip(shut, hp, strict=True):
+            if e["hp"] < was:
+                e["hp"], e["calm"] = was, 0
+        for e in self.enemies:
+            e["calm"] = e.get("calm", 0) + 1
+            if e["vuln"] and e["calm"] > 30 or not e["vuln"] and e["calm"] > 60:
+                if e["vuln"] or self.dist(e) < 220:
+                    e["vuln"], e["calm"] = not e["vuln"], 0
+
+
+class Shooter(Fighter):
+    """Fires at the enemy all the time, open or not."""
+
+    def act(self, world):
+        return 0, S.SHOOT.index("E")
+
+
+def test_lets_a_host_open_up():
+    """v26, 12-24, stage 3: 100 s of tears at a closed Host kept it closed (C23)."""
+    f = HostFight(8, 4, [npc(11, 4, type=HOST, vuln=False, hp=10.5)])
+    f.rc.combat = Shooter()
+    assert f.run(600)
+
+
+def test_pushed_off_the_firing_spot_he_walks_back():
+    """Famine, 12-24, stage 1: after a while on the spot, one step off it counted as stuck."""
+    f = Fight(2, 4, [npc(11, 4, type=HORF, hp=1e6)])
+    while f.t < 400:
+        f.step()
+        if f.t % 45 == 0 and f.modes[-1] == "approach":
+            f.y += 26                                # as dodging does
+    assert "approach" in f.modes and "stuck" not in f.modes
+
+
+def test_a_second_approach_to_the_same_spot_is_a_new_walk():
+    """Hosts, 12-24, stage 3: "stuck" on the first step, as the last walk there was long ago."""
+    f = Fight(2, 4, [npc(11, 4, type=HORF)], drift=True, hurtable=False)
+    while f.t < 1000:
+        f.step()
+    starts = sum(a != b == "approach" for a, b in zip(f.modes, f.modes[1:], strict=False))
+    assert starts >= 2 and "stuck" not in f.modes
+
+
 def test_walks_right_up_in_the_end_if_shooting_from_afar_gets_nowhere():
     """Never stuck: e.g. a Host that only opens up close."""
     f = Fight(2, 4, [npc(11, 4, type=HOST, vuln=False)], hurtable=False)

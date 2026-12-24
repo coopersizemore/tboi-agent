@@ -755,6 +755,7 @@ class RoomController:
             st.approach_fails += 1                    # until something gets hurt
             st.approach_at = st.approach_spot = None
             st.dry_since = step + APPROACH_STEPS
+            self.nav.goal = None                      # a new walk, though maybe to the same tile
             return self._approach(world, step, move, shoot)
         return RoomOutput(move, shoot, "combat", "low")
 
@@ -770,7 +771,10 @@ class RoomController:
                                **({} if world.targets else {"standoff": GUARDED_STANDOFF}),
                                keep=st.approach_spot)
             if spot is not None:
-                return self._to_spot(world, cost, spot, step, aimed_shot(world, enemies) or shoot)
+                # What can't be hurt now is waited for: a closed Host opened after 60 updates on
+                # average with him near, and after 500 while tears kept hitting it.
+                fire = (aimed_shot(world, enemies) or shoot) if world.targets else 0
+                return self._to_spot(world, cost, spot, step, fire)
         target = min(enemies, key=lambda e: walk_dist(grid, field, e))
         st.approach_at = (target.x, target.y)
         c, r = grid.tile_of(target.x, target.y)
@@ -790,10 +794,14 @@ class RoomController:
         p, st = world.player, self.state
         st.approach_at, st.approach_spot = (target.x, target.y), (x, y)
         tile = world.grid.tile_of(x, y)
-        if world.grid.tile_of(p.x, p.y) != tile:
+        if world.grid.tile_of(p.x, p.y) == tile:
+            self.nav.goal = None                     # pushed off it later: a new walk, not "stuck"
+        else:
             out = self._navigate(world, cost, tile, step, "approach")
             if out.mode == "blocked":
                 return RoomOutput(out.move, out.shoot, "approach", "low")
+            if out.event == "stuck":
+                self.nav.goal = None                 # another full try after the random walk
             if out.event != "arrived":
                 return RoomOutput(out.move, shoot, out.mode, "low", out.event)
         dx, dy = x - p.x, y - p.y
