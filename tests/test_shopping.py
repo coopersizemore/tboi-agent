@@ -59,6 +59,11 @@ R3, S5, K5, B5 = _heart(3, red=2), _heart(5, soul=2), _thing("key"), _thing("bom
     # From Depths on 3 hearts must be left, whatever the item.
     ({"stage": 5, "hearts": 8, "max_hearts": 8}, [_item(9, -2)], []),
     ({"stage": 5, "hearts": 8, "max_hearts": 8}, [_item(9, -1)], [0]),
+    # A red heart stays, unless there are plenty of soul hearts and the item is very good.
+    ({"hearts": 2, "max_hearts": 2, "soul": 6}, [_item(8, -1)], [0]),
+    ({"hearts": 2, "max_hearts": 2, "soul": 6}, [_item(7, -1)], []),
+    ({"hearts": 2, "max_hearts": 2, "soul": 5}, [_item(9, -1)], []),
+    ({"hearts": 1, "max_hearts": 2, "soul": 10}, [_item(6, -3)], [0]),   # takes no red
     # Two deals that pass one by one, but not together; and one of a group.
     ({"hearts": 8, "max_hearts": 8}, [_item(7, -1), _item(8, -2)], [1]),
     ({"hearts": 12, "max_hearts": 12}, [_item(7, -1, 1), _item(8, -1, 1)], [1]),

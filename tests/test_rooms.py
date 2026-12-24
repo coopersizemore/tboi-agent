@@ -110,6 +110,13 @@ def test_curse_room_through_a_wall_is_free():
     assert _visit(CURSE, {"hearts": 2}, by_wall=True).wanted
 
 
+@pytest.mark.parametrize("fly", (False, True))
+def test_no_curse_rooms_from_stage_7_on(fly):
+    rich = {"hearts": 12, "max_hearts": 12, "soul": 6, "can_fly": fly}
+    assert _visit(CURSE, rich, stage=6).wanted and not _visit(CURSE, rich, stage=7).wanted
+    assert _visit(CURSE, rich, stage=7, by_wall=True).wanted
+
+
 @pytest.mark.parametrize("player, stage, wanted", [
     ({"hearts": 8, "max_hearts": 8, "bombs": 1, "keys": 1}, 3, True),
     ({"hearts": 7, "max_hearts": 8, "soul": 0, "bombs": 1, "keys": 1}, 3, False),   # door shut
@@ -500,6 +507,22 @@ def test_he_walks_around_a_cursed_penny():
         near.append(math.dist((sim.x, sim.y), tile_center(10, 6)))
         return math.dist((sim.x, sim.y), tile_center(9, 6)) < 20
     assert play(sim, act, 200, there) < 200 and min(near) > 24
+
+
+@pytest.mark.parametrize("var", (70, 300))
+@pytest.mark.parametrize("held", ({"card": 5}, {"pill": 3}, {}))
+def test_he_does_not_swap_his_card_by_walking_over_another(var, held):
+    sim = Sim(obs(player={**HEARTS, "card": 0, "pill": 0, **held}, room=0, room_={"type": 5},
+                  doors=[], pickups=[pickup(9, 6, 20, 1), pickup(10, 6, var, 7)]), {}, (12, 6))
+    agent, near = AgentController("play"), []
+    agent.room.use = None                            # not even to use his own first
+    act = agent_act(agent)
+
+    def there():
+        near.append(math.dist((sim.x, sim.y), tile_center(10, 6)))
+        return math.dist((sim.x, sim.y), tile_center(9, 6)) < 20 or not held and near[-1] < 24
+    assert play(sim, act, 200, there) < 200
+    assert (min(near) > 24) == bool(held)
 
 
 @pytest.mark.parametrize("kind, stage, hearts, press", [

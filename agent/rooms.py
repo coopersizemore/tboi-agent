@@ -78,8 +78,9 @@ class Rooms:
         if kind == ROOM_CURSE:
             fee = 0 if by_wall else self.curse_fee(world)
             low, end = after(s, fee, around)
-            return Visit(low >= c["curse"]["left"] and end >= c["curse"]["left_healed"]
-                         or fee == 0, {"health": fee} if fee else {})
+            return Visit(world.stage <= c["curse"]["until"] and low >= c["curse"]["left"]
+                         and end >= c["curse"]["left_healed"] or fee == 0,
+                         {"health": fee} if fee else {})
         if kind == ROOM_CHALLENGE:
             return Visit(keys <= spare and self._challenge(world, by_wall), lock)
         if kind == ROOM_BOSSRUSH:

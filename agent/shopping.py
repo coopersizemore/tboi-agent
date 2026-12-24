@@ -276,7 +276,15 @@ def allowed(s: dict, offers: list[dict], conf: dict) -> bool:
         return False
     deals = [o.get("value", 0) for o in offers if o["price"] < 0 and any(cost(o).values())]
     return not deals or (min(deals) >= conf["deal"]["item_from"]
-                         and left["health"] >= _health_left(s, min(deals), conf))
+                         and left["health"] >= _health_left(s, min(deals), conf)
+                         and _keeps_red(s, left, min(deals), conf["deal"]))
+
+
+def _keeps_red(s: dict, left: dict, value: int, deal: dict) -> bool:
+    """Does a red heart stay, or is it worth going without? A deal paid in soul hearts alone
+    takes none."""
+    return (left["hearts"] >= min(deal["red_left"], s["hearts"])
+            or left["soul"] >= deal["soul_plenty"] and value >= deal["very_good"])
 
 
 def _hearts_worth(half_hearts: int, points: list[float]) -> float:

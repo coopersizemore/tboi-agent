@@ -12,6 +12,7 @@ explore_from = 6
 door = 1               # what the door takes each way (logs, stages 1-4); flying, only the way out
 door_deep = 2          # ... from `deep` on [VERIFY]
 deep = 7
+until = 6              # user: no curse rooms after this stage, unless the way costs nothing
 left = 4               # health he must have after both doors
 left_healed = 6        # ... and once he has picked up the red hearts lying around
 

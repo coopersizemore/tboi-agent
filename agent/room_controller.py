@@ -154,6 +154,7 @@ BUY_WAIT = 45             # steps on top of something he wants to buy before giv
 CHEST_OPENED = 0          # ChestSubType
 COST_CHEST = 5.0          # walk around a closed chest that isn't the goal: it would take a key
 COST_BAD_CHEST = 50.0     # ... or hurt (spiked, mimic)
+COST_SWAP = 50.0          # a card or pill, while he holds one: walking over it swaps them (user)
 OPEN_LIMIT = 225          # steps (15 s) for one chest or key block, walk included
 COST_HATCH = 50.0         # a crawl space's hatch: there is no way about in there yet (S14); a
                           # trapdoor that isn't the goal
@@ -298,6 +299,12 @@ def _slot_free(var: int, player: dict) -> bool:
     if "card" not in player:
         return True
     return not player.get("card", 0) and not player.get("pill", 0)
+
+
+def _would_swap(pk: Pickup, player: dict) -> bool:
+    """A free card or pill that would take the place of the one he holds?"""
+    return (pk.var in (PICKUP_PILL, PICKUP_TAROTCARD) and pk.price == 0
+            and not _slot_free(pk.var, player))
 
 
 # --------------------------------------------------------------------------- goals
@@ -469,7 +476,9 @@ class RoomController:
         if self.shopping is not None and (out.tier == "low" or out.mode in ("approach", "stuck")):
             # Whatever has a price is a wall while he fights: touching it buys it. The fighter
             # doesn't see prices (12-24: a deal nobody chose, and his D6 swapped for its item).
-            priced = [(pk.x, pk.y) for pk in world.pickups if pk.price != 0 and pk.sub != 0]
+            # Likewise a card or pill he would swap his own for.
+            priced = [(pk.x, pk.y) for pk in world.pickups
+                      if pk.price != 0 and pk.sub != 0 or _would_swap(pk, world.stats)]
             move = self.dodger.keep_away(world, out.move, priced) if priced else out.move
             if move != out.move:
                 out.wanted = out.move if out.wanted is None else out.wanted
@@ -1488,6 +1497,8 @@ class RoomController:
             c, r = grid.tile_of(pk.x, pk.y)
             if self.policy.harmful(pk) and pk.price == 0 and grid.inside(c, r):
                 cost[r, c] = max(cost[r, c], COST_BAD_CHEST)     # walking over it takes it
+            if _would_swap(pk, world.stats) and grid.inside(c, r):
+                cost[r, c] = max(cost[r, c], COST_SWAP)
         if world.room_clear and red_missing(world.stats):
             for pk in world.pickups:
                 if (pk.var == PICKUP_HEART and pk.price == 0 and pk.sub in RED_VALUE

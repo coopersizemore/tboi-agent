@@ -13,6 +13,9 @@ left_deep = 6           # user: ... from stage `deep` (Depths) on
 deep = 5
 left_best = 2           # user: ... for an item worth `best` or more, before that
 best = 9
+red_left = 2            # user (12-24): a red heart always stays ...
+soul_plenty = 6         # ... unless this much of soul hearts is left and the item is worth
+very_good = 8           # this or more
 item_from = 5           # hearts are gone for good: never for an item worth less than this
 
 [first]                 # what comes before everything else
