@@ -546,3 +546,9 @@ class SimConfig:
     # firing when stuck. Shots that miss a real target cost nothing.
     reward_aimless: float = -0.005
     aim_lane_slack: float = 20.0
+    # Standoffs (v1.17, task T14): per step once nothing has been hurt for `standoff_after`
+    # steps (5 s), so keeping away for good costs about one hit at gamma 0.99 (it was 0.1).
+    # The clock stops while no enemy could be hurt whatever he did (`env.engageable`), and
+    # runs next to a closed Host that opens when he comes near.
+    reward_standoff: float = -0.01
+    standoff_after: int = 75

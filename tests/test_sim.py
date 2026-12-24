@@ -13,7 +13,7 @@ import jax.numpy as jnp  # noqa: E402
 from agent import physics  # noqa: E402
 from bridge import schema as S  # noqa: E402
 from sim import config as C  # noqa: E402
-from sim.env import path_hint, reset, step  # noqa: E402
+from sim.env import engageable, path_hint, reset, step  # noqa: E402
 
 OPEN = C.SimConfig(rock_density=(0.0, 0.0), pit_density=(0.0, 0.0), door_prob=0.0,
                    poop_density=(0.0, 0.0), fire_density=(0.0, 0.0), spike_density=(0.0, 0.0),
@@ -146,7 +146,7 @@ def test_reset_and_step_are_jittable_and_vmappable():
         assert obs[name].dtype == np.dtype(dtype), name
     assert r.shape == d.shape == (8,)
     assert set(info) == {"hits", "dealt", "cleared", "dead", "timeout", "blocked",
-                         "aimless", "progress"}
+                         "aimless", "progress", "standoff"}
 
 
 def test_reset_is_deterministic_and_varies_with_key():
@@ -1002,6 +1002,38 @@ def test_aimless_counts_shots_with_no_enemy_in_the_lane():
     assert sum(float(o[3]["aimless"]) for o in at_it) == 0.0
     assert sum(float(o[3]["aimless"]) for o in away) >= 1.0
     assert sum(o[1] for o in away) < sum(o[1] for o in at_it)
+
+
+def _standoff(enemy, n=30, actions=(0, 0), **over):
+    cfg = dataclasses.replace(OPEN, standoff_after=10)
+    s = scene([enemy], player=(2, 4))._replace(**over)
+    s, out = run(s, [actions] * n, cfg=cfg)
+    return s, sum(float(o[3]["standoff"]) for o in out), sum(o[1] for o in out)
+
+
+def test_hurting_nothing_for_too_long_costs():
+    still = dict(col=10, row=4, arch=C.ARCH_CHASER, speed=0.0, hp=1000.0)
+    s, n, reward = _standoff(still)
+    assert int(s.dry) == 30 and n == 20
+    assert reward == pytest.approx(30 * OPEN.reward_time + 20 * OPEN.reward_standoff, abs=1e-4)
+    # Every hit starts the clock again.
+    s = scene([still], player=(7, 4))
+    s, out = _shoot_at_enemy(s, 40)
+    assert int(s.dry) < 20
+
+
+def test_the_standoff_clock_runs_only_when_something_could_be_hurt():
+    host = dict(col=10, row=4, arch=C.ARCH_SHOOTER, guard=C.GUARD_NEAR, gtrigger=150.0,
+                gopen=60.0, timer=30.0, telegraph=8.0)
+    assert _standoff(host)[1] == 20                            # closed: walk up and it opens
+    assert _standoff({**host, "gtimer": 1000.0})[1] == 0       # just closed: it can't open yet
+    timed = dict(col=10, row=4, arch=C.ARCH_CHASER, speed=0.0, guard=C.GUARD_TIMED,
+                 open=0.0, gtimer=1000.0)
+    assert _standoff(timed)[1] == 0                            # only its timer opens it
+    assert _standoff({**timed, "open": 1.0})[1] == 20
+    under = scene([dict(col=10, row=4, arch=C.ARCH_CHASER, speed=0.0)]).en_under.at[0].set(True)
+    s = scene([dict(col=10, row=4, arch=C.ARCH_CHASER, speed=0.0)])
+    assert bool(engageable(s)) and not bool(engageable(s._replace(en_under=under)))
 
 
 # --------------------------------------------------------------------------- v1.10

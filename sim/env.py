@@ -387,7 +387,7 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = N
         pr_homing=jnp.zeros(P, bool), pr_turn=jnp.zeros(P, F32),
         te_alive=jnp.zeros(T, bool), te_pos=z2(T), te_vel=z2(T),
         te_life=jnp.zeros(T, F32), te_damage=jnp.zeros(T, F32),
-        frame=frame0.astype(jnp.int32), steps=jnp.int32(0),
+        frame=frame0.astype(jnp.int32), steps=jnp.int32(0), dry=jnp.int32(0),
         room_hp=jnp.sum(jnp.where(counts, hp, 0.0)),
         room_shape=shape.astype(jnp.int32),
     )
@@ -694,6 +694,14 @@ def _tears(s: State, shot_solid):
 def _tangible(s: State) -> jax.Array:
     """Enemies that tears and the player can touch (airborne ghost hoppers can't)."""
     return ~C.airborne_ghost(s.en_arch, s.en_hop_left, s.en_ghost) & ~s.en_under
+
+
+def engageable(s: State) -> jax.Array:
+    """() bool: is there an enemy he could hurt now, or a Host-like one that would open if he
+    walked up to it? False while all are behind timed guards, underground, in the air or
+    (Hosts) in the pause after closing."""
+    waits = (s.en_guard == C.GUARD_NEAR) & ~s.en_open & (s.en_gtimer <= 0)
+    return (s.en_alive & _tangible(s) & (C.vulnerable(s.en_guard, s.en_open) | waits)).any()
 
 
 def _guards(s: State, dist):
@@ -1324,6 +1332,10 @@ def step(state: State, action: jax.Array, key: jax.Array, cfg: C.SimConfig = DEF
     steady = ((state.en_alive == s.en_alive).all() & (state.pl_pdist < pathing.FAR)
               & (pdist < pathing.FAR))
     progress = jnp.where(steady, phi(pdist) - phi(state.pl_pdist), 0.0)
+    # Standoff: too long since anything was hurt, though something could have been.
+    could = engageable(s)
+    s = s._replace(dry=jnp.where(dealt > 0, 0, state.dry + could))
+    standoff = (could & (s.dry > cfg.standoff_after)).astype(F32)
     dead = s.pl_hearts + s.pl_soul <= 0
     timeout = s.steps >= cfg.max_steps
     reward = (cfg.reward_hit * hits
@@ -1333,8 +1345,10 @@ def step(state: State, action: jax.Array, key: jax.Array, cfg: C.SimConfig = DEF
               + cfg.reward_blocked * blocked
               + cfg.reward_progress * progress
               + cfg.reward_aimless * aimless
+              + cfg.reward_standoff * standoff
               + cfg.reward_time)
     done = cleared | dead | timeout
     info = {"hits": hits, "dealt": dealt, "cleared": cleared, "dead": dead, "timeout": timeout,
-            "blocked": blocked, "aimless": aimless, "progress": progress}
+            "blocked": blocked, "aimless": aimless, "progress": progress,
+            "standoff": standoff}
     return s, observe(s), reward.astype(F32), done, info

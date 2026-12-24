@@ -174,5 +174,6 @@ class State(NamedTuple):
     spike_phase: Array    # (H, W) int32 even, retracting spikes (config.spikes_up)
     frame: Array          # () int32 game updates since the room started
     steps: Array          # () int32 decision steps
+    dry: Array            # () int32 decision steps since an enemy was last hurt (env.engageable)
     room_hp: Array        # () float32 total enemy HP at the start (reward scale)
     room_shape: Array     # () int32 RoomShape reported (1 = 1x1); input only

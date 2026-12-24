@@ -177,23 +177,26 @@ def make_eval(sc, arch, stats, n_envs: int, seed: int):
     @jax.jit
     def evaluate(params):
         def body(c, k):
-            s, o, done, hits, cleared, dead, length, blocked = c
+            s, o, done, hits, cleared, dead, length, blocked, off = c
             lm, ls = net.forward(params, stats, o, arch, jnp)
             a = jnp.stack([lm.argmax(-1), ls.argmax(-1)], -1).astype(jnp.int32)
             s2, o2, _, d, info = v_step(s, a, jax.random.split(k, n_envs), sc)
             live = ~done
             return (s2, o2, done | d, hits + info["hits"] * live,
                     cleared | (info["cleared"] & live), dead | (info["dead"] & live),
-                    length + live, blocked + info["blocked"] * live), None
+                    length + live, blocked + info["blocked"] * live,
+                    off + info["standoff"] * live), None
 
         z = jnp.zeros(n_envs, jnp.int32)
         f = jnp.zeros(n_envs, bool)
-        (s, o, done, hits, cleared, dead, length, blocked), _ = jax.lax.scan(
-            body, (s0, o0, f, z, f, f, z, z.astype(jnp.float32)),
+        (s, o, done, hits, cleared, dead, length, blocked, off), _ = jax.lax.scan(
+            body, (s0, o0, f, z, f, f, z, z.astype(jnp.float32),
+                   z.astype(jnp.float32)),
             jax.random.split(jax.random.PRNGKey(seed + 1), sc.max_steps))
         return {"clear_rate": cleared.mean(), "hits_per_room": hits.mean(),
                 "death_rate": dead.mean(), "steps_per_room": length.mean(),
-                "blocked_per_room": blocked.mean()}
+                "blocked_per_room": blocked.mean(),
+                "standoff_steps_per_room": off.mean()}
 
     return evaluate
 
