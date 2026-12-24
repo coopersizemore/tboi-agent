@@ -647,3 +647,16 @@ TNT cost v22 and v25 (128 endless runs) 14 hits of a full heart each while the f
 
 - **The deal bought in a fight:** the fighter chose the move; it doesn't see prices. With shopping on, what has a price is now a wall while he fights: a move is replaced only if no follow-up to it would keep him from touching the item (28 units; the deal was taken at 17-27). Over the 130 logged fight steps with something for sale nearby or in the room, that changes one: the step before the purchase.
 - **Three spike hits on code without the C13 fix:** the stage 1 treasure room (both sessions) is the C9 purchase of Technology across one spike tile. Stage 5, frame 26,120, was an accident: he slid down onto the spikes below his way to the plate. On that log the C13 fix steers up at that step and at an earlier one.
+
+## Loops of the route planner, looked for offline (12-24)
+
+`python -m tests.floor_sim 0 300` walks the real planner through made-up floors: no fights, doors that fail, red chests and teleports that put him anywhere. On the first 150 seeds, with and without the strategy layer (600 floors), 56 ended with him standing still or walking in circles although there was a way down. After the fixes: none there, and none in 2,800 floors of new seeds. The shares say little about the game: the doors fail far more often here. It finds C20 too: 10 loops in 90 seeds before that fix, none after.
+- **Doors that failed** were never tried again, once even force had failed. With nothing else left, he now tries them all again after 10 s of standing still.
+- **Boss room known, but no way to it** (after a teleport): the unexplored rooms he could reach were off the list, so he stood still.
+- **Force was not used** on the way back to a cleared boss room, nor out of a boss room without trapdoor.
+- **A door that fails from one side only:** on this side an errand called him, past the door the way on was cut off and he turned around, for ever. No errand now where he can't come back from.
+- **A secret room opened from a library or the like:** its only way out is through that room, which counted as a dead end (as with the devil room behind a curse room).
+
+Left: teleported into a secret room that is shut on all sides, he doesn't bomb his way out. Whether the game can put him there is not checked.
+
+**Second long run** (`20261224-051906` to frame 72,280, stage 7): he paid a curse room's door twice, 4 half hearts for the second visit, to bomb a wall with nothing behind it (fixed). **Spiked rocks** (grid type 25) cost 2 half hearts each time he brushed one while placing a bomb next to it, twice in one secret room; not fixed.
