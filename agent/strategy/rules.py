@@ -194,6 +194,7 @@ def way_through(s: dict, options: list[Option]) -> tuple[int, str]:
     if climb is not None:
         return climb, "out of the crawl space"
     trapdoor = next((i for i, o in route if o.skill == "trapdoor"), None)
+    beam = next((i for i, o in route if o.skill == "beam"), None)
     wait = next(i for i, o in route if o.skill == "wait")
 
     rooms = new = [(i, o) for i, o in goto if o.args["type"] != ROOM_BOSS]
@@ -210,6 +211,15 @@ def way_through(s: dict, options: list[Option]) -> tuple[int, str]:
     open_ = [(i, o) for i, o in bosses if not o.args.get("dry")]
     left = [(i, o) for i, o in rooms if o.args["type"] not in SECRET_TYPES]
     if s["type"] == ROOM_BOSS and s["clear"]:
+        # The user's rule (12-24): with the Polaroid always the Cathedral, with the Negative
+        # always Sheol. Each opens the floor after it (the Chest, the Dark Room).
+        photo = s.get("photo")
+        if photo == "polaroid" and beam is not None:
+            return beam, "up, with the Polaroid"
+        if photo == "polaroid" and s.get("beam_due") and not s["waited"]:
+            return wait, "no beam of light yet"
+        if beam is not None and trapdoor is None and (photo != "negative" or s["waited"]):
+            return beam, "up"
         if trapdoor is not None:
             return trapdoor, "down"
         finish = next((i for i, o in route if o.skill == "finish"), None)
@@ -242,7 +252,7 @@ def phase_of(o: Option) -> str:
     """How much of the floor is still ahead if `o` is next on the way through: "save"
     (exploring), "boss" (the boss is next), "leave" (only the way down is left). Keys of
     room_controller.HEART_NEED."""
-    if o.skill in ("trapdoor", "finish"):
+    if o.skill in ("trapdoor", "beam", "finish"):
         return "leave"
     if o.skill == "goto" and o.args["type"] == ROOM_BOSS:
         return "leave" if o.args["clear"] else "boss"

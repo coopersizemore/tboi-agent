@@ -1,141 +1,185 @@
 # Task list
 
-What to try next, and why. Shared by the user and every Claude session, so nothing gets lost between them.
+What to try next, and why. Shared by the user and every Claude session, so nothing gets lost between them. **This file holds open work only.**
 Goal: finish Isaac runs. The number that matters is **how far `eval/suites/endless.toml` runs get**; the room suites are a regression check.
 
-Sources (`reports/` and `research_notes/` are local only, not in git): `reports/Endless eval - why 100 runs died.md` (**E**), `reports/Isaac agent combat and strategy roadmap.md` (**R**), `reports/Agent strategy - options and recommendation.md` (**P**, the agreed strategy plan; its own S0-S6 are different numbers), `docs/spikes.md`, `eval/ledger.md`.
+| File | What it holds | When to read it |
+|---|---|---|
+| `docs/TASKS.md` | Open tasks, decisions, what is running | Before starting or suggesting work |
+| [tasks-done.md](tasks-done.md) | Finished rows with their results, details of finished tasks (S6 buying, S14 special rooms, S16 chests) | To look up an ID that isn't here |
+| [task-details.md](task-details.md) | Long versions of open tasks (S15 strong actives, C11 and T11 charge items) | When taking on that task |
+
+Sources (`reports/` and `research_notes/` are local only, not in git): `reports/Endless eval - why 100 runs died.md` (**E**), `reports/Isaac agent combat and strategy roadmap.md` (**R**), `reports/Agent strategy - options and recommendation.md` (**P**, the agreed strategy plan; its own S0-S6 are different numbers), `reports/Overnight report 2026-12-24.md`, `docs/spikes.md`, `eval/ledger.md`.
 
 ## How to use this
 
 - **Starting a task:** set its status to `doing` and fill in *Who* (session topic and date) before touching code. If it's already `doing`, ask the user first.
-- **Finishing:** put the result in *Notes*, set the status, and move finished rows to "Done". Details go in SPEC or `docs/spikes.md`; keep one or two lines here.
-- **New idea:** add a row with its evidence and how it would be judged. IDs are never reused.
+- **Finishing:** put the result in the row and move the row to `tasks-done.md` in the same commit. If only real runs can confirm it, add a line to "Built, to be confirmed". Measurements go in SPEC or `docs/spikes.md`; keep one or two lines in the row.
+- **Needs a person** (trying it in the game, a recording, a decision): add an H row under "Needs the user".
+- **New idea:** add a row with its evidence and how it would be judged. IDs are never reused: check `tasks-done.md` for the last one too.
+- **Long plans** (more than about 5 lines) go in `task-details.md`, with a link in the row.
 - **Status:** `todo` · `doing` · `built` (coded and tested offline, not yet confirmed in the real game) · `measuring` · `done` · `dropped` (say why).
 
-Last full review: 2026-12-22.
+**Cleaning up.** Do it when one of these is true, and tell the user:
+- this file is over about 40 KB, or 5 finished rows are still in it;
+- a new default policy or strategy was adopted, or a big eval finished: "Where things stand" is then out of date;
+- the last full review is more than a week old.
+
+How:
+1. Commit what is there first, so nothing can get lost.
+2. Move finished rows and their details to `tasks-done.md` word for word. Don't shorten results. What is left over from a finished task gets a new row here.
+3. Update "Where things stand", "Running now" and "Built, to be confirmed". Drop what has been confirmed.
+4. Compare with the old version: every line should be in one of the three files or have been replaced on purpose.
+5. Give the user the open decisions, each with a recommendation.
+
+Last full review: 2026-12-24.
 
 ## Where things stand
 
-- Endless, v22 (100 runs, before the fixes below): 15 reached stage 4, 2 reached stage 6, none got past it. 88 died, 12 got stuck.
-- 23% of the damage and the last hit in 28 of 88 deaths came from the scripted controller, not the fighter.
-- More training on nearly the same sim has stopped paying: v24 (1.2B more steps) had about 16% fewer sim hits than v22 but tied it in the real game (148 vs 147 of 177 rooms).
-- Survival model (E; trust the order, not the odds), each line added to the ones above:
-
-  | | Reach stage 4 | Clear stage 6 |
-  |---|---|---|
-  | Before the fixes | 17% | 0.5% |
-  | + all controller fixes (C1-C5) | 32% | 4% |
-  | + exploding enemies (T1) | 42% | 9% |
-  | + 2 half hearts per floor (S1-S5) | 66% | 28% |
-  | + boss damage -30% (T3) | 78% | 40% |
+- **Default fighter:** v25. Endless without the strategy layer (75 runs): mean stage 3.48, stage 4 reached in 45%, stage 6 in 15%. v22 on the same code: 3.13, 36%, 9%.
+- **The strategy layer looks like the biggest gain so far, not decided yet:** on the same seeds, mean stage 4.9 with it against 3.9 without, 15 runs (12-24 11:54). Two of the 15 reached stage 10; without it v25 never got past stage 7 in 75 runs. First win ever on 12-24 (seed F3SL 87FM, Satan).
+- **v26 is level with v25** in the room check and the gauntlet. Endless so far 4.45 against 3.65 on the same seeds, 20 runs.
+- **The sim was too easy on bosses and too hard on lasers.** Fitted to the logs in v1.18, on which v27 is training.
+- **About 30 fixes from the night of 12-24 have not been played in full runs yet.** Results from before them don't count for later code (`since` in `eval/protocols.toml`), so new baselines are needed.
 
 ## Running now
 
-| ID | What | Status | Who | Notes |
-|---|---|---|---|---|
-| M1 | Endless eval of v24 (`eval/results/20261222-175406-ppo-v24-1200m`) | done | v25 session, 12-22 | Stopped at 28 of 100 runs to free the game for v25. Mean stage 3.29 vs v22's 2.50 (p = 0.004; 0.01 without v22's 12 stuck runs); reached stage 4+: 12 of 28 vs 15 of 100; furthest stage 7; none stuck. Hits per room 0.28 vs 0.295. Not a clean policy comparison: code at `0879b4b` also has the Labyrinth boss-room fix, the blocklist and the exploder table, which v22's run lacked. It is the "before" for C1-C5. |
-| T1 | v25: v24 + sim v1.14 (exploders, aligned beams, wall creeps, pit lakes), 1.2B steps | done | v25 session, 12-22 | Trained (`runs/ppo-v25-1200m/best.npz`). Sim v1.14, 1,024 rooms: v25 79.3% clear / 1.24 hits, v24 76.7% / 1.41, v22 73.7% / 1.55. Rooms-wide, 3 runs: 151/180, bosses 20/36, 1.53 hits (v22 147 / 17 / 1.59; paired p = 0.54 clears, 0.59 hits): not clearly better, but the default since 12-23 (user). Lasers 60 → 54 hits, explosions 16 → 15. Endless, 75 runs against C6's 53 of v22, same code: mean stage 3.48 vs 3.13 (p = 0.26), stage 4+ in 34 of 75 vs 19 of 53, half hearts per normal fight 0.35 vs 0.44 (p = 0.012, one of nine lines). Not clearly further, not worse: stays the default (`eval/baselines/endless-ppo-v25/`). |
+| What | Since | Then |
+|---|---|---|
+| T18: v27 (`ppo-v27-600m`) training on sim v1.18 | 12-24 11:05, until about 16:30 | Compare in the sim with v25, v26 and v22, then queue its room check and gauntlet |
+| T14: v26 endless, 75 runs, game 1 | 12-24 06:16 | May stop at 50 if it isn't ahead |
+| Strategy layer on or off with v25, 75 runs, game 2 | 12-24 | About Friday morning. If it helps, it becomes the default for floor evals (user, 12-24) |
+| Queued: room check and new gauntlet for v25 and v22 on today's code | 12-24 11:39 | Baselines for v27 |
+
+Next, once both long runs are done: load mod 0.4.1 (V12), then endless for v25 and v27 on today's code, one in each game.
+
+## Built, to be confirmed
+
+Done as work; the endless runs on today's code will show whether they hold. The rows are in `tasks-done.md`.
+
+| Look at | For |
+|---|---|
+| Hits in cleared rooms, by cause: spikes, spiked rocks, poop, stone shooters, beams, machines | C3, C13, C17, C21, C25, C26, C27 |
+| Steps and hits in `approach` against Hosts | C5, C23 |
+| Stuck runs, loops, doors given up on while holding bombs | C8, C12, C14, C20 |
+| Priced things taken during a fight; cards and pills swapped away | C18, S20 |
+| Health lost at curse doors; deals that leave him on soul hearts alone | S24, S25 |
+| Bombs, keys and coins left at the end; hearts, chests and items gained per floor | S2-S6, S9, S11, S14, S16 |
+| "?" items treated as unknown (H8) | S13 |
+| Cathedral with the Polaroid, Sheol with the Negative | S26 |
+
+## Needs the user
+
+### Decide
+
+Each has a recommendation; "yes" to all of them is a valid answer.
+
+| ID | Question | Recommendation | For |
+|---|---|---|---|
+| H20 | From Depths on, may a deal for one of the very best items (worth 9-10) leave him with 1 heart? Now 3 must be left | No. Fights there cost more, and few runs get that far | S6 |
+| H21 | Is seeing the whole floor before the boss worth the extra fights? Now yes with 3+ hearts, up to stage 6 | Keep it, and decide when the 75 strategy runs are in. 6 floors so far: net -1.3 half hearts per floor, but it also brings items | S19 |
+| H22 | Build Red Key? It needs routes through rooms that didn't exist before | No, park it: the most work of the strong actives for a rare item | S15 |
+| H23 | Test the faster game (V9) and one game against two (V10) once the queue is free | Yes, before the next long endless runs: a game at 2x would halve every eval after it | V9, V10 |
+| H24 | One mod update for several things: which items he holds (S18), telling red poop apart (C10), setting his health for late starts (V4), on top of 0.4.1 | Yes. Each needs the same reload, and held items can't be added to old logs later | V12 |
+| H25 | Drop T5 (takeover play)? You found it hard to do well | Yes, drop | T5 |
+| H26 | Drop T3 (boss signature moves) and put the effort into boss rooms in general (T16)? | Yes. It fits what you said about boss patterns, and T16 fixes a measured gap: 6 enemies in a sim boss room, 1-2 in a real one | T3, T16 |
+| H27 | Park T4 (penalty shaping) and T8 (sim curriculum)? | Yes, both, until v27 shows whether the fitted sim carries over | T4, T8 |
+| H28 | Play the beam reflex (T9) in a real test? Replaying 87 logged beams, 31 touched him without it and 10 with it | Yes, a room check of v25 with it, about half an hour | T9 |
+| H29 | Which strong active first: Spindown Dice, then Glowing Hourglass? | Yes, in that order. Spindown's result is known beforehand, so it is a table lookup. H15 (a recording, 5 minutes) would confirm it | S15 |
+| H30 | The Grudge maze (C19): time the crossings, or leave it? | Leave it until the endless runs show how often it comes up. So far one layout | C19 |
+| H31 | Should he use machines and beggars only in cleared rooms, and keep off them in fights? The fighter still walks into them now (3 times in 14 sessions) | Yes, small and safe | C26 |
+| H32 | Stop paying health for coins once he has plenty of coins? | Yes, small | S21 |
+| H33 | After Isaac or Satan with the photo, go on through the big chest to the Chest or Dark Room? Evals now count that as a win and stop | Not yet. Only one run has won, and the chest can also start an ending, which stops the game until a key is pressed | S26, C16 |
+| H34 | Will you play the 24 gauntlets once (V6, 1-2 hours, can be split) and review about 100 of his choices (V7)? | The review first: it is shorter and checks the strategy layer while it is new | V6, V7 |
+
+Waiting for data, not for you yet: S21 (unspent coins), S22 (prices paid with spikes), S23 (general loop breaker).
+
+### Watch the bot
+
+`python -m agent.run --task play --policy <path to runs/ppo-v25-1200m/best.npz>`. Use F5 to take over, and give items or spawn things to reach a situation faster. Both games are in use by the eval queue: free one first (`python -m eval.evalq give`). Write what you saw in *Result* or tell a session; the time and what looked wrong is enough.
+
+| ID | What to do | What should happen | For | Status | Result |
+|---|---|---|---|---|---|
+| H3 | Let him clear a floor with 3+ bombs, ideally with a tinted rock, a way blocked by rocks, or a pickup behind rocks | He bombs the right rock, gets clear of the blast, then collects. He looks for a secret room at a sensible wall | S3, S4, S9, S16 | partly done, 12-24 | Tinted rock bombed, 5 pickups behind rocks reached, no hit from his own bombs. A blocked way (TNT wall, C12) not seen yet |
+| H5 | Give him keys next to a golden chest, a red chest and a key block | He opens them, steps away from a red chest's bombs, and doesn't shove a locked chest around | S16 | partly done, 12-24 | 4 chests opened. Red chest and key block not looked at |
+| H6 | Watch one of each when it comes up: curse, challenge, sacrifice, library, vault or arcade, bedroom, error room | He goes in at sensible health, does something useful and gets out again. Worst case to look for: stuck in a room, or walking in and out of a curse door | S14 | partly done, 12-24 | Sacrifice room: spent soul hearts and gave up after 2 uses, both fixed; watch it once more |
+| H7 | Spawn a beggar (`6.4`), blood machine (`6.2`) and fortune teller (`6.3`) near him, with coins and red hearts lying around | One bump, one payment. He stops at 15 coins (beggar), and gives health only if hearts lie around to restore it | S14 | todo | |
+| H8 | Find a "?" item: a floor with Curse of the Blind, or a treasure room with a "?" choice. Also look whether the curse hides shop items | He treats it as unknown and takes it. Tell a session the time, so the log can be checked for `blind` = true | S13 | todo | |
+
+### Record or check
+
+Needed before these can be built. Free a game first, then `uv run python -m bridge.server --mode record` and play. Lines typed in that terminal go to the game's console. Give yourself what you need: `giveitem c<item id>`, `spawn 5.100.<item id>` (a pedestal), `spawn 6.<variant>` (a machine or beggar), `spawn 5.30.1` (key), `spawn 5.40.1` (bomb), `stage 3` (a new floor). Only `giveitem c...` and one enemy `spawn` were tried so far; if a code fails, say so. Unseeded run, one topic per session if you can, and note the session's folder name. **H10 is the most useful one.**
+
+| ID | What to do | What it settles | For | Status | Result |
+|---|---|---|---|---|---|
+| H10 | **Crawl spaces, the most useful recording.** Walk through 3 or more: in by the hatch, take what is there, out again. One with an item, and one with the way to a black market if you find it. We Need To Go Deeper! (`giveitem c84`) should open one when used on a floor tile with grass or paper [wiki] | How he moves with gravity and ladders, where the exits are; also whether the mod sees those floor tiles | S14 crawl spaces, S15 Go Deeper | todo | |
+| H11 | A clean and a dirty bedroom: bomb the carpet, go down the hatch | Where the hatch is, how many bombs it takes, where each one leads | S14 bedrooms | todo | |
+| H12 | A dice room: can you see the number from the door, or only once inside? Then step on it | The notes disagree. He skips these rooms, since the door takes 2 keys and he may not know what he gets | S14 dice rooms | todo | |
+| H13 | A crane game (`spawn 6.16`): write down which item it shows, pay until it pays out or breaks | A player sees the prize, but the mod's data had none (`sub` was always 0). If nothing in the log matches, it needs REPENTOGON or stays skipped | S14 crane | todo | |
+| H14 | Book of Shadows (`giveitem c58`), then while the shield is up: blood machine, devil beggar (`6.5`), sacrifice spikes, curse door | Which of them are really free while invincible, and how many uses fit in one shield | S14 free uses | todo | |
+| H15 | Spindown Dice (`giveitem c723`) on 5 or more pedestals. Also: is everything unlocked on this save? | Whether the result is always the next lower id, and which items it skips | S15 Spindown | todo | |
+| H16 | Glowing Hourglass (`giveitem c422`): lose some health in a fight, use it, go back in. Try a 4th use on one floor | What comes back (health, pickups, items), where he ends up, how often it works | S15 Hourglass | todo | |
+| H17 | Mr. Boom (`giveitem c37`): use it near rocks, a few times at different distances from yourself. Dad's Key (`giveitem c175`): use it in a room with a locked door, and in one next to a secret room | Mr. Boom's fuse, its reach on rocks and the safe distance; which doors Dad's Key opens | S15 | todo | |
+| H18 | Lil Gurdy (`giveitem c384`) and Lil Abaddon (`giveitem c679`): hold fire, then let go after different times, and write down what you see. The mod doesn't log familiars | Whether letting go sets them off, or full charge does | C11 | todo | |
+| H19 | If you come across them: a deal whose price looks unusual (code -10 in the logs, took one soul heart); Mama Mega, does a blast hurt him; a curse door from stage 7 on, half a heart or a full one | Guesses now in `HEALTH_PRICES`, `use.toml` and `rooms.toml` | S6, S2, S14 | todo, no hurry | |
 
 ## 1. Controller fixes (no training)
 
 | ID | What | Evidence | Judge by | Status | Who |
 |---|---|---|---|---|---|
-| C1 | Go to the plate before fighting unhurtable enemies | 8 deaths, 51 damage | Deaths in plate rooms | built (`5c7d1ae`) | |
-| C2 | Timed crossings of retracting spikes | 7 hits, 2 deaths; 16 rooms blocked | On/off spike hits | built (`5c7d1ae`) | |
-| C3 | Dodge in cleared rooms and on the way to plates (`agent/dodge.py`) | 87 hits, 114 damage, 9 deaths in cleared rooms | Hits in cleared rooms per run | built | dodge session, 12-22 |
-| C4 | Skip sticky nickels | About 30 s each in 7 rooms | None pushed at | built | dodge session, 12-22 |
-| C5 | `approach` shoots from a firing spot at a distance (`agent/firing.py`) and dodges; so does `stuck`. Also starts after 15 s of hurting nothing, and never goes for what can't be hurt. Offline, in 15 logged Horf and Blind Creep rooms: 26 → 45 of 45 cleared, 2.27 → 0.67 hits per fight (v22); v25 34 → 44, 1.80 → 0.38 | 59 damage, 10 deaths; 17.7 hits per 1,000 steps vs 2.1 in combat | Hits per 1,000 `approach`/`stuck` steps, and that rooms still finish | built | approach session, 12-22 |
-| C6 | Endless eval of C1-C5 and C9 together | 15% → 30% reaching stage 4 is detectable with 100 runs (about 72% power); 15% → 22% isn't (25%) | Stage reached, plus each fix's own count | done: v22, 53 seeds on `4239959` (`eval/baselines/endless-ppo-v22/`). Mean stage 2.50 → 3.13 (p = 0.007), stage 4 reached 15% → 36% (p = 0.004), stuck 12% → 4%. Per fix: C1 plate-room deaths 8 → 0 per 100 runs (p = 0.05); C3 cleared-room hits 2.6 → 1.5 per 100 rooms (p = 0.01); C4 none pushed at (p = 0.03); C5 `approach` hits 17.7 → 3.6 per 1,000 steps (p < 0.001); C2 and C9 too rare to tell. The controller's share of damage 23% → 13%. Fighting itself unchanged: 0.46 → 0.45 damage per normal fight, 1.49 → 1.55 per boss fight. "Before" also lacked D2 and D3 | v25 session, 12-23 |
-| C7 | Rerun the scripted baselines | `m2-scripted` and `rooms-scripted` predate C1-C4 and C9 | 3 runs each | done: basement 11/30 → 18/30 (p = 0.12), rooms 140 → 145 of 147 (p = 0.25), rooms-wide 142 → 149 of 177 without Mother (p = 0.23), 0/3 against Mother. New baselines: `eval/baselines/{m2,rooms,rooms-wide}-scripted-v2/` | v25 session, 12-23 |
-| C8 | Rooms where spawners outpace the bot: Baby Long Legs (runs 5, 50), Rag Man (run 25) | 3 of 12 stuck runs | Stuck runs | no stuck run in the 128 newest: Baby Long Legs 22 rooms, 1 death; Crazy Long Legs 39, 1; Rag Man 16, 1 (two of the three entered with half a heart). Suggest closing | v25 session, 12-24 |
-| C9 | Cross spikes only for an item of quality 2+, with 3+ hearts, red + soul (user's rule, 12-22; `[spikes]` in `items.toml`) | 7 of the 8 plain-spike hits in cleared rooms were such crossings, allowed for any item above 2 hearts | Spike hits in cleared rooms, and quality of what they bought | built | dodge session, 12-22 |
 | C10 | Tell red poop from normal poop | 3 hits in cleared rooms; the mod doesn't send the grid variant | Red poop hits | todo, with the next mod change. Until then he keeps off all poop outside fights (`56c9f10`); 7 more hits 12-24 |  |
-| C12 | Bomb a way through when rocks block the only path to unexplored rooms or the boss | v25's first stuck run (FBSZ V8MY, stage 3): 3 bombs in hand, a rock wall across the room, the door given up after one step, then idle until the time limit (`docs/spikes.md`) | Stuck runs; doors given up while holding bombs | built, 12-23: S4 did not open that wall (it flipped between two plans, and missed the chain of barrels); fixed. v25's other two stuck runs were doors failed by a timer that ran on after he left the doorway; fixed too (`docs/spikes.md`). Left: see it in the game (H3) | v25 session, 12-23 |
-| C13 | Standing next to plain spikes to open a chest, he was pushed onto them | Game 2, stage 6, room 25: 1 heart, in `cleanup` (12-24) | Hits from plain spikes in cleared rooms | done (`696d917`): the dodger treats plain spikes as walls. Offline, 1,864 walks in 547 logged rooms: accidental spike hits 33 → 0, with random pushes 185 → 73. Also covers the stage 5 accident of 12-24 (035943 f26120), checked on the log. Not yet played | v25 session, 12-24 |
-| C14 | TNT and rows of barrels or poops: he shot TNT from too close and wedged himself between touching ones | Logged rooms, offline | Hits in TNT and plate rooms, stuck steps | done (`b642719`): shoots TNT from a safe place, counts chains, no diagonal between touching ones. Offline hits 78 → 38, stuck steps 7,285 → 1,666. Not yet played | v25 session, 12-24 |
+| C11 | Let go of fire on purpose, for items that charge while he shoots and go off when he stops: Maw of the Void, Montezuma's Revenge, Lil Brimstone (user, 12-23). **Details: [task-details.md](task-details.md)** | Not blocklisted, so he takes them, but only sets them off by accident: v22 held fire for 2.4 s and then let go about twice per minute of combat | Damage per fight with each item, on vs off; no more hits per room | todo. Needs a mod change: it doesn't send which items he holds | |
 | C15 | Slides (Poky, variant 1) lunge at him in cleared rooms | 9 hits in v25's cleared rooms | Hits in cleared rooms | todo: needs a design. 202 logged lunges show no clean trigger: mostly they don't lunge even when he is in line. 3 more hits 12-24 in one plate room (type 44) |  |
-| C16 | After the last boss: walk into the big chest when nothing leads on (it always has sub 0, which reads as opened) | First win ever, 12-24, seed F3SL 87FM with the strategy layer: Satan dead, then in and out of the room for 6 min | Runs that go on after a win | done (`547bd1d`, `531c64b`): in evals a won run ends as `success` after 5 s at the chest, untouched, since the ending's prompts stop the game; `agent.run` walks into it. Not yet seen in the game | v25 session, 12-24 |
-| C17 | Stone shooters (type 202) fire on in cleared rooms | First win, session 20261224-035943: 5 half hearts in 5 crossings on stage 3, about 990 steps stuck or blocked over 4 crossings on stage 6, aiming at a fire | Hits and stuck steps in cleared rooms | done (`9bda944`, `56c9f10`). Stuck part: a fire at a bend, he now shoots it from a place 2-4 tiles off or walks round it; the fires of the stage 6 room are blue and can't be shot out, there he walks round (offline 45 s, 1 hit instead of 11). Crossings: shots of stone shooters are foreseen from their animation after two alike; offline 22 → 4 hits in 304 walks (11 if nothing was learned before). Applies without the strategy layer too. Not yet played | v25 session, 12-24 |
-| C18 | Walks onto a priced pedestal during a fight and buys it | Once, 20261224-045223 run 2 (f2478): a heart container, and D6 swapped for The Nail | Deals taken in rooms not clear | done (`9bda944`): priced items are walls while he fights; changes 1 of 130 logged fight steps, the one before the purchase. Not yet played | v25 session, 12-24 |
 | C19 | Grudges (type 877) run along their row once he is within 25 units of its line | A teleporter maze on stage 5 ends in the same death in all 3 room sessions of 12-24: 4 full hearts in `puzzle` mode, two from Grudges, two from spikes | Grudge hits in `puzzle` mode | todo, needs an idea. Skipping the plate is no way out: in the logged maze (`d.74`, stage 5) the only door stays shut until it is pressed, so he would be stuck for good. Left: time the crossings of the Grudges' rows, or bomb the door | v25 session, 12-24 |
-| C20 | With two boss rooms on a floor (Curse of the Labyrinth), go back to the one with the way down | 12-24, seed F3SL 87FM, stage 7: he left the second boss room for hearts, then walked between the first one and the room next to it until stopped | Loops | done (`7322a72`): boss rooms he waited in for nothing no longer count as the way down; the endless eval ends a run as `stuck` after 60 room changes among 4 rooms or fewer. Then a floor simulator (`tests/floor_sim.py`) found five more dead ends, fixed (`70b9171`): 56 of 600 made-up floors stuck → 0. Two of those also apply without the strategy layer, only where he would have stood still. Not yet played | v25 session, 12-24 |
-| C21 | Brushes spiked rocks (grid type 25) when he places a bomb beside them | 20261224-051906 f65065 and f65188: 4 half hearts in one secret room | Damage in `bomb` mode | done (`56c9f10`, `b77f2c1`): the dodger and the choice of bombing spot keep off spiked rocks (they hurt outside bombing too, 4 hits logged); offline 137 → 0 of 300 walks touch one. Bridges made of a spiked rock count as spikes (a full heart per crossing, 3 of 3). Also: keeps off all poop, since red poop can't be told apart (6 hits on 12-24; offline 34 → 3 of 258 walks); troll bombs go off from age 44 on; super troll bombs follow him; blue and purple fires can't be shot out and count as walls. Results before and after differ in the controller. Not yet played | v25 session, 12-24 |
-| C22 | Super troll bombs still catch him, mostly in corners: he plans only 24 updates ahead | Offline 34 of 200 chases (61 before `56c9f10`); 14 full-heart hits in about 130 runs | Super troll bomb hits | todo | |
-| C23 | Long `approach` stretches against Hosts | v26, 20261224-061631-p8125, stage 3, room 147: 870 steps | `approach` steps per fight | doing | v25 session, 12-24 |
-| C24 | Crash in the timed-spikes route search: a waiting time overwrote the grid's width, and a route ran through an open door off the grid | 12-24 07:37, v26's endless run 5 on stage 5 (20261224-061631-p8125); the queue started the job again and replayed the seed | Crashes | done: replaying the log crashes the old code, not the new. In `a4e6174` and every version since `37a6fc5`, so the jobs of that night can hit it again | v25 session, 12-24 |
-| C25 | Beams of what can't be killed (Brimstone Heads, type 203) in cleared rooms | 3 hits on stage 10, 12-24, seed FARS AC1Q | Hits by type 203 | done (`0a5436b`): learned from the animation like stone shooters' shots, and beams hurt about 10 updates past their timeout. Offline 9 → 0 hits in 120 crossings. Of the 3 logged hits the first volley and one behind a head's corner remain. Not yet played | v25 session, 12-24 |
-| C26 | Brushes a blood donation machine while collecting | v26, 20261224-073746-p8125, stage 1: 4 half hearts in one room | Machine hits outside play | done (`0a5436b`): keeps off machines and beggars outside fights unless he plays one. During fights the fighter still touches them (3 in 14 sessions). Not yet played | v25 session, 12-24 |
-| C27 | The dodger expects corners of solid tiles to stop him where he slips past | Third beam hit of C25; `56c9f10` worked around the same error for spiked rocks | Path model against logged walks | done (`3bd1931`): the path model is now a circle of his full radius that corners turn aside. Where the two models differ, on 7 held-out sessions, errors over 8 units went from 43% to 15%. No clear change in offline hits (docs/spikes.md). Not yet played | v25 session, 12-24 |
-| C28 | Bombs his way to loot at one heart left | 12-24, strategy run 3 (FARS AC1Q) died on stage 10 touching a spiked rock on such a trip | Deaths outside fights | decided 12-24 by the user: no, he keeps bombing for loot at one hit left | v25 session, 12-24 |
+| C22 | Super troll bombs still catch him, mostly in corners: he plans only 24 updates ahead | Offline 34 of 200 chases (61 before `56c9f10`); 14 full-heart hits in about 130 runs | Super troll bomb hits | todo. Tried offline without success (34 of 200 chases hit): keeping to the middle 31-35, looking 36 or 48 updates ahead 35 and 39. Next idea: routes with several turns |  |
 | C29 | Stuck in a stone turret room and shot from about step 470 on | Offline loop of C27, turret rooms 12/13/19/20 between doors 1 and 3, before and after C27 | Hits by stone shooters | todo, low | |
 
 ## 2. Strategy: health and resources (no training)
 
-The biggest lever after the controller fixes. The bot can't press the bomb, active-item or card button today.
 The design is P and SPEC §10; the order of work is the M7 table in SPEC §16.
 
 | ID | What | Evidence | Judge by | Status | Who |
 |---|---|---|---|---|---|
-| S1 | Mod `press` command for bomb, active and card/pill (R) | Blocks S2-S4. [VERIFY] a 2-update press works in the game | In-game spike | done: all three buttons work in the game (12-24; 5 of 5 card or pill presses emptied the slot) | abilities session, 12-22. Mod 0.4.0, `act.press` |
-| S2 | Rules for actives, cards and pills, starting with the D6 | Active fully charged at the end of 99% of floors, D6 still held on 69%, card or pill held on 48% | Uses per floor; stage reached | todo, after S1 | |
-| S3 | Bomb tinted rocks for soul hearts | 2 / 3.9 / 6.3 bombs unused after stages 1 / 2 / 3 | Soul hearts per floor | todo, after S1 | |
-| S4 | Bomb a way out when the only route is blocked | Run 67, holding 16 bombs | Stuck runs | todo, after S1 | |
-| S5 | Go back for hearts before the boss at 3 half hearts or less | Boss wins 63% at 3 or less, 89% above. But hearts left behind are only about 0.4 per floor | Health on boss entry | todo | |
-| S6 | Shops: buy hearts | Weak: only 1.7 / 4.2 coins after stages 1 / 2; 3+ coins and a known shop on 39% of floors | Health per floor | built; first shop heart and devil deals in the game 12-24. Paying with spikes (price -10) no longer counts as a hit, in any room; container prices make no damage event | abilities session, 12-23. Parts 1-3; 4 not built |
-| S7 | `FloorDB`: remember pickups, shops and machines in rooms already left (R) | Needed for S5, S6 and secret rooms | – | todo | |
-| S9 | Secret rooms, found the way a player would (D4): score empty map cells by their known neighbors, check the wall is reachable, bomb it. Rules in `research_notes/Isaac agent combat and strategy roadmap/isaac_high_level_mechanics.md` Q1 | Many unused bombs | Found / existing | todo, after S1, S7 | |
-| S10 | Decision log and the option/planner interface, with today's rules as the first chooser (P) | Everything below plugs into it | Same choices as today in replayed logs | todo, first with S1 | |
-| S11 | Written item table: take, skip, reroll, swap (P) | D6 never used; 40 of 100 runs swapped it away, often for a quality-0 item | D6 kept, average quality of items taken | todo, after S10; the D6 part needs S1 | |
+| S26 | With the Polaroid always up to the Cathedral, with the Negative always down to Sheol (user's rule, 12-24) | 4 runs went on from the Womb, all down to Sheol: 3 with the Polaroid, 1 with the Negative | Stage type after stage 8 or 9 against the photo he holds | built (`7d07c49`, `8af1019`); **does nothing until mod 0.4.1 is loaded** (V12), since the mod didn't send the beam of light. With the Polaroid he waits up to 10 s for the beam. Without a photo he goes down, as before. He takes whichever photo is nearer, mostly the Polaroid (6 of 7), since both are worth 6 | v25 session, 12-24 |
+| S27 | Left over from S6, S14 and S16: crawl spaces, the hatch under a bedroom's carpet, dice rooms, crane games, free uses while invincible, restock machines and black markets | He walks around or skips these now | Items and hearts gained per floor | todo. The first four wait for recordings (H10-H14). Plans and rules: S6 and S14 in `tasks-done.md` | |
 | S12 | Run simulator to tune the planner's weights (P) | A basic version matched real survival, but no script for it was found | Tuned weights beat hand-set ones in the real game | todo, after S3-S6 | |
-| S13 | Hide what a player couldn't see under Curse of the Blind: the pedestal's real item id is in the logs [VERIFY] | Same principle as D4; matters once S11 picks by item | – | todo, with S11 | |
+| S15 | Strong actives that need a skill of their own: Spindown Dice, Red Key, We Need To Go Deeper!, Dad's Key, Mr. Boom, Glowing Hourglass (user, 12-23). **Details: [task-details.md](task-details.md)** | He never presses them, so `item_values.toml` has them at 1 | Uses per run and what each brought | todo. Start with Spindown and Hourglass | |
+| S17 | Alt path: Downpour, Mines, Mausoleum and their doors, mirror and mine rooms (user, 12-23: leave it for now) | – | Stage reached | todo, not soon | |
+| S18 | Know what he holds, and value items by how they fit the build. The mod reports held items (id and count) and trinkets when they change (SPEC §10.1.1); then `item_values.py` adjusts an item's value for good and bad combinations | Each item has one fixed value, adjusted only for the state (health, flight already). He can't tell that a new item works well or badly with what he has | First, in logs: held list matches what he picked up. Then how often it changes a choice, whether the user agrees with those, and stage reached | todo. Mod part first and early: a raw-only addition (`MOD_VERSION`, not the schema), and sessions without it can't be filled in later. [VERIFY] `GetCollectibleNum`, and how to catch rerolls that leave the count the same. Combinations: start with a short written list of the ones that matter for this bot | |
 | S19 | What seeing the whole floor costs him: `eval.full_clear`, also in the full-run report (user, 12-24) | 6 floors of game 2: net -1.3 half hearts per floor, no deaths. From stage 7 on he looked for a treasure room that isn't there: 3 runs of 3 died, fixed (`docs/spikes.md`) | Health on entering the boss room, items, stage reached, with `explore_from` at 6 against 99 | report built, 12-24. Next: full runs with the strategy layer to feed it | v25 session, 12-24 |
-| S20 | Card or pill swapped by walking over another one | 45 times in all play logs | Swaps for something worse | built (`5cd3602`, user's rule): a card or pill he would swap his own for is walked around, in fights too. Not yet played | v25 session, 12-24 |
 | S21 | Coins stay unused | 45 at one death and 67 on stage 6 of another run (game 2, 12-24), nothing in the shops was worth buying to him | Coins left at the end of a run; stage reached | todo, a decision on the values in `shop.toml`, after the `strategy` runs | |
 | S22 | A price paid with spikes (-10) can hurt twice before the item comes; it is valued as one soul heart | Seen once, in human play | Health paid against the price expected | todo, see it once more first | |
 | S23 | General loop breaker: count an errand trip as used when he gives it up on the way, not only on arrival | Proposal after `tests/floor_sim.py` (`docs/spikes.md`). The catch: a trip interrupted for a good reason counts too | Floors stuck in the simulator, stuck runs | todo, a decision | |
-| S24 | Curse rooms: do they pay? | 13 logged strategy runs (12-24). Stages 1-6: 31 visits, 51 half hearts at the doors for 16 of soul, 1 container, 1 item, 21 coins, 7 keys, 3 bombs; 15 brought nothing. Stage 7 on: 6 visits, 22 half hearts for 2 of soul, 9 coins, 3 keys, 1 bomb | Health lost at curse doors, stage reached | built (`5cd3602`, user's rule): none from stage 7 on, unless the way in costs nothing (through a secret room's wall). Not yet played | v25 session, 12-24 |
-| S25 | A red heart stays when he pays for a deal | User's rule, 12-24: always, unless there are plenty of soul hearts (6 half hearts left) and the item is very good (worth 8 or more) | Deals that leave him on soul hearts alone | built (`5cd3602`), `[deal]` in `shop.toml`. Not yet played | v25 session, 12-24 |
 
 ## 3. Training and the sim
 
-One bet at a time, each judged on endless as well as rooms.
+One bet at a time, each judged on endless as well as rooms. The survival model that ranked these is in `tasks-done.md` ("Where things stood").
 
 | ID | What | Evidence | Judge by | Status | Who |
 |---|---|---|---|---|---|
-| T2 | Room sequences: health carries over 3-8 rooms, death ends the episode, higher gamma, time limit near the real 120 s (R) | The sim rewards hurry: 13.4% of fight steps within 1 tile of an enemy, against 8.4% for the user | Endless stage reached; hits per room | done: no gain. `ppo-seq1-600m` clears fewer sim rooms than v25 (80.0% vs 84.7% of single rooms, 3.46 vs 3.60 of 8 in a row) with the same hits, and stalls more. Stopped at rung 0, no game time. SPEC §16 v1.15 | v25 session, 12-23 |
+| T18 | Train v27 on sim v1.18 | v26 got better in the sim, not in the game: the sim had weak bosses, too many lasers and long warnings (T7) | Sim v1.18's fixed rooms (v25 75.0% cleared, 1.97 hits per room; v26 78.3%, 1.93; v22 69.8%, 2.30), then the game against v25 on the same code | doing: `ppo-v27-600m` from v25, lr 1e-4, 600M steps, since 12-24 11:05. If it stalls on the bosses, `boss_hp_mult` to 5-16 | v25 session, 12-24 |
+| T14 | Make standoffs cost something in training: he stays off and hurts nothing, mostly near Hosts | Sim: 40% of corridor rooms with Hosts unfinished at 120 s. Game: `approach` had to step in in 6% of v22's fights. Waiting is nearly free (SPEC §16 v1.16) | Sim rooms unfinished at 120 s (v25 5.8%) with no more hits per room; then `approach` use in the game | doing: v26 trained, better in the sim (unfinished 3.5% against v25's 5.7%, 8-room sequences 4.14 rooms against 3.60), no clear difference in the game: room check 1.47 hits per room against 1.53 (p = 0.65), gauntlet 6.69 of 8 rooms against 6.81 (p = 0.71), `approach` in 5.0% of the gauntlet's fights against 5.7% (v22 10.8%). 75 endless runs playing since 12-24 06:16 | v25 session, 12-24 |
 | T3 | Boss signature moves: jump landing, long slide, dash, burrowed travel | 5 bosses (Dingle, Pin, Widow, Monstro, Famine) cause 72% of boss contact hits | Contact hits per fight with those bosses | todo | |
 | T4 | Keep-away shaping, or a hit budget (PID-Lagrangian) instead of a fixed penalty (R) | v23's fixed -2 didn't work | Close-range time, contact hits | todo, with or after T2 | |
 | T5 | Takeover data on `rooms-focus-train`, then a fine-tune | Bosses, lasers, creeps, exploders | Rooms-wide | todo (needs the user to play) | |
-| T6 | Schema bump, all at once: pending beams, time in current state, damaging vs slowing creep, spike timing, `explosive_tears` (R, E) | Hazard rows have no upgrade path, so each bump costs a retrain | – | done (`a0f83ae`, schema v8). Appended features no longer cost a retrain: v13, v22 and v25 load and act as before. Left out: a truer creep radius (creep is 1.3% of hits) | v25 session, 12-23 |
-| T7 | Fit sim timings and speeds to the logs (SimOpt), with replay rooms as a sim test (R) | Sim gains stopped carrying over | Sim ranking matches real ranking | done: the proposed ranges, with 120 s a room, are sim v1.18's defaults (`b7ddcb8`, user's decision). v27 trains on them (T18) | v25 session, 12-24 |
 | T8 | Curriculum over sim settings (PLR/ACCEL) (R) | Research only | Sim test set, then rooms-wide | todo, after T7 | |
 | T9 | Vis reflex: step off the line when the charge starts (R) | Still in line for 43% of 81 beams | Vis hits | built (`a0f83ae`, `agent/beams.py`, opt-in with `--beams`). Replaying 87 logged charges with v22: a beam touches him in 31 without it, 10 with it. Not yet tried in the game. Policies trained on schema v8 see the line themselves | v25 session, 12-23 |
-| T10 | Large rooms with passive enemies (r029) | SPEC §16 M5 "Deferred, revisit"; partly covered by sim v1.4 | r029 time | done, nothing left to build: v14 and v15 clear r029 in 22-33 s with no hits (v12 55-120 s). Fixed by sim v1.4 | v25 session, 12-23 |
+| T11 | Charge weapons as the main attack: Brimstone, Mom's Knife, Monstro's Lung, later Chocolate Milk, Tech X and the rest (user, 12-23; SPEC §8 and M6). **Details: [task-details.md](task-details.md)** | All blocklisted: he holds a direction and never releases on purpose. Brimstone, the Knife and the Lung were on 0 pedestals in the 100-run log, so the gain is small until he takes deals (S6) | Room suite with the weapon given, against the same rooms with normal tears | todo. Try the scripted version first | |
 | T12 | Homing beams (Vis Versa): show the policy the bent beam, and add bending beams to the sim | A third of the laser hits in rooms-wide (16-18 of 54-60), all in r009. The mod only sent a straight line; 0.3.7 sends points along it (`pts`) | Hits in r009 | todo, first step done 12-24: `pts` is right. All 82 observations of Vis Versa's beam in v26's room check have it; at the 6 hits he was 14 units from the points (median) but 28 from the straight line the policy sees. Next: encode the bent beam, then add bending beams to the sim | v25 session, 12-24 |
-| T13 | Why half of the sim's 8-room runs end on the time limit | In the real game none of v25's 29 failed rooms did. It distorts the sim score and may waste training | Time limits near 0, or a reason why not | done: they were stuck, not slow. Enemies pushed into walls and shooters nobody could hit (fixed, sim v1.16), a 60 s limit in the scorer instead of 120 s (fixed), and standoffs, mostly with Hosts, which the game's controller breaks up (T14). v25 unfinished at 120 s: 10.1% -> 5.8%. SPEC §16 v1.16 | v25 session, 12-23 |
-| T14 | Make standoffs cost something in training: he stays off and hurts nothing, mostly near Hosts | Sim: 40% of corridor rooms with Hosts unfinished at 120 s. Game: `approach` had to step in in 6% of v22's fights. Waiting is nearly free (SPEC §16 v1.16) | Sim rooms unfinished at 120 s (v25 5.8%) with no more hits per room; then `approach` use in the game | doing: v26 trained, better in the sim (unfinished 3.5% against v25's 5.7%, 8-room sequences 4.14 rooms against 3.60), no clear difference in the game: room check 1.47 hits per room against 1.53 (p = 0.65), gauntlet 6.69 of 8 rooms against 6.81 (p = 0.71), `approach` in 5.0% of the gauntlet's fights against 5.7% (v22 10.8%). 75 endless runs playing since 12-24 06:16 | v25 session, 12-24 |
-| T15 | Exploding enemy shots in the sim (Gurgle, Roundy, some of Pin's and Boils') | About 50 of v25's 926 hits in 75 runs (5%), more than lasers in normal rooms | Explosion hits per 100 rooms | done: on in sim v1.18 (`b7ddcb8`, user's decision), `lob_prob` 0.1 and `boss_lob_prob` 0.15 | v25 session, 12-24 |
 | T16 | Boss rooms and spawns in the sim: a shot speed of their own for bosses, fewer companions, enemies that split or spawn others in normal rooms | A sim boss room starts with 6 enemies, a real one with 1-2; 23% of the enemies in logged normal fights turn up later, none in the sim (T7, `docs/spikes.md`) | `eval.fights --compare` | todo, needs code; with or after v1.18 | |
-| T17 | Tears at a closed Host keep it shut, in the sim too | In the logs a closed Host opened after about 500 updates while tears kept hitting it, after 49-76 with him near and not firing (C23). The sim's Hosts open by distance alone (`env.py`, GUARD_NEAR), so firing at a closed one costs nothing there; may be part of why v26's fewer standoffs don't show in the game | `approach` steps against Hosts | done: on in sim v1.18 (`b7ddcb8`, user's decision), `guard_tear_hold` 12. It does not explain why v26's fewer standoffs do not show in the game | v25 session, 12-24 |
-| T18 | Train v27 on sim v1.18 | v26 got better in the sim, not in the game: the sim had weak bosses, too many lasers and long warnings (T7) | Sim v1.18's fixed rooms (v25 75.0% cleared, 1.97 hits per room; v26 78.3%, 1.93; v22 69.8%, 2.30), then the game against v25 on the same code | doing: `ppo-v27-600m` from v25, lr 1e-4, 600M steps, since 12-24 11:05. If it stalls on the bosses, `boss_hp_mult` to 5-16 | v25 session, 12-24 |
 
 ## 4. Measuring
 
 | ID | What | Why | Judge by | Status | Who |
 |---|---|---|---|---|---|
-| E1 | Compare room evals room by room (paired tests) instead of pooled (R) | 177 trials have only about 25-30% power for a 5-point difference | – | done: `eval/paired.py` (`d5cad2e`), used by `eval.aggregate` for room suites |  |
-| V1 | Health budget: `eval.run_report` gives half hearts lost per fight by stage and at a fixed stage mix, gained per floor, and closeness by health; compares same-seed runs pairwise. Design: SPEC §14.4 | Hits per room punishes a bot for getting further | Reproduces the prototype's numbers in `docs/spikes.md` | done: `eval.budget`, also in `eval.run_report` and the queue's verdicts. Its fight numbers are lower than the prototype's, which merged runs (`docs/spikes.md`) | v25 session, 12-23 |
-| V2 | Gauntlets: 24 fixed runs of 8 real rooms, health carried over | Rooms-wide is saturated and refills his health | Ranks v22 and v25 like endless does | done: 36 of 40 counted on both sides (12-24). v25 clears 6.81 of 8, v22 6.58: -0.22 (-0.53 to +0.08), p = 0.24; half hearts lost per room 1.01 and 1.15; all 8 rooms 44% and 36%. Same order as endless, not clear either. The interval is tighter than planned, but the runs are easier than planned (expected about 4-5 rooms), so there is little room left to improve: see V11. v26 plays it next | v25 session, 12-24 |
-| V3 | `run_eval`: play a list of seeds from an earlier result, and several setups per seed in shuffled order | Two endless baselines went stale | `ppo-seq1` on v25's 53 seeds | done: `--seeds-from`, `--arm`, `finish`. First use: `ppo-seq1` on v25's 75 seeds | v25 session, 12-23 |
+| V12 | Load the next mod version. Branch `mod-next` has 0.4.1: the beam of light and the photo he holds (S26) | `mod/` is what the running games load, so mod changes wait on the branch until no job is playing | `hello` says 0.4.1 in both games; `lights` in the log after It Lives | built, tested in the fake game. Next: pause the queue (`give`), merge, `luamod isaac_agent` in both games, `resume`. Do it before the next endless jobs. C10, S18 and V4 can go in the same version (H24) | v25 session, 12-24 |
 | V4 | Late starts: runs from stage 4-5 with the items and health of real runs | 19% of v22's runs reach stage 5 | Late-floor numbers from 25 runs | todo. First step done 12-24: `eval.arrivals`, 53 real states at stage 4, items included (`docs/spikes.md`). Next: a way to set his health in the game (probably a mod command), then runs from those states |  |
 | V5 | Item trials: the same 20 rooms with and without an item | No way yet to tell whether a charge rule or an item helps | Finds a known strong item | todo, with C11 | |
 | V6 | The user plays the 24 gauntlets once | Shows where the bot is far from a person | – | todo, after V2 (needs the user, 1-2 h, can be split): `eval.run_rooms --human --suite eval/suites/gauntlet.toml` |  |
 | V7 | Offline review of the planner's choices, then the 2 x 2 test with `ppo-seq1` | One set of runs answers both questions | SPEC §14.4 | todo. The 2 x 2 test was dropped with `ppo-seq1`; the on/off test is the `strategy` protocol, playing since 12-24 (v25). Next: a blind review of about 100 decisions (needs the user) |  |
-| V8 | One eval queue that owns the game (`eval/queue.py`), standard protocols (`eval/protocols.toml`) and a dashboard page for both | Every eval so far ran from a throwaway script, with its own run count and stopping point | No more throwaway scripts; verdicts without a session looking at them | built (`eval/evalq.py`): **use it for every eval from now on.** `python -m eval.evalq` or the dashboard's Queue page. Left: see it through its first real jobs | v25 session, 12-23 |
 | V9 | Run the game faster than real time: extra `Game():Update()` calls per frame (`agent_speed <n>`) | Game time is the bottleneck: 75 endless runs take about 19 h | Same movement per update and same hits per fight at 1x and 2x | built in mod 0.3.8, off by default. Left: try it when the game is free, 1x against 2x | v25 session, 12-23 |
 | V10 | Two games at once: `scripts/launch_game.ps1`, `--game 2`, and a queue that plays a job in each (`docs/several-games.md`; mod 0.3.9) | Game time is the bottleneck; the user got two copies open on 12-23, each at about 0.23 of a core and 540 MB | Same policy on the room suite, one game open against two: fps, clears and hits per room within noise | built. Left: the user fills save slots 2 and 3 (`tools/save_slots.py`), a first connection of game 2 in the real game, then the check | parallel games session, 12-23 |
-| V12 | More than two games: up to four (`docs/several-games.md`; user's decision, 12-24). Games 3 and 4 keep their saves in Documents, outside Steam's three slots | More jobs at a time; about 0.3 of a core and 1.4 GB of reserved memory per game with its eval | The launcher's check finds the local saves in the real game; then fps of 3 and 4 games at least 28 updates/s | built 12-24 on branch `more-games`. Game 3 works in the real game: it loaded its own saves, and three games at once made 28.9, 28.3 and 29.4 updates/s (2.4 min, training in WSL going). Left: merge and restart the queue runner, that Steam Cloud stays on after game 3 closes, a fourth game. After that, to gain more: play one long job in several games (now a job is never split) | parallel games session, 12-24 |
-| V11 | Gauntlet suite: replace Mirror and Mineshaft rooms without enemies | 13 legs in 12 of 40 gauntlets; 2 of 11 variants seen, both empty. An empty leg counts as not cleared, for both sides alike | No `empty` legs | done (`75da04b`, user's decision): second version, stages 3-5 with a boss at the end of each, 5 items at the start, no Mirror or Mineshaft rooms, none that were empty before, no Mom on stage 5. Estimated 4.5-5 of 8 rooms for v25 (6.8 on the first). Its first results, v25 and v22, are queued | v25 session, 12-24 |
+| V13 | More than two games: up to four (`docs/several-games.md`; user's decision, 12-24). Games 3 and 4 keep their saves in Documents, outside Steam's three slots | More jobs at a time; about 0.3 of a core and 1.4 GB of reserved memory per game with its eval | The launcher's check finds the local saves in the real game; then fps of 3 and 4 games at least 28 updates/s | built 12-24, in `main`. Game 3 works in the real game: it loaded its own saves, and three games at once made 28.9, 28.3 and 29.4 updates/s (2.4 min, training in WSL going). Steam Cloud was still on after game 3 closed. Left: a queue job in game 3, a fourth game. After that, to gain more: play one long job in several games (now a job is never split) | parallel games session, 12-24 |
 
 ## Parked
 
@@ -143,13 +187,3 @@ One bet at a time, each judged on endless as well as rooms.
 - **Late-boss practice** (It Lives!, Isaac, Satan: 4 wins in 26): hardly any run gets there.
 - **More steps on an unchanged sim, or a new network design:** see v24 above; no evidence that the network is the limit.
 - **Preferring damage items to lower hits:** R argues for it; E's logs don't show it (0.57 / 0.76 / 0.67 damage per fight at low / middle / high DPS).
-
-## Done
-
-| ID | What | Result |
-|---|---|---|
-| D1 | v24: v22 + 1.2B steps | Tied v22 in rooms-wide (148 vs 147 of 177); not adopted |
-| D2 | Idle in a Labyrinth floor's first boss room | Fixed in `0a8b258` (7 of the 12 stuck runs) |
-| D3 | Blocklist Ipecac and Fire Mind; exploders by variant | `35daf9e` |
-| D4 | Map knowledge (was S8) | **Fair** (user, 12-22): the bot may not use secret room locations from the mod. It has to work them out as a player would. Hidden data may be logged to score it, never used to decide. |
-| E2 | Automatic report for full runs | `python -m eval.run_report <results> [--vs <later>]`, also in the dashboard. Matches every damage bucket of E's hand-made table for v22. For C6: `--vs` against `20261222-014228-ppo-v22-200m`; its counts are per 100 rooms, since longer runs meet more of everything. |

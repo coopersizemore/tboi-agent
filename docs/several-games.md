@@ -10,7 +10,7 @@ Up to four copies of the game can be open on the laptop, each playing its own ev
 | **Game 4** | 8127 | 3 of its own set | `--game 4` |
 | Your own runs | – | 1 | the bot never belongs here |
 
-**Three games have played at the same time at full speed (12-24). A fourth hasn't been opened yet** (TASKS V12).
+**Three games have played at the same time at full speed (12-24). A fourth hasn't been opened yet** (TASKS V13).
 
 ## Open them
 

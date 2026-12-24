@@ -136,10 +136,10 @@ def fighter_label(agent: AgentController) -> str:
 
 
 def won(world: World) -> bool:
-    """The last boss is dead: the big chest is there and no trapdoor leads on. He doesn't open
-    it, since the ending and its prompts stop the game until a key is pressed."""
+    """The last boss is dead: the big chest is there and no trapdoor or beam leads on. He
+    doesn't open it: the ending and its prompts stop the game until a key is pressed."""
     return (world.room_clear and any(pk.var == BIG_CHEST for pk in world.pickups)
-            and not world.grid.tiles_of_type(GRID_TRAPDOOR))
+            and not world.grid.tiles_of_type(GRID_TRAPDOOR) and not world.lights)
 
 
 def same_seed(a: str, b: str) -> bool:

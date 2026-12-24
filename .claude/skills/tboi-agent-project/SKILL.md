@@ -38,7 +38,7 @@ Anything that drives the player implements:
 
 ## How work gets done
 
-0. **Shared task list: `docs/TASKS.md`.** Several sessions run at once. Before starting, find the task (or add a row), check nobody has it, and set `doing` with your session topic and date. When done, set `built` (offline only) or `done` with the result. Re-read the file right before editing it, and change only your rows. If another session's uncommitted edits share a file with yours, stage only your own hunks.
+0. **Shared task list: `docs/TASKS.md`.** Several sessions run at once. Before starting, find the task (or add a row), check nobody has it, and set `doing` with your session topic and date. When done, write the result in the row (`built` if only tested offline, else `done`) and move it to `docs/tasks-done.md`; TASKS.md holds open work only and says when a cleanup is due. Re-read the file right before editing it, and change only your rows. If another session's uncommitted edits share a file with yours, stage only your own hunks.
 1. **Check `docs/spikes.md`** for what's already measured before measuring again. Record new measurements there and in the `isaac-game-knowledge` skill; verified API in `isaac-modding-api`'s references.
 2. **Small, testable layers**, with unit tests built on `tests/fixtures.py` (`raw_obs`, `npc`, `projectile`, `grid_1x1`, `tile_center`; G0 = (60, 140), 15×9 room).
 3. **Make bug-fix tests discriminate**: confirm the new test **fails on the old code** (`git show HEAD:path > path`, run it, restore). Several tests here passed on both old and new code until they were rebuilt from the real logged situation.

@@ -7,7 +7,7 @@ something illegal, and a logged decision can be put to another one later
 (tools/decisions.py). The menu holds only what a player could know.
 
 Kinds of decision, and the skills on their menus:
-    route     goto | trapdoor | climb | bomb | open | reach | unlock | play | tap | wait
+    route     goto | trapdoor | beam | climb | bomb | open | reach | unlock | play | tap | wait
               what next, errands included
     pedestal  take | reroll | leave                one pedestal in a cleared room
     offer     buy | reroll | leave                 what has a price in this room

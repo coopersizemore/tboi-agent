@@ -311,7 +311,7 @@ def _would_swap(pk: Pickup, player: dict) -> bool:
 
 @dataclass
 class Goal:
-    # idle | door | trapdoor | tile | bomb | open | unlock | reach | play | tap | climb
+    # idle | door | trapdoor | beam | tile | bomb | open | unlock | reach | play | tap | climb
     kind: str = "idle"
     slot: int = -1                        # door slot, for kind == "door"
     # "tile"; "bomb": where to put it; "open": the chest; "unlock": where to push from;
@@ -855,7 +855,8 @@ class RoomController:
         if safe is not None and world.spike_clock is not None and world.spike_clock.cycling.any():
             timed = distance_field(over_cycling(world, cost), grid.tile_of(p.x, p.y))
         held_known = "trinket0" in stats
-        holes = grid.tiles_of_type(GRID_TRAPDOOR) if self.shopping is not None else ()
+        holes = () if self.shopping is None else [
+            *grid.tiles_of_type(GRID_TRAPDOOR), *(grid.tile_of(*at) for at in world.lights)]
         wanted = []
         for pk in world.pickups:
             col, row = grid.tile_of(pk.x, pk.y)
@@ -1011,6 +1012,16 @@ class RoomController:
                 if away is not None:
                     return self._navigate(world, cost, away, step, "navigate")
             return self._navigate(world, cost, tile, step, "navigate", arrive=6.0)
+        if goal.kind == "beam":                      # up to the Cathedral
+            p, grid = world.player, world.grid
+            if not world.lights:
+                return RoomOutput(0, 0, "navigate", "mid", "no_beam")
+            x, y = min(world.lights, key=lambda at: math.dist(at, (p.x, p.y)))
+            if p.dist(x, y) < S.TILE:                # it needn't stand on a tile's center
+                return RoomOutput(direction_to_move(x - p.x, y - p.y), 0, "navigate", "mid")
+            cost, tile = cost.copy(), grid.tile_of(x, y)
+            cost[tile[1], tile[0]] = 1.0
+            return self._navigate(world, cost, tile, step, "navigate")
         if goal.kind == "tile" and goal.tile is not None:
             return self._navigate(world, cost, goal.tile, step, "navigate")
         return RoomOutput(0, 0, "idle", "mid")
@@ -1469,7 +1480,11 @@ class RoomController:
         # Down a trapdoor only when that is the goal: he fell in while he was still collecting on
         # 68 of 621 floors, and lost a whole floor on the way to a shopkeeper (12-24).
         holes = [GRID_STAIRS] if self.shopping is None else [GRID_STAIRS, GRID_TRAPDOOR]
-        hatch = np.isin(grid.types, holes) & (cost < COST_HATCH)
+        hatch = np.isin(grid.types, holes)
+        for c, r in (grid.tile_of(*at) for at in world.lights):      # a beam takes him up
+            if grid.inside(c, r):
+                hatch[r, c] = True
+        hatch &= cost < COST_HATCH
         if hatch.any() and world.room_type != ROOM_CRAWLSPACE:
             cost[hatch] = INF                        # solid, so that corners aren't cut either ...
             field_ = distance_field(cost, grid.tile_of(world.player.x, world.player.y))
