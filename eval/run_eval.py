@@ -35,6 +35,7 @@ import re
 import statistics
 import time
 import tomllib
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -48,6 +49,7 @@ from eval.suite_id import with_abilities
 from tools.provenance import git_rev
 
 SUITES = Path(__file__).parent / "suites"
+LOOP_VISITS, LOOP_ROOMS = 60, 4    # so many room changes among so few rooms: he is stuck
 WON_STEPS = 75      # decision steps (5 s) with the big chest and no trapdoor: the run is won
 # The eval queue runs a frozen copy of the code, whose results belong in the repo.
 RESULTS = Path(os.environ.get("TBOI_RESULTS") or Path(__file__).parent / "results")
@@ -196,6 +198,7 @@ class EvalController(Controller):
         self.room_id = None
         self.room_steps = 0
         self.won_steps = 0
+        self.visits: deque[int] = deque(maxlen=LOOP_VISITS)
         self.stage = 0
         self.t0 = time.monotonic()
 
@@ -222,6 +225,7 @@ class EvalController(Controller):
         self.stage = max(self.stage, w.stage)
         if w.room_id != self.room_id:
             self.room_id, self.room_steps = w.room_id, 0
+            self.visits.append(w.room_id)
         self.room_steps += 1
         # Over all his visits: with nothing left to do he walks in and out of the room.
         self.won_steps += won(w)
@@ -229,7 +233,8 @@ class EvalController(Controller):
             self._finish("timeout")
         elif self.won_steps >= WON_STEPS:
             self._finish("success")
-        elif self.room_steps >= self.suite.room_steps:
+        elif (self.room_steps >= self.suite.room_steps
+              or len(self.visits) == LOOP_VISITS and len(set(self.visits)) <= LOOP_ROOMS):
             self._finish("stuck")
         return move, shoot
 

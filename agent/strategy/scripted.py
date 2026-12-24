@@ -131,6 +131,7 @@ class ScriptedStrategy:
     def _new_floor(self) -> None:
         self.blacklist.clear()
         self.no_trapdoor: tuple[int, int] | None = None   # (room, first step) waited in vain
+        self.dry: set[int] = set()       # cleared boss rooms where no trapdoor came
         self.dead: set[tuple[int, int]] = set()      # doors that failed even with a breach
         self.errand_steps = 0
         self.rocks: Counter = Counter()              # (room, tile) -> bombs spent on it
@@ -157,9 +158,13 @@ class ScriptedStrategy:
             self.stage, self.floor_start = world.stage, step
             self._new_floor()
         here, stats = world.room_id, world.stats
+        timer = self.no_trapdoor
+        waited = (here in self.dry
+                  or bool(timer and timer[0] == here and step - timer[1] >= TRAPDOOR_WAIT))
+        if waited:
+            self.dry.add(here)
         options = self._ways(world)
         known = world.floor.rooms.values()
-        timer = self.no_trapdoor
         state = {
             "stage": world.stage, "room": here, "type": world.room_type, "clear": world.room_clear,
             "health": health(stats), **{k: int(stats.get(k, 0)) for k in STATS},
@@ -172,7 +177,7 @@ class ScriptedStrategy:
                           and world.stage <= self.shopping.conf["look"]["last_stage"]
                           and not any(m.type == ROOM_SHOP for m in known)),
             "explore": step - self.floor_start < EXPLORE_BUDGET,
-            "waited": bool(timer and timer[0] == here and step - timer[1] >= TRAPDOOR_WAIT),
+            "waited": waited,
             "secret_tries": len(self.walls),
             "explore_all": (self.rooms is not None and world.stage <= LAST_TREASURE_STAGE
                             and self.rooms.explore_all(stats))}
@@ -224,6 +229,8 @@ class ScriptedStrategy:
                     "clear": clear}
             if breach:
                 args["breach"] = True
+            if r in self.dry:
+                args["dry"] = True
             return Option("goto", args, plan=Goal(
                 "door", slot=first_hop[r], target_room=r, breach=breach,
                 why="breach" if breach else "", to_boss=boss and not (clear or breach

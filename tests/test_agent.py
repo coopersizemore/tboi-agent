@@ -300,6 +300,44 @@ def test_strategy_leaves_a_boss_room_without_trapdoor_for_the_other_boss():
     assert strat.goal(w, step=400).target_room == 5
 
 
+def _wait_in_boss_room_1(w: World, strat: ScriptedStrategy, near, doors):
+    """His goal there once no trapdoor has come, with no time left to explore."""
+    w.update(floor_obs(3, near))
+    strat.goal(w, step=1)
+    strat.floor_start = -10**6
+    w.update(floor_obs(1, doors, room={"type": ROOM_BOSS}))
+    assert strat.goal(w, step=10).kind == "idle"
+    return strat.goal(w, step=10 + TRAPDOOR_WAIT)
+
+
+def test_strategy_goes_back_to_the_boss_room_with_the_trapdoor():
+    """12-24, a Labyrinth floor: from the second boss room he went back for hearts, then walked
+    between the first one (nearer, no trapdoor) and the room next to it until he was stopped."""
+    strat = ScriptedStrategy(ItemPolicy.load().allowed_rooms)
+    w, near = World(), [door(1, 1, ROOM_BOSS, target_clear=True), door(2, 4)]
+    assert _wait_in_boss_room_1(w, strat, near, [door(3, 3), door(1, 2, ROOM_BOSS)]
+                                ).target_room == 2
+    trap = {(7, 6): (17, 1, 0)}
+    w.update(floor_obs(2, [door(3, 1, ROOM_BOSS, target_clear=True)], room={"type": ROOM_BOSS,
+                                                        "grid": grid_1x1(trap)}))
+    assert strat.goal(w, step=500).kind == "trapdoor"
+    first = [door(3, 3), door(1, 2, ROOM_BOSS, target_clear=True)]
+    w.update(floor_obs(1, first, room={"type": ROOM_BOSS}))
+    assert strat.goal(w, step=510).target_room == 2
+    w.update(floor_obs(3, near))
+    assert strat.goal(w, step=520).target_room == 2
+    w.update(floor_obs(1, first, room={"type": ROOM_BOSS}))
+    assert strat.goal(w, step=530).target_room == 2
+
+
+def test_strategy_explores_when_the_only_boss_room_has_no_trapdoor():
+    strat = ScriptedStrategy(ItemPolicy.load().allowed_rooms)
+    w, near = World(), [door(1, 1, ROOM_BOSS, target_clear=True), door(2, 4)]
+    assert _wait_in_boss_room_1(w, strat, near, [door(3, 3)]).target_room == 4
+    w.update(floor_obs(3, near))
+    assert strat.goal(w, step=400).target_room == 4  # not back to 1
+
+
 def test_strategy_skips_locked_door_without_key_and_blacklists_failures():
     strat = ScriptedStrategy(ItemPolicy.load().allowed_rooms)
     w = World()

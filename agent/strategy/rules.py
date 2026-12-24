@@ -206,6 +206,9 @@ def way_through(s: dict, options: list[Option]) -> tuple[int, str]:
         return nearest(new, by_room), "explore"
     bosses = [(i, o) for i, o in goto if o.args["type"] == ROOM_BOSS]
     alive = [(i, o) for i, o in bosses if not o.args["clear"]]
+    # Not the ones he has waited in for a trapdoor that never came.
+    open_ = [(i, o) for i, o in bosses if not o.args.get("dry")]
+    left = [(i, o) for i, o in rooms if o.args["type"] not in SECRET_TYPES]
     if s["type"] == ROOM_BOSS and s["clear"]:
         if trapdoor is not None:
             return trapdoor, "down"
@@ -215,10 +218,12 @@ def way_through(s: dict, options: list[Option]) -> tuple[int, str]:
         if not s["waited"]:
             return wait, "trapdoor not open yet"
         # No trapdoor here (a Labyrinth floor's first boss): another boss room, else explore.
-        others = alive or [(i, o) for i, o in rooms if o.args["type"] not in SECRET_TYPES]
+        others = alive or open_ or left
         return (nearest(others, by_room), "no trapdoor here") if others else (wait, "nowhere to go")
+    if bosses and not (alive or open_) and left:
+        return nearest(left, by_room), "no trapdoor in the boss room"
     if bosses:
-        return nearest(alive or bosses), "boss"
+        return nearest(alive or open_ or bosses), "boss"
     if new:                                         # out of time, but no way to the boss
         return nearest(new, by_room), "no way to the boss"
     if retry:

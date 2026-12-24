@@ -142,6 +142,22 @@ def test_a_won_run_ends_at_the_big_chest(tmp_path):
     assert [(r["outcome"], r["stage_reached"]) for r in ec.results] == [("success", 10)]
 
 
+def test_walking_between_two_rooms_forever_counts_as_stuck(tmp_path):
+    path = tmp_path / "s.toml"
+    path.write_text(SUITE.replace("seeds = []", 'seeds = ["AAAA BBBB"]'), encoding="utf-8")
+    ec = EvalController(Suite.load(path), tmp_path)
+    ec.act(raw_obs(), 1)
+    ec.on_event(started("XXXX YYYY"))
+    ec.on_event(started("AAAA BBBB"))
+    for step in range(200):
+        if not ec.results:
+            msg = raw_obs(mode="control")
+            msg["room"] |= {"clear": True, "idx": step % 2, "list_idx": step % 2}
+            ec.act(msg, step)
+    assert [r["outcome"] for r in ec.results] == ["stuck"]
+    assert ec.results[0]["steps"] == 60
+
+
 def _write_run(path, rows, commit="abc1234"):
     path.mkdir()
     (path / "results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows),
