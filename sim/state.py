@@ -116,6 +116,7 @@ class State(NamedTuple):
     en_beams: Array       # int32 beams per attack (1, 2, 4), 0 = shots
     en_cling: Array       # int32 wall it clings to (config.CLING_*), -1 = none (v1.14)
     en_crawl: Array       # bool: a clinger that wanders and attacks on a timer
+    en_lob: Array         # bool: its shots are single lobbed ones that explode (T15)
 
     # What an observer has seen of each enemy so far (schema v8; bridge/tracks.py, `env.track`).
     en_born: Array        # int32 frame it appeared
@@ -136,6 +137,7 @@ class State(NamedTuple):
     pr_curved: Array      # bool: curves at a constant rate `pr_turn` (v1.10)
     pr_homing: Array      # bool: turns toward the player, at most `pr_turn` per update
     pr_turn: Array        # float32 degrees per update (signed for curving shots)
+    pr_boom: Array        # bool: lobbed; explodes where it ends, harmless until then (T15)
 
     # Player tears [T_MAX].
     te_alive: Array

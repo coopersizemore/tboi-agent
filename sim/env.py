@@ -368,6 +368,7 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = N
         en_trig=trig, en_wind=jnp.zeros(E, F32), en_wdur=wdur, en_hold=jnp.zeros(E, F32),
         en_tdir=z2(E), en_beams=beams,
         en_cling=jnp.where(cling, side, -1).astype(jnp.int32), en_crawl=crawl,
+        en_lob=jnp.zeros(E, bool),
         en_proc=(shooter_a | armed) & ~trig & jax.random.bernoulli(
             jax.random.fold_in(key, 27), jnp.where(boss, cfg.proc_boss_prob, cfg.proc_prob)),
         lz_alive=jnp.zeros(LM, bool), lz_pos=z2(LM), lz_ang=jnp.zeros(LM, F32),
@@ -384,19 +385,38 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = N
         pr_radius=jnp.zeros(P, F32), pr_life=jnp.zeros(P, jnp.int32),
         pr_height=jnp.zeros(P, F32), pr_fall_speed=jnp.zeros(P, F32),
         pr_fall_accel=jnp.zeros(P, F32), pr_curved=jnp.zeros(P, bool),
-        pr_homing=jnp.zeros(P, bool), pr_turn=jnp.zeros(P, F32),
+        pr_homing=jnp.zeros(P, bool), pr_turn=jnp.zeros(P, F32), pr_boom=jnp.zeros(P, bool),
         te_alive=jnp.zeros(T, bool), te_pos=z2(T), te_vel=z2(T),
         te_life=jnp.zeros(T, F32), te_damage=jnp.zeros(T, F32),
         frame=frame0.astype(jnp.int32), steps=jnp.int32(0), dry=jnp.int32(0),
         room_hp=jnp.sum(jnp.where(counts, hp, 0.0)),
         room_shape=shape.astype(jnp.int32),
     )
+    if _lobs(cfg):
+        state = _lobbers(state, jax.random.fold_in(key, 32), cfg)
     state = _link_up(state, jax.random.fold_in(key, 15), cfg)
     if prev is not None:
         state = _carry_player(state, prev, carry, jax.random.fold_in(key, 31), cfg)
     path, pdist = path_hint(state)
     state = track(state._replace(pl_path=path, pl_pdist=pdist))
     return state, observe(state)
+
+
+def _lobs(cfg: C.SimConfig) -> bool:
+    """Are there lobbed exploding shots at all? Known when compiling: off costs nothing."""
+    return cfg.lob_prob > 0 or cfg.boss_lob_prob > 0
+
+
+def _lobbers(s: State, key, cfg) -> State:
+    """Make some of the enemies that shoot throw single lobbed shots that explode."""
+    k = jax.random.split(key, 2)
+    lob = (((s.en_arch == C.ARCH_SHOOTER) | s.en_armed) & ~s.en_trig & ~s.en_laser & ~s.en_bomber
+           & (jax.random.uniform(k[0], (C.E_MAX,))
+              < jnp.where(s.en_boss, cfg.boss_lob_prob, cfg.lob_prob)))
+    return s._replace(
+        en_lob=lob, en_n_shots=jnp.where(lob, 1, s.en_n_shots), en_ring=s.en_ring & ~lob,
+        en_proc=s.en_proc & ~lob,
+        en_proj_speed=jnp.where(lob, _uniform(k[1], cfg.lob_speed, (C.E_MAX,)), s.en_proj_speed))
 
 
 def _cycling_spikes(tiles, key, cfg):
@@ -533,7 +553,7 @@ def _link_up(s: State, key, cfg) -> State:
         en_move=w(jnp.full(E, C.MOVE_BASE, jnp.int32), s.en_move),
         en_summons=w(jnp.zeros(E, jnp.int32), s.en_summons),
         en_laser=w(jnp.zeros(E, bool), s.en_laser), en_bomber=w(jnp.zeros(E, bool), s.en_bomber),
-        en_explode=w(jnp.zeros(E, bool), s.en_explode),
+        en_explode=w(jnp.zeros(E, bool), s.en_explode), en_lob=w(jnp.zeros(E, bool), s.en_lob),
         en_parent=w(parent, s.en_parent),
         en_link=w(jnp.where(seg, C.LINK_SEGMENT, C.LINK_ORBIT).astype(jnp.int32), s.en_link),
         en_gap=w(gap, s.en_gap), en_orbit=w(orbit, s.en_orbit), en_ospeed=w(ospeed, s.en_ospeed),
@@ -656,7 +676,7 @@ def _player_fire(s: State, shoot, cfg):
     ), aimless
 
 
-def _tears(s: State, shot_solid):
+def _tears(s: State, shot_solid, cfg):
     pos = s.te_pos + s.te_vel
     life = s.te_life - 1.0
     c, r = R.tile_of(pos)
@@ -681,6 +701,10 @@ def _tears(s: State, shot_solid):
     vuln = C.vulnerable(s.en_guard, s.en_open)
     dmg = (target * s.te_damage[:, None]).sum(0) * vuln
     wasted = (target * ~vuln[None, :]).sum()
+    if cfg.guard_tear_hold > 0:                      # a closed Host stays shut under fire
+        shut = (s.en_guard == C.GUARD_NEAR) & ~s.en_open & (target.sum(0) > 0)
+        s = s._replace(en_gtimer=jnp.where(
+            shut, jnp.maximum(s.en_gtimer, cfg.guard_tear_hold), s.en_gtimer))
     dealt = jnp.minimum(dmg, jnp.maximum(s.en_hp, 0.0)) * s.en_alive
     hp = s.en_hp - dmg
     # Explosive tears go off where they end.
@@ -696,11 +720,12 @@ def _tangible(s: State) -> jax.Array:
     return ~C.airborne_ghost(s.en_arch, s.en_hop_left, s.en_ghost) & ~s.en_under
 
 
-def engageable(s: State) -> jax.Array:
+def engageable(s: State, tear_hold: float = 0.0) -> jax.Array:
     """() bool: is there an enemy he could hurt now, or a Host-like one that would open if he
     walked up to it? False while all are behind timed guards, underground, in the air or
-    (Hosts) in the pause after closing."""
-    waits = (s.en_guard == C.GUARD_NEAR) & ~s.en_open & (s.en_gtimer <= 0)
+    (Hosts) in the pause after closing. A Host his own tears keep shut (at most `tear_hold`
+    updates more) counts: shooting at it mustn't stop the standoff clock."""
+    waits = (s.en_guard == C.GUARD_NEAR) & ~s.en_open & (s.en_gtimer <= tear_hold)
     return (s.en_alive & _tangible(s) & (C.vulnerable(s.en_guard, s.en_open) | waits)).any()
 
 
@@ -1096,7 +1121,7 @@ def _summon(s: State, summon, key, cfg) -> State:
         en_dash=w(f(0.0), s.en_dash), en_creep=w(i32(-1), s.en_creep),
         en_moves=w(i32(0), s.en_moves), en_move=w(i32(C.MOVE_BASE), s.en_move),
         en_laser=w(b(False), s.en_laser), en_bomber=w(b(False), s.en_bomber),
-        en_explode=w(b(False), s.en_explode),
+        en_explode=w(b(False), s.en_explode), en_lob=w(b(False), s.en_lob),
         en_parent=w(i32(-1), s.en_parent), en_link=w(i32(C.LINK_NONE), s.en_link),
         en_burrow=w(b(False), s.en_burrow), en_under=w(b(False), s.en_under),
         en_aimed=w(b(False), s.en_aimed), en_ambush=w(b(False), s.en_ambush),
@@ -1174,6 +1199,19 @@ def _spawn_projectiles(s: State, fire, aim, key, cfg, force_ring=None):
                      jnp.where(orbit, _uniform(kt[4], cfg.orbit_turn, (N,)),
                                _uniform(kt[5], cfg.curve_turn, (N,))) * side)
     turn = jnp.where(homing | curved, turn, 0.0).astype(F32)
+    life = C.PROJ_LIFE
+    boom = jnp.zeros(N, bool)
+    if _lobs(cfg):
+        boom = jnp.repeat(s.en_lob & ~force, K)
+        t = jnp.round(_uniform(jax.random.fold_in(key, 12), cfg.lob_time, (N,)))
+        life = jnp.where(boom, t, C.PROJ_LIFE).astype(jnp.int32)
+        # The fall speed that brings it down to the floor after `t` updates.
+        g = (1 - C.LOB_DRAG ** t) / (1 - C.LOB_DRAG)
+        up = (-C.LOB_HEIGHT - C.LOB_ACCEL * (t - g) / (1 - C.LOB_DRAG)) / g
+        height = jnp.where(boom, C.LOB_HEIGHT, height)
+        fall, accel = jnp.where(boom, up, fall), jnp.where(boom, C.LOB_ACCEL, accel)
+        homing, curved = homing & ~boom, curved & ~boom
+        turn = jnp.where(boom, 0.0, turn)
     P = C.P_MAX
     order = jnp.argsort(s.pr_alive, stable=True)          # free slots first
     rank = jnp.cumsum(fire) - 1
@@ -1183,18 +1221,20 @@ def _spawn_projectiles(s: State, fire, aim, key, cfg, force_ring=None):
         pr_pos=s.pr_pos.at[slot].set(pos, mode="drop"),
         pr_vel=s.pr_vel.at[slot].set(vel, mode="drop"),
         pr_radius=s.pr_radius.at[slot].set(C.PROJ_RADIUS, mode="drop"),
-        pr_life=s.pr_life.at[slot].set(C.PROJ_LIFE, mode="drop"),
+        pr_life=s.pr_life.at[slot].set(life, mode="drop"),
         pr_height=s.pr_height.at[slot].set(height, mode="drop"),
         pr_fall_speed=s.pr_fall_speed.at[slot].set(fall, mode="drop"),
         pr_fall_accel=s.pr_fall_accel.at[slot].set(accel, mode="drop"),
         pr_curved=s.pr_curved.at[slot].set(curved, mode="drop"),
         pr_homing=s.pr_homing.at[slot].set(homing, mode="drop"),
         pr_turn=s.pr_turn.at[slot].set(turn, mode="drop"),
+        pr_boom=s.pr_boom.at[slot].set(boom, mode="drop"),
     )
 
 
 
-def _projectiles(s: State, shot_solid):
+def _projectiles(s: State, shot_solid, cfg):
+    """Fly the enemies' shots -> (state, () bool: one exploded in reach of the player)."""
     # Curving shots turn at their own rate; homing ones toward the player, at most theirs.
     to = s.pl_pos[None, :] - s.pr_pos
     want = jnp.arctan2(to[:, 1], to[:, 0]) - jnp.arctan2(s.pr_vel[:, 1], s.pr_vel[:, 0])
@@ -1210,14 +1250,22 @@ def _projectiles(s: State, shot_solid):
     life = s.pr_life - 1
     c, r = R.tile_of(pos)
     alive = s.pr_alive & (life > 0) & ~R.solid_at(shot_solid, c, r)
-    return s._replace(pr_pos=pos, pr_life=life, pr_alive=alive)
+    boom = jnp.bool_(False)
+    if _lobs(cfg):
+        # Lobbed shots rise and fall, and go off where they land or meet a wall.
+        near = jnp.linalg.norm(pos - s.pl_pos, axis=-1) < C.BOMB_RADIUS
+        boom = (s.pr_alive & s.pr_boom & ~alive & near).any()
+        fall = C.LOB_DRAG * s.pr_fall_speed + s.pr_fall_accel
+        s = s._replace(pr_height=jnp.where(s.pr_boom, s.pr_height + s.pr_fall_speed, s.pr_height),
+                       pr_fall_speed=jnp.where(s.pr_boom, fall, s.pr_fall_speed))
+    return s._replace(pr_pos=pos, pr_life=life, pr_alive=alive), boom
 
 
 def _player_damage(s: State, boom, boom_dmg):
     d_e = jnp.linalg.norm(s.en_pos - s.pl_pos, axis=-1)
     contact = s.en_alive & _tangible(s) & (d_e < s.en_radius + s.pl_radius)
     d_p = jnp.linalg.norm(s.pr_pos - s.pl_pos, axis=-1)
-    proj = s.pr_alive & (d_p < s.pr_radius + s.pl_radius)
+    proj = s.pr_alive & ~s.pr_boom & (d_p < s.pr_radius + s.pl_radius)   # lobs pass overhead
     # Tiles: touching a fireplace burns; standing on spikes (the hitbox's inner half
     # over the tile) costs a full heart.
     rows = jnp.arange(s.tiles.shape[0])[:, None] * C.TILE
@@ -1289,7 +1337,7 @@ def _update(s: State, move, shoot, key, cfg, field):
     s = _player_move(s, move, walk)
     s, aimless = _player_fire(s, shoot, cfg)
     alive0 = s.en_alive
-    s, dealt, blocked, boom_t = _tears(s, shot)
+    s, dealt, blocked, boom_t = _tears(s, shot, cfg)
     # Exploding enemies killed by this update's tears go off where they died.
     died = alive0 & ~s.en_alive & s.en_explode
     boom_e = (died & (jnp.linalg.norm(s.en_pos - s.pl_pos, axis=-1) < C.BOMB_RADIUS)).any()
@@ -1297,11 +1345,11 @@ def _update(s: State, move, shoot, key, cfg, field):
     s = _enemies(s, key, walk, fly, cfg, field)
     s = _links(s, pos0, jax.random.fold_in(key, 21), cfg)
     s = _creep(s, jax.random.fold_in(key, 11), cfg)
-    s = _projectiles(s, shot)
+    s, boom_p = _projectiles(s, shot, cfg)
     s, boom_b, boom_dmg = _bombs(s)
-    boom_dmg = jnp.maximum(boom_dmg, jnp.maximum(boom_e.astype(jnp.int32),
+    boom_dmg = jnp.maximum(boom_dmg, jnp.maximum((boom_e | boom_p).astype(jnp.int32),
                                                  boom_t * cfg.explosive_damage))
-    s, hit = _player_damage(s, boom_e | boom_b | boom_t, boom_dmg)
+    s, hit = _player_damage(s, boom_e | boom_b | boom_t | boom_p, boom_dmg)
     return s._replace(frame=s.frame + 1), dealt, hit, blocked, aimless
 
 
@@ -1333,7 +1381,7 @@ def step(state: State, action: jax.Array, key: jax.Array, cfg: C.SimConfig = DEF
               & (pdist < pathing.FAR))
     progress = jnp.where(steady, phi(pdist) - phi(state.pl_pdist), 0.0)
     # Standoff: too long since anything was hurt, though something could have been.
-    could = engageable(s)
+    could = engageable(s, cfg.guard_tear_hold)
     s = s._replace(dry=jnp.where(dealt > 0, 0, state.dry + could))
     standoff = (could & (s.dry > cfg.standoff_after)).astype(F32)
     dead = s.pl_hearts + s.pl_soul <= 0

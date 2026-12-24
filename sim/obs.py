@@ -138,6 +138,7 @@ def _projectiles(s: State):
         "radius": s.pr_radius / S.TILE, "height": s.pr_height / S.TILE,
         "fall_speed": s.pr_fall_speed / S.TILE, "fall_accel": s.pr_fall_accel / S.TILE,
         "curved": s.pr_curved.astype(F32), "homing": s.pr_homing.astype(F32),
+        "explodes": s.pr_boom.astype(F32),
         "tca": t / S.TCA_HORIZON, "dca": dca,
     }
     rows = jnp.stack([cols.get(k, zero) for k in S.PROJECTILE_FEATURES], -1)

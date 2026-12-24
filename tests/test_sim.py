@@ -1504,3 +1504,111 @@ def test_stranded_shooters_can_be_shot_from_where_the_player_can_walk():
                 seen += 1
                 assert ok[er[e], ec[e]] and s.en_guard[i, e] != C.GUARD_NEAR
     assert seen > 20
+
+
+# --------------------------------------------------------------------------- off by default
+
+HOLD = dataclasses.replace(OPEN, guard_tear_hold=12.0)
+LOBS = dataclasses.replace(OPEN, lob_prob=1.0, boss_lob_prob=1.0)
+
+
+def test_the_new_mechanics_are_off_by_default():
+    d = C.SimConfig()
+    assert (d.guard_tear_hold, d.lob_prob, d.boss_lob_prob) == (0.0, 0.0, 0.0)
+    s, _ = jax.vmap(lambda k: reset(k, d))(jax.random.split(jax.random.PRNGKey(2), 64))
+    assert not bool(s.en_lob.any())
+
+
+def test_tears_keep_a_closed_host_shut():
+    """T17: under fire a Host in reach stays closed; left alone it opens soon after."""
+    host = dict(col=10, row=4, arch=C.ARCH_SHOOTER, guard=C.GUARD_NEAR, gtrigger=150.0,
+                gopen=60.0, gtimer=16.0, timer=1000.0, hp=1000.0)
+    wait, fire = [(0, 0)], [(0, S.SHOOT.index("E"))]
+    fast = {"pl_fire_delay": jnp.float32(4.0)}
+
+    def opened(actions, cfg):
+        s, first = scene([host], player=(7, 4), **fast), None
+        for i, a in enumerate(actions):
+            s, _ = run(s, [a], key=i, cfg=cfg)
+            if first is None and bool(s.en_open[0]):
+                first = i + 1
+        return first
+
+    assert opened(wait * 40, HOLD) == opened(wait * 40, OPEN) == 8
+    assert opened(fire * 40, OPEN) == 8                       # as before: distance alone decides
+    assert opened(fire * 40, HOLD) is None
+    late = opened(fire * 40 + wait * 20, HOLD)
+    assert 40 < late <= 40 + 12                               # tears in flight, then 12 updates
+
+
+def test_an_open_host_and_timed_guards_ignore_the_hold():
+    for enemy in (dict(guard=C.GUARD_NEAR, open=1.0, gtimer=20.0, gopen=60.0, gtrigger=1.0),
+                  dict(guard=C.GUARD_TIMED, open=0.0, gtimer=20.0, gopen=1000.0)):
+        e = dict(col=9, row=4, arch=C.ARCH_SHOOTER, timer=1000.0, hp=1000.0, **enemy)
+        a, _ = run(scene([e]), [(0, S.SHOOT.index("E"))] * 15, cfg=OPEN)
+        b, _ = run(scene([e]), [(0, S.SHOOT.index("E"))] * 15, cfg=HOLD)
+        assert bool(a.en_open[0]) == bool(b.en_open[0]) == (enemy["guard"] == C.GUARD_TIMED)
+
+
+def test_shooting_a_closed_host_doesnt_stop_the_standoff_clock():
+    host = dict(col=10, row=4, arch=C.ARCH_SHOOTER, guard=C.GUARD_NEAR, gtrigger=150.0,
+                timer=1000.0, hp=1000.0)
+    s, _ = run(scene([host], pl_fire_delay=jnp.float32(4.0)), [(0, S.SHOOT.index("E"))] * 60,
+               cfg=HOLD)
+    assert not bool(s.en_open[0]) and int(s.dry) == 60
+
+
+def _lob(player=(7, 4), life=30, cfg=LOBS, **over):
+    """A lobbed shot 4 tiles west of the room's middle, flying east at 4 units per update."""
+    s = scene([dict(col=12, row=1, arch=C.ARCH_CHASER, speed=0.0)], player=player,
+              pl_hearts=jnp.int32(6))
+    s = s._replace(pr_alive=s.pr_alive.at[0].set(True), pr_boom=s.pr_boom.at[0].set(True),
+                   pr_pos=s.pr_pos.at[0].set(at(4, 4)), pr_life=s.pr_life.at[0].set(life),
+                   pr_vel=s.pr_vel.at[0].set(jnp.array([4.0, 0.0])),
+                   pr_radius=s.pr_radius.at[0].set(C.PROJ_RADIUS), **over)
+    s, out = run(s, [(0, 0)] * 20, cfg=cfg)
+    return s, [int(o[3]["hits"]) for o in out]
+
+
+def test_a_lobbed_shot_passes_overhead_and_explodes_where_it_lands():
+    """T15: it lands 120 units on, at tile 7; 75 units around that it costs half a heart."""
+    s, hits = _lob(player=(7, 4))
+    assert sum(hits) == 1 and hits[14] == 1 and int(s.pl_hearts) == 5      # update 30
+    assert sum(_lob(player=(5.5, 4))[1]) == 1                 # overhead first, then in the blast
+    assert sum(_lob(player=(5, 4))[1]) == 0                   # flew over him, landed 80 away
+    assert sum(_lob(player=(7, 6))[1]) == 0
+    assert not bool(s.pr_alive.any())
+
+
+def test_a_lobbed_shot_goes_off_at_a_wall():
+    tiles = np.asarray(scene().tiles).copy()
+    tiles[4, 6] = C.ROCK
+    _, hits = _lob(player=(7, 4), tiles=jnp.asarray(tiles))
+    assert sum(hits) == 1 and hits.index(1) < 12
+
+
+def test_lobbers_throw_single_shots_that_come_down():
+    s = scene([dict(col=3, row=4, arch=C.ARCH_SHOOTER, timer=3.0, period=1000.0, proj_speed=4.0)],
+              player=(11, 4))
+    s = s._replace(en_lob=s.en_lob.at[0].set(True))
+    heights, seen = [], 0
+    for i in range(30):
+        s, _ = run(s, [(0, 0)], key=i, cfg=LOBS)
+        if bool(s.pr_alive.any()):
+            seen += 1
+            assert int(s.pr_alive.sum()) == 1 and bool(s.pr_boom[s.pr_alive][0])
+            heights.append(float(s.pr_height[s.pr_alive][0]))
+    lo, hi = LOBS.lob_time
+    assert lo / 2 - 2 <= seen <= hi / 2 + 1
+    assert min(heights) < 1.5 * C.LOB_HEIGHT and heights[-1] > -25.0
+
+
+def test_lobbers_are_drawn_from_those_that_shoot():
+    cfg = C.SimConfig(lob_prob=0.5, n_enemies=(5, 9))
+    s, _ = jax.vmap(lambda k: reset(k, cfg))(jax.random.split(jax.random.PRNGKey(4), 128))
+    lob = np.asarray(s.en_lob & s.en_alive)
+    can = np.asarray(((s.en_arch == C.ARCH_SHOOTER) | s.en_armed) & s.en_alive & ~s.en_boss)
+    assert lob.sum() > 50 and not (lob & ~can).any()
+    assert (np.asarray(s.en_n_shots)[lob] == 1).all()
+    speed = np.asarray(s.en_proj_speed)[lob]
+    assert speed.min() >= cfg.lob_speed[0] and speed.max() <= cfg.lob_speed[1]

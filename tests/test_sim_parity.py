@@ -258,6 +258,25 @@ def test_parity_bombs_and_exploders():
     assert sum(i.n_exploders for i in infos) > 0
 
 
+def test_parity_lobbed_shots_and_hosts_kept_shut():
+    cfg = C.SimConfig(n_enemies=(3, 8), arch_probs=(0.2, 0.0, 0.7, 0.1, 0.0, 0.0),
+                      lob_prob=0.7, boss_lob_prob=0.7, guard_tear_hold=12.0,
+                      guard_probs=(0.5, 0.0, 0.5, 0.0), laser_shooter_prob=0.0, trig_prob=0.0,
+                      telegraph=(2.0, 4.0), shot_period=(10.0, 20.0), hearts=(200, 200))
+    rollout(cfg, n_envs=16, n_steps=40, seed=67, check_every=2)
+    # And the shots are there, marked as exploding, in what the encoder reads.
+    s, o = jax.vmap(lambda k: reset(k, cfg))(jax.random.split(jax.random.PRNGKey(67), 16))
+    vstep = jax.jit(jax.vmap(step, in_axes=(0, 0, 0, None)), static_argnums=3)
+    for i in range(20):
+        s, o, *_ = vstep(s, jnp.zeros((16, 2), jnp.int32),
+                         jax.random.split(jax.random.PRNGKey(i), 16), cfg)
+    raw = [to_raw(unbatch(jax.tree.map(np.asarray, s), i)) for i in range(16)]
+    marked = sum(bool(p["flags"] & S.PROJ_EXPLODES) for m in raw for p in m["projectiles"])
+    assert marked == int((s.pr_boom & s.pr_alive).sum()) > 10
+    col = S.PROJECTILE_FEATURES.index("explodes")
+    assert float(o["projectiles"][..., col].sum()) == marked
+
+
 def test_parity_homing_curving_and_segmented():
     cfg = C.SimConfig(n_enemies=(2, 6), arch_probs=(0.5, 0.1, 0.3, 0.0, 0.1, 0.0),
                       worm_prob=0.6, worm_burrow_prob=0.5, burrow_up=(5.0, 15.0),
