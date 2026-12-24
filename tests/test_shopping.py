@@ -43,7 +43,7 @@ R3, S5, K5, B5 = _heart(3, red=2), _heart(5, soul=2), _thing("key"), _thing("bom
 
 
 @pytest.mark.parametrize("purse,offers,buys", [
-    # The examples in TASKS.md, in order.
+    # The examples in docs/tasks-done.md (S6), in order.
     ({"coins": 5, "hearts": 2}, [R3, S5, B5], [1]),
     ({"coins": 6, "keys": 0, "want_key": True}, [R3, K5], [1]),
     ({"coins": 15, "hearts": 1}, [_item(6, 15), R3, R3], [1, 2]),

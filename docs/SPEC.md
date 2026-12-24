@@ -382,7 +382,7 @@ A new chooser goes in with `AgentController(chooser=...)`. `Decider` asks it onl
 - **One unit.** Scores are in expected half hearts: value gained − resources spent − health risked − time spent. The blocklist (§8) removes options before scoring.
 - **Skills report back.** Each skill checks that it can start, has a time limit, and says whether it worked. Two failures blacklist that target for the floor [DEFAULT]. Combat always interrupts.
 - **Every decision is logged:** state, options, scores, choice and reason, in the session's `decisions.jsonl` (about 7 MB per 100 endless runs), with `outcome` lines for doors that failed and bombs. A `use` decision, or a `route` one in a room that isn't cleared, is logged only when the choice changes. `python -m tools.decisions` summarizes a session, puts its menus to today's rules, draws a blind sample for review, and replays older sessions.
-- **Fair map knowledge** (user's decision, D4 in `docs/TASKS.md`). The planner uses only what a player could see. The mod's door data also shows secret rooms the bot hasn't found; that is logged for scoring, not used to decide. The same goes for items that show "?" (Curse of the Blind, some treasure rooms): `World.pickups` gives them the id `HIDDEN`, so no rule and no decision log sees the real one.
+- **Fair map knowledge** (user's decision, D4 in `docs/tasks-done.md`). The planner uses only what a player could see. The mod's door data also shows secret rooms the bot hasn't found; that is logged for scoring, not used to decide. The same goes for items that show "?" (Curse of the Blind, some treasure rooms): `World.pickups` gives them the id `HIDDEN`, so no rule and no decision log sees the real one.
 
 ### 10.1 Item awareness and build strategy (design, 2026-12-21; the value table is built, the rest not started)
 
@@ -677,7 +677,9 @@ tboi-agent/
 ├── CLAUDE.md
 ├── docs/SPEC.md                  # this file
 ├── docs/spikes.md                # M0 findings
-├── docs/TASKS.md                 # what to try next, with status
+├── docs/TASKS.md                 # what to try next, with status (open work only)
+├── docs/tasks-done.md            # finished tasks: results and details
+├── docs/task-details.md          # long plans of open tasks
 ├── scripts/install_mod.ps1       # junction mod/ into the game's mods folder
 ├── scripts/launch_game.ps1       # start a copy of the game on its own port
 ├── mod/                          # Lua mod (copied or symlinked into the game's mods folder)
@@ -1071,7 +1073,7 @@ Open: whether fine-tuning PPO policies with BC on corrections helps at all, or c
 - Consider: teach the bot to use exploding tears (Ipecac 149, Fire Mind 257; blocklisted 2026-12-22). They are strong, but the blast hurts the player too, and the policy can't see that it has them. It would need an `explosive_tears` player feature (a schema bump), tears that explode on impact with self-damage in the sim, and Ipecac's arc and slow fire rate. Suites generated before the blocklisting still grant them (rooms-wide r013 and r028).
 
 ### M7 — High-level planner
-Builds §10. It doesn't depend on M6 and can start before it. Status and evidence per task are in `docs/TASKS.md` section 2 (its IDs in brackets; the report's own S0–S6 are different numbers).
+Builds §10. It doesn't depend on M6 and can start before it. Status and evidence per task are in `docs/TASKS.md` section 2 and, once finished, `docs/tasks-done.md` (its IDs in brackets; the report's own S0–S6 are different numbers).
 
 | Step | What | Done when |
 |---|---|---|

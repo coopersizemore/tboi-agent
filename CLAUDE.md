@@ -3,7 +3,7 @@
 An AI agent that plays The Binding of Isaac: Repentance+ through a Lua mod. **Read `docs/SPEC.md` before making design decisions.** It is the source of truth for architecture, interfaces and build order. **Read `docs/TASKS.md` before starting or suggesting work:** it holds what to try next, what is running, and who has what.
 
 ## Key rules
-- **`docs/TASKS.md` is the shared task list** (several sessions work on this repo at once). Mark a task `doing` before touching code, record the result when you finish, and add new findings and ideas as rows. Its header has the rules.
+- **`docs/TASKS.md` is the shared task list** (several sessions work on this repo at once). Mark a task `doing` before touching code, record the result when you finish, and add new findings and ideas as rows. Its header has the rules. It holds open work only: finished tasks are in `docs/tasks-done.md`, long plans in `docs/task-details.md`. An ID in a code comment that isn't in TASKS.md is there.
 - **Fair knowledge:** the bot decides only from what a player could see. The mod's data shows undiscovered secret rooms; never use that for decisions. Logging it to score the bot is fine.
 - **Start at M0 (SPEC §16).** Resolve the `[VERIFY]` items that block architecture first. Write findings to `docs/spikes.md` and update SPEC.md.
 - **`[VERIFY]`** in the spec means unconfirmed. Check against the vanilla docs (https://wofsauge.github.io/IsaacDocs/rep/) or REPENTOGON docs (https://repentogon.com/docs.html) before relying on it. Never invent Isaac API names; if something isn't in the docs, say so.
