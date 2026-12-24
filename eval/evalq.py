@@ -6,13 +6,16 @@
     python -m eval.evalq                # what's running, what's next, verdicts
     python -m eval.evalq give [--now]   # the game is yours after the current run (or at once)
     python -m eval.evalq resume         # hand it back: evals go on where they stopped
+    python -m eval.evalq give --game 2  # just one of two open games (`resume --game 2`)
     python -m eval.evalq up|down|hold|release|remove <job>
     python -m eval.evalq judge <job>    # the verdict again (another baseline has been played)
 
 The dashboard's Queue page does the same. Protocols, their sizes and their decision rules are
 in eval/protocols.toml.
 
-There is one game, so one runner plays one job at a time. It:
+One runner plays one job at a time in each open game. Game 2 is optional: once
+scripts/launch_game.ps1 has opened it and it's in a run, it takes the next job by itself
+(docs/two-games.md). The runner:
 - plays a frozen copy of the code (a git worktree at the commit the job was added on), so
   editing the repo doesn't disturb a running eval. The mod itself is live: it is shared;
 - waits while another program uses the game, and leaves it alone while the queue is paused;
@@ -24,7 +27,8 @@ There is one game, so one runner plays one job at a time. It:
 - writes the verdict against each baseline.
 
 Files, in data/evalq/: jobs/<id>.json (the order; the page and this CLI write it),
-state/<id>.json and runner.json (only the runner writes them), settings.json, verdicts/.
+state/<id>.json, runner.json and runner-2.json (only the runner writes them), settings.json,
+verdicts/.
 """
 
 from __future__ import annotations
@@ -44,6 +48,7 @@ import tomllib
 from collections.abc import Callable
 from pathlib import Path
 
+from bridge import games
 from bridge.schema import DEFAULT_PORT
 from eval import verdict as V
 
@@ -103,6 +108,7 @@ class Store:
     def __init__(self, home: Path = HOME, root: Path = ROOT, conf: dict | None = None) -> None:
         self.home, self.root = home, root
         self.conf = conf or protocols()
+        self.lock = threading.RLock()        # between the games' players, in the runner
 
     # ------------------------------------------------------------ jobs
 
@@ -123,7 +129,7 @@ class Store:
 
     def save_state(self, job: dict) -> None:
         keys = ("status", "done", "results", "seconds", "started", "ended", "reason", "verdicts",
-                "tries", "pid", "early")
+                "tries", "pid", "early", "game", "beside")
         write_json(self.home / "state" / f"{job['id']}.json", {k: job[k] for k in keys if k in job})
 
     def edit(self, jid: str, **changes) -> None:
@@ -133,24 +139,44 @@ class Store:
             raise KeyError(jid)
         write_json(path, spec | changes)
 
-    def settings(self) -> dict:
-        return {"paused": False, "give": "", **read_json(self.home / "settings.json", {})}
+    def settings(self, game: int | None = None) -> dict:
+        """Who has the games. With `game`: just that one."""
+        s = {"paused": False, "give": "", **read_json(self.home / "settings.json", {})}
+        if game is None:
+            return s
+        one = {} if s["paused"] else s.get("games", {}).get(str(game), {})
+        return {"paused": s["paused"], "give": s["give"], **one}
 
-    def runner(self) -> dict:
-        """What the runner last said; `alive` tells if it's still there."""
-        r = read_json(self.home / "runner.json", {})
+    def runner(self, game: int = 1) -> dict:
+        """What the runner last said about a game; `alive` tells if it's still there."""
+        r = read_json(runner_file(self.home, game), {})
         return {**r, "alive": bool(r) and time.time() - r.get("time", 0) < ALIVE_S
                 and r.get("state") != "stopped"}
 
     # ------------------------------------------------------------ what people do
 
-    def give(self, now: bool = False) -> None:
-        """The game goes to the user: after the current run, or right away."""
-        write_json(self.home / "settings.json",
-                   {"paused": True, "give": "now" if now else "after_run"})
+    def give(self, now: bool = False, game: int | None = None) -> None:
+        """The game goes to the user: after the current run, or right away. Every open game,
+        or just one."""
+        s, mine = self.settings(), {"paused": True, "give": "now" if now else "after_run"}
+        if game is None:
+            s = mine
+        elif s["paused"]:                          # all of them are, already
+            s = {"paused": False, "give": "", "games": {
+                str(n): mine if n == game else {"paused": True, "give": s["give"]}
+                for n in games.PORTS}}
+        else:
+            s["games"] = {**s.get("games", {}), str(game): mine}
+        write_json(self.home / "settings.json", s)
 
-    def resume(self) -> None:
-        write_json(self.home / "settings.json", {"paused": False, "give": ""})
+    def resume(self, game: int | None = None) -> None:
+        s = self.settings()
+        left = {} if game is None else {
+            str(n): self.settings(n) for n in games.PORTS
+            if n != game and self.settings(n)["paused"]}
+        left = {n: {"paused": True, "give": x["give"]} for n, x in left.items()}
+        s = {"paused": False, "give": ""} | ({"games": left} if left else {})
+        write_json(self.home / "settings.json", s)
 
     def move(self, jid: str, by: int) -> None:
         waiting = [j for j in self.jobs() if j["status"] == "queued"]
@@ -244,6 +270,10 @@ class Store:
         return read_json(self.home / "verdicts" / f"{Path(jid).name}.json", {})
 
 
+def runner_file(home: Path, game: int) -> Path:
+    return home / ("runner.json" if game == 1 else f"runner-{game}.json")
+
+
 def fighter_name(policy: str, options: list[str]) -> str:
     p = Path(policy)
     return "-".join([p.parent.name if p.stem in ("best", "policy") else p.stem, *options])
@@ -320,9 +350,10 @@ def port_busy(port: int = DEFAULT_PORT) -> bool:
     return False
 
 
-def press_space() -> str:
+def press_space(port: int = DEFAULT_PORT) -> str:
     r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                        str(ROOT / "tools" / "press_space.ps1")], capture_output=True, text=True,
+                        str(ROOT / "tools" / "press_space.ps1"), "-Port", str(port)],
+                       capture_output=True, text=True,
                        stdin=subprocess.DEVNULL, timeout=30)
     return r.stdout.strip()
 
@@ -332,9 +363,21 @@ class Blocked(Exception):
 
 
 class Runner:
-    def __init__(self, store: Store, busy: Callable[[], bool] = port_busy,
-                 press: Callable[[], str] = press_space, poll: float = 0.5) -> None:
-        self.store, self.busy, self.press, self.poll = store, busy, press, poll
+    """Plays the queue in one game. Game 1 is taken to be there; game 2 only plays while it's
+    open and in a run, so a job is never stuck waiting for it."""
+
+    def __init__(self, store: Store, busy: Callable[[], bool] | None = None,
+                 press: Callable[[], str] | None = None, poll: float = 0.5, game: int = 1,
+                 is_open: Callable[[], bool] | None = None,
+                 in_a_run: Callable[[], bool] | None = None) -> None:
+        self.store, self.poll, self.game, self.port = store, poll, game, games.PORTS[game]
+        self.busy = busy or (lambda: port_busy(self.port))
+        self.press = press or (lambda: press_space(self.port))
+        self.is_open = is_open or (lambda: game == 1 or games.is_open(game))
+        self.in_a_run = in_a_run or (lambda: game == 1 or games.in_a_run(self.port))
+        self.peers: list[Runner] = []
+        self.playing = False
+        self._fits: dict[str, bool] = {}
         self.needs_you = ""
         self.log_path = store.home / "runner.log"
         self._beat = 0.0
@@ -342,7 +385,8 @@ class Runner:
         self._lock = threading.Lock()
 
     def say(self, text: str) -> None:
-        print(f"{time.strftime('%m-%d %H:%M:%S')} {text}", flush=True)
+        where = "" if self.game == 1 else f"[game {self.game}] "
+        print(f"{time.strftime('%m-%d %H:%M:%S')} {where}{text}", flush=True)
 
     def beat(self, state: str, job: dict | None = None, force: bool = False, **more) -> None:
         same = self._said.get("state") == state and self._said.get("needs_you") == self.needs_you
@@ -355,7 +399,7 @@ class Runner:
 
     def _write(self) -> None:
         with self._lock:
-            write_json(self.store.home / "runner.json", {"time": time.time(), **self._said})
+            write_json(runner_file(self.store.home, self.game), {"time": time.time(), **self._said})
 
     def _keep_alive(self) -> None:
         while True:                    # judging a long eval takes longer than ALIVE_S
@@ -366,7 +410,8 @@ class Runner:
     # ------------------------------------------------------------ loop
 
     def run(self, once: bool = False) -> None:
-        self.recover()
+        if self.game == 1:
+            self.recover()
         self.say("runner started")
         threading.Thread(target=self._keep_alive, daemon=True).start()
         try:
@@ -390,29 +435,80 @@ class Runner:
 
     def turn(self) -> bool:
         """Play the next job, if there is one and the game is free. False: nothing to do."""
-        if self.store.settings()["paused"]:
+        if self.store.settings(self.game)["paused"]:
             self.needs_you = ""
             self.beat("paused")
             return False
-        waiting = [j for j in self.store.jobs() if j["status"] == "queued"]
+        if not self.is_open():
+            self.needs_you = ""
+            self.beat("closed")
+            return False
+        with self.store.lock:
+            job, closed, reasons = self.pick()
+        if closed:
+            return True                                 # skipped: look at the next one
+        if job is None:
+            self.needs_you = ""
+            self.beat("idle", blocked=reasons)
+            return False
+        if self.busy():
+            self.needs_you = ""
+            self.beat("busy", job)
+            return False
+        if not self.in_a_run():
+            self.needs_you = (f"Game {self.game} is open but not in a run: choose save slot "
+                              f"{games.SLOTS[self.game]} and start one.")
+            self.beat("waiting", job)
+            return False
+        self.needs_you = ""
+        with self.store.lock:                           # the other game may have taken it
+            job, closed, _ = self.pick()
+            if job is None or closed:
+                return True
+            job |= {"status": "running", "pid": 0, "reason": "", "game": self.game}
+            self.store.save_state(job)
+        self.playing = True
+        try:
+            self.play(job)
+        finally:
+            self.playing = False
+        return True
+
+    def pick(self) -> tuple[dict | None, bool, dict]:
+        """The next job this game can play; whether one was closed instead; why others wait."""
         reasons = {}
-        for job in waiting:
-            if job["hold"]:
+        for job in self.store.jobs():
+            if job["status"] != "queued" or job["hold"]:
                 continue
             try:
                 if not self.ready(job):
-                    return True                         # skipped: look at the next one
-                if self.busy():
-                    self.needs_you = ""
-                    self.beat("busy", job)
-                    return False
-                self.play(job)
-                return True
+                    return None, True, reasons
+                if not self.fits(job["commit"]):
+                    raise Blocked("its code is from before two games: it plays in game 1")
+                return job, False, reasons
             except Blocked as e:
                 reasons[job["id"]] = str(e)
-        self.needs_you = ""
-        self.beat("idle", blocked=reasons)
-        return False
+        return None, False, reasons
+
+    def fits(self, commit: str) -> bool:
+        """Older code names its folders without the port, so results of two games would get
+        each other's logs. It only plays in game 1."""
+        if self.game == 1:
+            return True
+        if commit not in self._fits:
+            try:
+                self._fits[commit] = "def port_tag" in git("show", f"{commit}:bridge/schema.py",
+                                                           cwd=self.store.root)
+            except subprocess.CalledProcessError:
+                self._fits[commit] = False
+        return self._fits[commit]
+
+    def baseline_open(self, job: dict) -> str:
+        """The job, still to finish, that plays this job's first baseline."""
+        base = self.store.conf["fighter"][job["against"][0]]["policy"]
+        return next((j["id"] for j in self.store.jobs()
+                     if j["id"] != job["id"] and j["status"] in OPEN and not j["options"]
+                     and (j["protocol"], j["policy"]) == (job["protocol"], base)), "")
 
     def ready(self, job: dict) -> bool:
         """False if the job was closed instead (its plan ended). Raises Blocked."""
@@ -427,6 +523,8 @@ class Runner:
                 self.close(job, "skipped", f"the step before it {before['status']}")
                 return False
             first = next(iter(self.store.verdicts(before["id"]).values()), None) if before else None
+            if before and before["against"] and not first and (b := self.baseline_open(before)):
+                raise Blocked(f"waits for the verdict of the step before, which needs {b}")
             if first and first.get("call") == "worse":
                 self.close(job, "skipped", f"worse than {job['against'][0]} in the step before")
                 return False
@@ -453,8 +551,9 @@ class Runner:
     def code(self, commit: str) -> Path:
         """A frozen copy of the repo at this commit."""
         path = self.store.home / "code" / commit
-        if not path.exists():
-            git("worktree", "add", "--detach", str(path), commit, cwd=self.store.root)
+        with self.store.lock:
+            if not path.exists():
+                git("worktree", "add", "--detach", str(path), commit, cwd=self.store.root)
         return path
 
     def argv(self, job: dict, code: Path) -> list[str]:
@@ -480,8 +579,15 @@ class Runner:
 
     def play(self, job: dict) -> None:
         p = self.protocol(job)
-        code = self.code(job["commit"])
-        argv = self.argv(job, code)
+        try:
+            code = self.code(job["commit"])
+            argv = self.argv(job, code)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
+            job["status"] = "queued"                   # not left as running
+            self.settle(job, p, job["done"], False, [f"couldn't start: {e}"])
+            return
+        if self.game != 1:
+            argv += ["--port", str(self.port)]
         env = dict(os.environ, PYTHONPATH=str(code), PYTHONIOENCODING="utf-8",
                    TBOI_REV=job["commit"],
                    TBOI_RESULTS=str(self.store.root / "eval" / "results"))
@@ -534,10 +640,12 @@ class Runner:
                 if fresh:
                     job["done"] = progress(job, p, rows_of(job, self.store.root))
                     job["seconds"] = spent + time.time() - t0
+                    if any(r.playing for r in self.peers):
+                        job["beside"] = True
                     self.store.save_state(job)
                     if self.look(job, p):
                         tell("finish")
-                want = self.store.settings()
+                want = self.store.settings(self.game)
                 if want["paused"] and proc.poll() is None:
                     asked = True
                     tell("quit" if want["give"] == "now" else "finish")
@@ -545,18 +653,18 @@ class Runner:
                     proc.terminate()
                 idle = time.time() - moved
                 if not connected and idle > CONNECT_S:
-                    self.needs_you = ("The game isn't connected: open it and start or continue "
-                                      "a run.")
+                    self.needs_you = (f"{self.name} isn't connected: open it and start or "
+                                      "continue a run.")
                 elif connected and idle > STALL_S and "quit" not in sent \
                         and time.time() - pressed > PRESS_EVERY_S and presses < PRESSES:
                     said = self.press()
                     presses, pressed = presses + 1, time.time()
                     self.say(f"no sign of the game for {idle:.0f} s: {said} (try {presses})")
                     if "no isaac window" in said:
-                        self.needs_you, presses = "The game is closed: open it and choose " \
+                        self.needs_you, presses = f"{self.name} is closed: open it and choose " \
                                                   "Continue.", PRESSES
                     elif presses >= PRESSES:
-                        self.needs_you = "The game is stuck, and pressing space didn't help."
+                        self.needs_you = f"{self.name} is stuck, and pressing space didn't help."
                 self.beat("playing", job, status=status, tail=tail[-6:], idle=round(idle))
                 time.sleep(self.poll)
         finally:
@@ -573,6 +681,10 @@ class Runner:
             self.store.save_state(job)
         self.needs_you = ""
         self.settle(job, p, before, asked, tail)
+
+    @property
+    def name(self) -> str:
+        return "The game" if self.game == 1 else f"Game {self.game}"
 
     def rel(self, path: str) -> str:
         try:
@@ -613,6 +725,7 @@ class Runner:
             self.beat("judging", job, force=True)
             self.judge(job, p)
             self.close(job, "done", job.get("early", ""))
+            self.judge_waiting(job)
             self.tidy(job["commit"])
             return
         job["tries"] = 0 if asked or job["done"] > before else job.get("tries", 0) + 1
@@ -623,9 +736,22 @@ class Runner:
         self.store.save_state(job)
         self.say(f"{job['id']} at {job['done']}/{job['units']}, goes on later")
 
+    def judge_waiting(self, job: dict) -> None:
+        """Its verdicts for the jobs that finished before this one, their baseline, did."""
+        for name, f in self.store.conf["fighter"].items():
+            if f["policy"] != job["policy"] or job["options"]:
+                continue
+            for j in self.store.jobs():
+                if j["status"] == "done" and j["protocol"] == job["protocol"] \
+                        and name in j["against"] and name not in self.store.verdicts(j["id"]):
+                    self.judge(j, self.protocol(j))
+
     def judge(self, job: dict, p: dict) -> None:
         cand = [self.store.root / d for d in job["results"]]
         out, text = {}, [f"# {p['title']}: {job['name']}", ""]
+        if job.get("beside"):
+            text += ["Played while another game was open too (TASKS V10: whether that changes "
+                     "results isn't checked yet).", ""]
         limit = max((float(x) for n, x in p.get("looks", []) if n <= job["done"]), default=V.ALPHA)
         for name in job["against"]:
             base = self.store.results(name, job["protocol"])
@@ -649,12 +775,36 @@ class Runner:
     def tidy(self, commit: str) -> None:
         """Remove a frozen copy no waiting job needs. (git refuses if a file in it changed.)"""
         path = self.store.home / "code" / commit
-        if path.exists() and not any(j["commit"] == commit and j["status"] in OPEN
-                                     for j in self.store.jobs()):
+        with self.store.lock:
+            if path.exists() and not any(j["commit"] == commit and j["status"] in OPEN
+                                         for j in self.store.jobs()):
+                try:
+                    git("worktree", "remove", str(path), cwd=self.store.root)
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+                    self.say(f"couldn't remove {path}: {getattr(e, 'stderr', e)}")
+
+
+def run_all(store: Store) -> None:
+    """The runner: one player per game. Returns when game 1's does."""
+    players = [Runner(store, game=n) for n in games.PORTS]
+    for r in players:
+        r.peers = [x for x in players if x is not r]
+    players[0].recover()                    # before the others may start a job
+
+    def keep_going(r: Runner) -> None:
+        while True:
             try:
-                git("worktree", "remove", str(path), cwd=self.store.root)
-            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
-                self.say(f"couldn't remove {path}: {getattr(e, 'stderr', e)}")
+                r.run()
+            except Exception as e:          # one game's trouble doesn't end the other's evals
+                r.say(f"stopped, trying again in a minute: {e!r}")
+                time.sleep(60)
+    for r in players[1:]:
+        threading.Thread(target=keep_going, args=(r,), daemon=True).start()
+    try:
+        players[0].run()
+    finally:
+        for r in players[1:]:
+            r.beat("stopped", force=True)
 
 
 def judge_again(store: Store, jid: str) -> dict:
@@ -704,7 +854,12 @@ def minutes_left(job: dict, protocol: dict) -> float:
 def overview(store: Store) -> dict:
     """Everything the page shows."""
     runner, settings = store.runner(), store.settings()
-    jobs, eta = [], time.time()
+    each = [{"game": n, "port": games.PORTS[n], "slot": games.SLOTS[n],
+             "runner": store.runner(n), "settings": store.settings(n)} for n in games.PORTS]
+    # When each game that's playing along is free next.
+    free = {g["game"]: time.time() for g in each if g["game"] == 1 or (
+        g["runner"]["alive"] and g["runner"].get("state") not in ("closed", "waiting", "paused"))}
+    jobs, ends = [], {}
     for j in store.jobs():
         p = store.conf["protocol"].get(j["protocol"])
         if p is None:
@@ -714,10 +869,12 @@ def overview(store: Store) -> dict:
         if j["status"] in OPEN:
             j["minutes_left"] = minutes_left(j, p)
             if not j["hold"]:
-                eta += 60 * j["minutes_left"]
-                j["eta"] = eta
+                n = j["game"] if j["status"] == "running" and j.get("game") in free \
+                    else min(free, key=free.get)
+                j["eta"] = max(free[n], ends.get(j["after"], 0)) + 60 * j["minutes_left"]
+                free[n] = ends[j["id"]] = j["eta"]
         jobs.append(j)
-    return {"runner": runner, "settings": settings, "jobs": jobs,
+    return {"runner": runner, "settings": settings, "games": each, "jobs": jobs,
             "protocols": list(store.conf["protocol"].values()),
             "plans": list(store.conf["plan"].values()),
             "fighters": [{"id": f["id"], "policy": f["policy"],
@@ -734,10 +891,20 @@ def text_overview(store: Store) -> str:
              + (" | the game is yours (`resume` hands it back)" if s["paused"] else "")]
     if r["alive"] and r.get("needs_you"):
         lines.append(f"NEEDS YOU: {r['needs_you']}")
+    for g in o["games"][1:]:
+        r2 = g["runner"]
+        if r["alive"]:
+            say = {"closed": "closed (scripts/launch_game.ps1 opens it)", "waiting": "open"}
+            lines.append(f"game {g['game']}: " + (say.get(r2.get("state"), r2.get("state", "-"))
+                                                  if r2["alive"] else "not looked after"))
+            if r2["alive"] and r2.get("needs_you"):
+                lines.append(f"NEEDS YOU: {r2['needs_you']}")
     for j in o["jobs"]:
         more = j.get("reason") or j["blocked"] or ("on hold" if j["hold"] else "")
         if j["status"] in OPEN:
             more = f"about {j['minutes_left'] / 60:.1f} h left" + (f"; {more}" if more else "")
+            if j["status"] == "running" and j.get("game", 1) != 1:
+                more = f"game {j['game']}; {more}"
         lines.append(f"  {j['status']:8} {j['id']}  {j['done']}/{j['units']} {j['unit']}"
                      + (f"  ({more})" if more else ""))
         lines += [f"           against {n}: {v['text']}" for n, v in j["verdicts"].items()]
@@ -759,7 +926,10 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("start", help="the runner, in the background")
     g = sub.add_parser("give", help="the game is yours after the current run")
     g.add_argument("--now", action="store_true", help="right away: the current run is lost")
-    sub.add_parser("resume", help="hand the game back to the queue")
+    back = sub.add_parser("resume", help="hand the game back to the queue")
+    for x in (g, back):
+        x.add_argument("--game", type=int, choices=list(games.PORTS),
+                       help="just this one of two open games (default: all)")
     for name in ("up", "down", "hold", "release", "remove", "judge"):
         sub.add_parser(name).add_argument("job")
     args = ap.parse_args(argv)
@@ -780,7 +950,7 @@ def main(argv: list[str] | None = None) -> None:
             except OSError:
                 raise SystemExit("a runner is already going") from None
             try:
-                Runner(store).run()
+                run_all(store)
             except KeyboardInterrupt:
                 pass
         elif args.cmd == "start":
@@ -789,9 +959,9 @@ def main(argv: list[str] | None = None) -> None:
             start_runner()
             print(f"runner started; its log: {HOME / 'runner.log'}")
         elif args.cmd == "give":
-            store.give(args.now)
+            store.give(args.now, args.game)
         elif args.cmd == "resume":
-            store.resume()
+            store.resume(args.game)
         elif args.cmd in ("up", "down"):
             store.move(args.job, -1 if args.cmd == "up" else 1)
         elif args.cmd in ("hold", "release"):

@@ -40,6 +40,7 @@ from pathlib import Path
 from agent.controller import AgentController
 from agent.policy_combat import add_policy_args, combat_from_args
 from bridge import schema as S
+from bridge.games import game_port
 from bridge.server import Controller, serve
 from tools.provenance import git_rev
 
@@ -429,6 +430,8 @@ def main(argv: list[str] | None = None) -> None:
                    help="repeat it: every arm plays every seed, in random order, each into its "
                         "own results dir. POLICY can be `scripted`")
     p.add_argument("--port", type=int, default=S.DEFAULT_PORT)
+    p.add_argument("--game", dest="port", type=game_port, default=argparse.SUPPRESS,
+                   metavar="1|2", help="which open copy of the game (docs/two-games.md)")
     p.add_argument("--no-log", action="store_true", help="don't log the session to data/eval")
     add_policy_args(p)
     args = p.parse_args(argv)
@@ -450,7 +453,7 @@ def main(argv: list[str] | None = None) -> None:
             suite.random_seeds = min(suite.random_seeds, args.seeds)
     if not args.harvest and not suite.seeds and not suite.random_seeds:
         p.error(f"{suite.path} has no seeds: run with --harvest 10 first")
-    out_dir, stamp = None, time.strftime("%Y%m%d-%H%M%S")
+    out_dir, stamp = None, time.strftime("%Y%m%d-%H%M%S") + S.port_tag(args.port)
     arms = make_arms(args.arm, stamp)
     for arm in arms:
         arm.out_dir.mkdir(parents=True, exist_ok=True)

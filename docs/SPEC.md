@@ -186,7 +186,7 @@ In `MC_ENTITY_TAKE_DMG`, emit an event with the frame, amount, flags, source typ
 
 ## 6. Bridge protocol (`bridge/`)
 
-- **Transport:** TCP on `127.0.0.1:<port>` ([DEFAULT] 8123), one client (the mod). Messages are **newline-delimited JSON**. Switch to a binary format only if profiling shows JSON is a bottleneck.
+- **Transport:** TCP on `127.0.0.1:<port>` ([DEFAULT] 8123), one client (the mod). Several games can run at once, one bridge and port each: the mod (0.3.9) reads its port from `ISAAC_AGENT_PORT`, which `scripts/launch_game.ps1` sets (`bridge/games.py`, `docs/two-games.md`). Session and results folders of a non-default port are named `<ts>-p<port>...`. 8124 is taken by the eval queue's lock. Messages are **newline-delimited JSON**. Switch to a binary format only if profiling shows JSON is a bottleneck.
 - Every message has `{"v": SCHEMA_VERSION, "t": <type>, "frame": <int>, ...}`.
 
 | Type | Direction | Payload |
@@ -544,7 +544,8 @@ A single 10-seed run can't rank two policies: the same code scored 6/10 and 2/10
 
 **Built:** the health budget (V1), the gauntlet (V2), same-seed evals (V3), the queue with its protocols and dashboard page (V8). Still a plan: late starts (V4), item trials (V5), the planner's tests (V7).
 
-**How evals run now.** There is one game, and evals, takeovers and test sessions compete for it. So:
+**How evals run now.** There are one or two games, and evals, takeovers and test sessions compete for it. So:
+- *Two games can play at once* (`docs/two-games.md`): one runner, one job per open game. A job stays in the game that started it until it's interrupted. A verdict whose baseline is still playing is worked out when that finishes.
 - *One queue has the game* (`eval/evalq.py`, the dashboard's Queue page). It plays a frozen copy of the code, picks up where it stopped after an interruption, gets the game going again after a prompt, and says when it needs a person. "Give me the game after this run" frees it without losing anything.
 - *Three standard protocols* (`eval/protocols.toml`), each with its size and decision rule written down before it's played: room check (30 min), gauntlet (75 min), endless (up to 19 h). `candidate` runs all three and drops a policy that comes out clearly worse at any step, so most candidates cost two hours, not a day.
 - *Verdicts are computed, not eyeballed* (`eval/verdict.py`): better, worse, or no clear difference with the range the true one is likely in.
@@ -623,6 +624,7 @@ tboi-agent/
 ├── docs/spikes.md                # M0 findings
 ├── docs/TASKS.md                 # what to try next, with status
 ├── scripts/install_mod.ps1       # junction mod/ into the game's mods folder
+├── scripts/launch_game.ps1       # start a copy of the game on its own port
 ├── mod/                          # Lua mod (copied or symlinked into the game's mods folder)
 │   ├── main.lua
 │   ├── metadata.xml

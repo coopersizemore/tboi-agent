@@ -1,6 +1,8 @@
 # Focus the Isaac window and press space (as a scan code, which is how the game reads keys):
 # closes a prompt that has paused the game, and the mod with it. The eval queue runs this when
-# the game has gone silent. Prints "no isaac window" if the game isn't running.
+# the game has gone silent. Prints "no isaac window" if the game isn't running. With two games
+# open, -Port says which: the one connected to that bridge.
+param([int]$Port = 8123)
 Add-Type @"
 using System; using System.Runtime.InteropServices;
 public class KW {
@@ -10,7 +12,13 @@ public class KW {
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
 }
 "@
-$p = Get-Process isaac-ng -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+$all = @(Get-Process isaac-ng -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })
+if ($all.Count -gt 1) {
+  $mine = @(Get-NetTCPConnection -RemotePort $Port -State Established -ErrorAction SilentlyContinue | ForEach-Object { $_.OwningProcess })
+  $all = @($all | Where-Object { $mine -contains $_.Id })
+  if (-not $all) { Write-Output "couldn't tell which game is on port ${Port}: no key pressed"; exit 3 }
+}
+$p = $all | Select-Object -First 1
 if (-not $p) { Write-Output "no isaac window"; exit 1 }
 $h = $p.MainWindowHandle
 # Alt first: Windows then lets a background program take the focus.

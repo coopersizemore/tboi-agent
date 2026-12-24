@@ -113,6 +113,15 @@ def test_full_report_and_session_lookup(tmp_path):
     early = tmp_path / "eval" / "results" / "20261220-095000"
     assert triage.find_session(early, session.parent) is None
 
+    # A second game's session, started later but before the results: not this one's.
+    other = session.parent / f"{session.name}-p8125"
+    other.mkdir()
+    (other / "raw.jsonl.gz").touch()
+    assert triage.find_session(res, session.parent) == session
+    assert triage.find_session(res.with_name(f"{res.name[:15]}-p8125-ppo-x"),
+                               session.parent) == other
+    assert triage.find_session(res.with_name(f"{res.name[:15]}-p8126"), session.parent) is None
+
     t = triage.triage([res], [session], [])
     assert [h.challenge for h in t["hits"]] == ["r001"] * 4
     assert t["failures"][0]["challenge"] == "r001"

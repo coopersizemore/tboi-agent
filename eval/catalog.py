@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from bridge import schema as S
+from bridge.games import game_port
 from bridge.server import Controller, serve
 
 CATALOG = Path(__file__).parent / "catalog" / "catalog.json"
@@ -388,6 +389,8 @@ def main(argv: list[str] | None = None) -> None:
                    help="full: every floor of a run, alt floors included; classic: 1, 3, 5")
     p.add_argument("--catalog", default=str(CATALOG))
     p.add_argument("--port", type=int, default=S.DEFAULT_PORT)
+    p.add_argument("--game", dest="port", type=game_port, default=argparse.SUPPRESS,
+                   metavar="1|2", help="which open copy of the game (docs/two-games.md)")
     p.add_argument("--show", action="store_true", help="print the catalog summary and exit")
     args = p.parse_args(argv)
     cat = Catalog.load(args.catalog)

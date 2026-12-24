@@ -72,6 +72,7 @@ class Fake(Q.Runner):
 
     def __init__(self, store, plan, pace=0.03, **kw):
         super().__init__(store, busy=kw.pop("busy", lambda: False), poll=0.005, **kw)
+        self._fits = {"abc1234": True}
         self.plan, self.pace, self.played = plan, pace, []
 
     def code(self, commit):
@@ -229,6 +230,152 @@ def test_recover_requeues_what_a_dead_runner_left(store):
     store.save_state({**store.job(job["id"]), "status": "running", "pid": 0})
     Fake(store, []).recover()
     assert store.job(job["id"])["status"] == "queued"
+
+
+# ---------------------------------------------------------------- two games
+
+def _two(store, plan, pace=0.05, **second):
+    a = Fake(store, plan, pace)
+    b = Fake(store, plan, pace, game=2, **{"is_open": lambda: True, "in_a_run": lambda: True,
+                                           **second})
+    a.peers, b.peers = [b], [a]
+    return a, b
+
+
+def test_a_second_game_takes_the_next_job(store):
+    import threading
+    first, second = (store.add("smoke", "runs/new")[0]["id"] for _ in range(2))
+    a, b = _two(store, [_room(i, hits=0) for i in range(12)])
+    b.argv = lambda job, code, real=b.argv: [
+        str(store.root / "eval/results/two") if i == 3 else x
+        for i, x in enumerate(real(job, code))]
+    ta = threading.Thread(target=a.turn)
+    ta.start()
+    while store.job(first)["status"] == "queued":
+        time.sleep(0.005)
+    assert b.turn()
+    ta.join()
+    jobs = [store.job(first), store.job(second)]
+    assert (a.played, b.played) == ([first], [second])
+    assert [j["status"] for j in jobs] == ["done", "done"] and [j["done"] for j in jobs] == [12, 12]
+    assert [j["game"] for j in jobs] == [1, 2] and all(j["beside"] for j in jobs)
+    assert "another game was open" in (store.home / "verdicts" / f"{second}.md").read_text()
+
+
+def test_two_games_never_play_the_same_job(store):
+    import threading
+    ids = [store.add("smoke", "runs/new")[0]["id"] for _ in range(6)]
+    a, b = _two(store, [])
+    for r in (a, b):                                  # both have seen the job before claiming it
+        r.play = lambda job, r=r: (r.played.append(job["id"]),
+                                   store.save_state({**job, "status": "done"}))
+        r.busy = lambda: time.sleep(0.01) or False
+
+    def go(r):
+        while r.turn():
+            pass
+    ts = [threading.Thread(target=go, args=(r,)) for r in (a, b)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert sorted(a.played + b.played) == sorted(ids)
+
+
+def test_the_second_game_only_plays_when_it_can(store):
+    [job] = store.add("smoke", "runs/new")
+    for kw, state in (({"is_open": lambda: False}, "closed"),
+                      ({"in_a_run": lambda: False}, "waiting")):
+        _, b = _two(store, [], **kw)
+        assert not b.turn() and store.runner(2)["state"] == state
+        assert store.job(job["id"])["status"] == "queued"        # game 1 can still have it
+    assert "save slot 3" in store.runner(2)["needs_you"]
+    assert "save slot 3" in Q.text_overview(store) or not store.runner()["alive"]
+    _, b = _two(store, [])
+    b._fits = {"abc1234": False}
+    assert not b.turn() and "game 1" in store.runner(2)["blocked"][job["id"]]
+
+
+def test_one_game_can_be_given_back(store):
+    store.give(game=2)
+    assert not store.settings(1)["paused"] and store.settings(2)["paused"]
+    store.add("smoke", "runs/new")
+    _, b = _two(store, [])
+    assert not b.turn() and store.runner(2)["state"] == "paused"
+    store.give()                                                 # all of them
+    assert store.settings(1)["paused"] and store.settings() == {"paused": True,
+                                                                "give": "after_run"}
+    store.resume(game=1)
+    assert not store.settings(1)["paused"] and store.settings(2)["paused"]
+    store.resume(game=2)
+    assert store.settings() == {"paused": False, "give": ""}
+
+
+def test_a_verdict_waits_for_a_baseline_played_at_the_same_time(store):
+    base, mine = store.add("duel", "runs/new")
+    [after] = store.add("smoke", "runs/new")
+    store.edit(after["id"], after=mine["id"])
+    _dump(store.root / "eval/results/mine", [_room(i, hits=0) for i in range(12)])
+    _dump(store.root / "eval/results/base", [_room(i) for i in range(12)])
+    r = Fake(store, [])
+    r.protocol = lambda job, real=r.protocol: {**real(job), "measure": "rooms"}
+    store.save_state({**store.job(mine["id"]), "status": "done",
+                      "results": ["eval/results/mine"]})
+    r.judge(store.job(mine["id"]), r.protocol(mine))
+    assert store.verdicts(mine["id"]) == {}
+    with pytest.raises(Q.Blocked, match="needs " + base["id"]):
+        r.ready(store.job(after["id"]))
+    done = {**store.job(base["id"]), "status": "done", "results": ["eval/results/base"]}
+    store.save_state(done)
+    r.judge_waiting(done)
+    assert store.verdicts(mine["id"])["old"]["call"] == "better"
+    assert r.ready(store.job(after["id"]))
+
+
+def test_a_job_that_cannot_start_is_not_left_running(store):
+    [job] = store.add("smoke", "runs/new")
+    r = Fake(store, [])
+    r.code = lambda commit: (_ for _ in ()).throw(OSError("disk full"))
+    _run(r)
+    assert store.job(job["id"])["status"] == "queued"
+    _run(r, Q.TRIES - 1)
+    assert "disk full" in store.job(job["id"])["reason"]
+
+
+def test_games_have_their_own_port_and_are_found_when_in_a_run():
+    import threading
+
+    from bridge import games
+    assert games.game_port("1") == Q.DEFAULT_PORT and games.game_port("2") == 8125
+    assert Q.LOCK_PORT not in games.PORTS.values() and 1 not in games.SLOTS.values()
+    with pytest.raises(Exception, match="choose from"):
+        games.game_port("3")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    assert not games.in_a_run(port, wait=0.05)
+
+    def mod():
+        for _ in range(100):
+            try:
+                return socket.create_connection(("127.0.0.1", port), 0.2).close()
+            except OSError:
+                time.sleep(0.02)
+    t = threading.Thread(target=mod)
+    t.start()
+    assert games.in_a_run(port, wait=5)
+    t.join()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows processes")
+def test_an_open_copy_is_known_by_its_process(tmp_path, monkeypatch):
+    import os
+    from pathlib import Path
+
+    from bridge import games
+    assert not games.is_open(2, tmp_path)
+    (tmp_path / "2.json").write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
+    assert not games.is_open(2, tmp_path)                        # some other program now
+    monkeypatch.setattr(games, "EXE", games.process_exe(os.getpid()))
+    assert Path(games.EXE).suffix == ".exe" and games.is_open(2, tmp_path)
 
 
 # ---------------------------------------------------------------- the queue itself

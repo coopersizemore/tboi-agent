@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+from bridge.schema import STAMP_RE
 from eval.suite_id import suite_of
 from ui.commands import ROOT
 
@@ -125,7 +126,7 @@ def eval_entry(d: Path) -> dict:
     is_base = d.parent.parent.name == "baselines"
     session = None
     if not is_base:
-        ts = TS.match(d.name)
+        ts = STAMP_RE.match(d.name)
         if ts:
             stamp = ts.group(0)
             for kind in ("eval", "demos"):

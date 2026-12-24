@@ -42,6 +42,7 @@ from pathlib import Path
 
 from bridge import schema as S
 from bridge.encode import Encoder
+from bridge.games import game_port
 from bridge.logger import DemoLogger
 from bridge.wire import LineConn
 
@@ -555,7 +556,8 @@ def serve(args: argparse.Namespace, controller: Controller | None = None,
     optional `takeover` arms takeover from the start.
     `guard_seeds`: eval seeds to warn about (human demo recording).
     """
-    logger = None if args.no_log else DemoLogger(args.out)
+    logger = None if args.no_log else DemoLogger(
+        args.out, session=time.strftime("%Y%m%d-%H%M%S") + S.port_tag(args.port))
     if logger:
         print(f"logging to {logger.dir}")
     takeover = bool(getattr(args, "takeover", False))
@@ -599,6 +601,8 @@ def serve(args: argparse.Namespace, controller: Controller | None = None,
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Isaac Agent bridge server")
     p.add_argument("--port", type=int, default=S.DEFAULT_PORT)
+    p.add_argument("--game", dest="port", type=game_port, default=argparse.SUPPRESS,
+                   metavar="1|2", help="which open copy of the game (docs/two-games.md)")
     p.add_argument("--mode", choices=("record", "control"), default="record")
     p.add_argument("--pattern", choices=PATTERNS, default="square")
     p.add_argument("--out", default="data/demos", help="session root directory")
