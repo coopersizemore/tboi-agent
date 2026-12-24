@@ -147,7 +147,8 @@ CHEST_OPENED = 0          # ChestSubType
 COST_CHEST = 5.0          # walk around a closed chest that isn't the goal: it would take a key
 COST_BAD_CHEST = 50.0     # ... or hurt (spiked, mimic)
 OPEN_LIMIT = 225          # steps (15 s) for one chest or key block, walk included
-COST_HATCH = 50.0         # a crawl space's hatch: there is no way about in there yet (S14)
+COST_HATCH = 50.0         # a crawl space's hatch: there is no way about in there yet (S14); a
+                          # trapdoor that isn't the goal
 PLAY_LIMIT = 900          # steps (60 s) at one machine
 PLAY_NEAR = 44.0          # world units from the tile beside the machine
 PLAY_DRY = 90             # steps next to it without it taking anything
@@ -232,17 +233,23 @@ class ItemPolicy:
         size = RED_VALUE.get(sub, 2)
         return min(size, missing) >= HEART_FIT * min(size, max(most, 1))
 
+    def harmful(self, pk: Pickup) -> bool:
+        """On a blocklist: better not even touched."""
+        return (pk.var == PICKUP_COLLECTIBLE and pk.sub in self.blocklist
+                or pk.var == PICKUP_TRINKET
+                and (pk.sub & TRINKET_ID_MASK) in self.trinket_blocklist)
+
     def wants(self, pk: Pickup, player: dict, hearts: str = "leave") -> bool:
         if pk.price != 0:                       # shop items and devil deals
             return False
         if pk.var == PICKUP_COLLECTIBLE:
-            if pk.sub == COLLECTIBLE_NULL or pk.sub in self.blocklist:
+            if pk.sub == COLLECTIBLE_NULL or self.harmful(pk):
                 return False
             held = int(player.get("active", 0))
             if held in self.actives and pk.sub in self.actives:   # taking it drops the held one
                 return self.quality.get(pk.sub, 0) > self.quality.get(held, 0)
             return True
-        if pk.var == PICKUP_TRINKET and (pk.sub & TRINKET_ID_MASK) in self.trinket_blocklist:
+        if self.harmful(pk):
             return False
         if pk.var == PICKUP_HEART:
             if pk.sub in self.red_hearts:
@@ -784,6 +791,7 @@ class RoomController:
         if safe is not None and world.spike_clock is not None and world.spike_clock.cycling.any():
             timed = distance_field(over_cycling(world, cost), grid.tile_of(p.x, p.y))
         held_known = "trinket0" in stats
+        holes = grid.tiles_of_type(GRID_TRAPDOOR) if self.shopping is not None else ()
         wanted = []
         for pk in world.pickups:
             col, row = grid.tile_of(pk.x, pk.y)
@@ -793,6 +801,8 @@ class RoomController:
                      else self.policy.wants(pk, stats, hearts))
             if (pk.var, col, row) in st.ignored or not wants:
                 continue
+            if (col, row) in holes:
+                continue                         # he gets it on the way down
             if (pk.price == 0 and pk.var == PICKUP_COLLECTIBLE
                     and self._touched(world, pk, (col, row), take)):
                 continue                         # would swap an active item back and forth
@@ -927,6 +937,8 @@ class RoomController:
                 return RoomOutput(0, 0, "navigate", "mid", "no_trapdoor")
             p, grid = world.player, world.grid
             tile = min(tiles, key=lambda t: math.dist(grid.center(*t), (p.x, p.y)))
+            cost = cost.copy()
+            cost[tile[1], tile[0]] = 1.0             # `_walk_cost` keeps him off it
             if (grid.states[tile[1], tile[0]] == TRAPDOOR_CLOSED
                     and math.dist(grid.center(*tile), (p.x, p.y)) < TRAPDOOR_CLEAR):
                 # Shut because we're near it (it was hovered over for ~150 frames
@@ -1285,7 +1297,10 @@ class RoomController:
         for c, r in keepers(world) if self.shopping is not None else ():
             if grid.inside(c, r):
                 cost[r, c] = INF
-        hatch = (grid.types == GRID_STAIRS) & (cost < COST_HATCH)
+        # Down a trapdoor only when that is the goal: he fell in while he was still collecting on
+        # 68 of 621 floors, and lost a whole floor on the way to a shopkeeper (12-24).
+        holes = [GRID_STAIRS] if self.shopping is None else [GRID_STAIRS, GRID_TRAPDOOR]
+        hatch = np.isin(grid.types, holes) & (cost < COST_HATCH)
         if hatch.any() and world.room_type != ROOM_CRAWLSPACE:
             cost[hatch] = INF                        # solid, so that corners aren't cut either ...
             field_ = distance_field(cost, grid.tile_of(world.player.x, world.player.y))
@@ -1309,6 +1324,10 @@ class RoomController:
                     and not (goal.kind == "open" and (c, r) == goal.tile)):
                 bad = pk.var in (CHEST_SPIKED, CHEST_MIMIC)
                 cost[r, c] = max(cost[r, c], COST_BAD_CHEST if bad else COST_CHEST)
+        for pk in world.pickups if self.shopping is not None else ():
+            c, r = grid.tile_of(pk.x, pk.y)
+            if self.policy.harmful(pk) and pk.price == 0 and grid.inside(c, r):
+                cost[r, c] = max(cost[r, c], COST_BAD_CHEST)     # walking over it takes it
         if world.room_clear and red_missing(world.stats):
             for pk in world.pickups:
                 if (pk.var == PICKUP_HEART and pk.price == 0 and pk.sub in RED_VALUE

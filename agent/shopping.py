@@ -23,6 +23,7 @@ from agent.item_values import ItemValues
 from agent.secrets import candidates
 from agent.use_items import health, heart_room, red_missing
 from agent.world import (
+    GRID_TRAPDOOR,
     HIDDEN,
     PICKUP_BOMB,
     PICKUP_COLLECTIBLE,
@@ -201,8 +202,9 @@ def donation_machines(world: World) -> list[tuple[int, int]]:
 
 
 def off_limits(world: World, cost):
-    """The walking costs with everything for sale and every shopkeeper made solid."""
+    """The walking costs with everything for sale, every shopkeeper and trapdoors made solid."""
     cost, grid = cost.copy(), world.grid
+    cost[grid.types == GRID_TRAPDOOR] = INF
     for c, r in [*keepers(world), *(grid.tile_of(p.x, p.y) for p in world.pickups if p.price)]:
         if grid.inside(c, r):
             cost[r, c] = INF

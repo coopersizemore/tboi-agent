@@ -425,6 +425,59 @@ def test_he_keeps_off_a_hatch():
     assert play(sim, act, 500, out) < 500 and not any(on)
 
 
+def _fell(sim, agent, steps=500, until=lambda: False):
+    """Steps until `until`, or None if he came near a trapdoor before that."""
+    act, holes = agent_act(agent), [t for t, k in sim.cells.items() if k[0] == 17]
+    fell = lambda: any(math.dist((sim.x, sim.y), tile_center(*t)) < 20 for t in holes)  # noqa: E731
+    n = play(sim, act, steps, lambda: until() or fell())
+    return None if fell() or n == steps else n
+
+
+def test_he_does_not_fall_down_a_trapdoor_on_the_way_to_a_shopkeeper():
+    """12-24, `20261224-013602-p8125` stage 5: he had seen 4 rooms of the floor."""
+    keeper = npc(7, 3, type=17, active=False, vuln=False, hp=5, max_hp=5)
+    sim = Sim(obs(player={**HEARTS, "bombs": 12}, npcs=[keeper], stage=5,
+                  doors=[door(3, 9, cell=CELL + 13)]),
+              {(7, 4): (17, 1, 0)}, (7, 7))
+    agent = AgentController("play")
+    assert _fell(sim, agent, until=lambda: sim.msg["player"]["bombs"] < 12)
+    assert agent.goal.why == "keeper"
+
+
+def test_he_collects_what_the_boss_left_before_he_goes_down():
+    """He fell in with pickups left on 68 of 621 floors: they lay beyond the trapdoor."""
+    sim = Sim(obs(player=HEARTS, room=0, room_={"type": 5}, doors=[],
+                  pickups=[pickup(7, 1, 10, 3), pickup(7, 2, 30, 1)]),
+              {(7, 2): (17, 1, 0)}, (7, 6))
+    agent = AgentController("play")
+    heart = tile_center(7, 1)
+    assert _fell(sim, agent, until=lambda: math.dist((sim.x, sim.y), heart) < 20)
+    sim.msg["pickups"] = [pickup(7, 2, 30, 1)]               # one in the hole doesn't hold him
+    act = agent_act(agent)
+    assert play(sim, act, 200, lambda: math.dist((sim.x, sim.y), tile_center(7, 2)) < 8) < 200
+
+
+def test_a_trapdoor_in_the_way_out_does_not_shut_him_in():
+    cells = {(7, r): (2, 1, 3) for r in range(1, 8)} | {(7, 4): (17, 1, 0)}
+    sim = Sim(obs(player=HEARTS, doors=BOSS_DOOR, stage=3), cells, (4, 5))
+    agent = AgentController("play")
+    assert play(sim, agent_act(agent), 500, lambda: sim.x > G0[0] + 13.2 * 40) < 500
+
+
+def test_he_walks_around_a_cursed_penny():
+    """`20261224-022925-p8125` stage 2: it lay between the boss's coins, and each coin after it
+    sent him to another room. He never got into the deal room."""
+    sim = Sim(obs(player=HEARTS, room=0, room_={"type": 5}, doors=[],
+                  pickups=[pickup(9, 6, 20, 1), pickup(10, 6, 350, 172)]), {}, (12, 6))
+    agent, near = AgentController("play"), []
+    act = agent_act(agent)
+
+    def there():
+        near.append(math.dist((sim.x, sim.y), tile_center(10, 6)))
+        return math.dist((sim.x, sim.y), tile_center(9, 6)) < 20
+    assert play(sim, act, 200, there) < 200 and min(near) > 24
+
+
 @pytest.mark.parametrize("kind, stage, hearts, press", [
     (CHALLENGE, 4, 6, True), (CHALLENGE, 3, 6, False), (CHALLENGE, 3, 3, True), (17, 6, 6, True)])
 def test_he_teleports_out_of_the_waves(kind, stage, hearts, press):
