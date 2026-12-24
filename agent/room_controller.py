@@ -43,6 +43,7 @@ from agent.bombing import (
     CLEAR_OF_BLAST,
     Breach,
     blasts,
+    fire_shots,
     own_bombs,
     plan_breach,
     retreat,
@@ -115,6 +116,7 @@ WANDER_STEPS = 30         # length of a STUCK random walk
 TNT_CLEAR = 95.0          # ... from all that go off with it, if there is no better place
 TNT_LIMIT = 225           # steps (15 s) to set off a barrel from a safe place, walk included
 TNT_SETTLE = 8            # steps to stay there after: barrels go off one after another
+FIRE_LIMIT = 150          # steps (10 s) to put out a fire in the way, walk included
 TNT_WANDERS = 2           # random walks per room that hold fire near TNT
 COMBAT_STALL = 60         # steps (4 s) of combat without moving a tile or hurting anything
 COMBAT_DRY = 225          # steps (15 s) with targets and nothing hurt, however much he moves
@@ -395,6 +397,10 @@ class _RoomState:
     tnt_job: tuple[tuple[int, int], tuple[int, int], int, int] | None = None
     tnt_wait: int = -1                  # step until which its neighbors may still go off
     tnt_failed: bool = False
+    # The fire being put out: (it, from where, shot, step to give up at)
+    fire_job: tuple[tuple[int, int], tuple[int, int], int, int] | None = None
+    fires_failed: set[tuple[int, int]] = field(default_factory=set)
+    fires_round: set[tuple[int, int]] = field(default_factory=set)    # walked around instead
     pickup_dodges: Counter = field(default_factory=Counter)   # ... on the way to each pickup
 
 
@@ -435,6 +441,7 @@ class RoomController:
         self.touched_swaps.clear()
         self.state = _RoomState(-1, 0)
         self.nav.reset()
+        self.dodger.forget()
         if self.use is not None:
             self.use.new_room()
             self.use.used.clear()
@@ -454,10 +461,19 @@ class RoomController:
             st.ladder = world.player.x, world.player.y
         st.pickup = None
         self.nav.over_spikes = False
+        self.dodger.watch(world)
         out = self._decide(world, goal, step)
         if (out.mode in ("puzzle", "approach", "stuck", "blocked")
                 or (out.tier == "mid" and world.room_clear)):
             self._dodge(world, goal, out)
+        if self.shopping is not None and (out.tier == "low" or out.mode in ("approach", "stuck")):
+            # Whatever has a price is a wall while he fights: touching it buys it. The fighter
+            # doesn't see prices (12-24: a deal nobody chose, and his D6 swapped for its item).
+            priced = [(pk.x, pk.y) for pk in world.pickups if pk.price != 0 and pk.sub != 0]
+            move = self.dodger.keep_away(world, out.move, priced) if priced else out.move
+            if move != out.move:
+                out.wanted = out.move if out.wanted is None else out.wanted
+                out.move = move
         return out
 
     def _dodge(self, world: World, goal: Goal, out: RoomOutput) -> None:
@@ -1249,9 +1265,11 @@ class RoomController:
 
     def _navigate(self, world: World, cost: np.ndarray, tile: tuple[int, int], step: int,
                   mode: str, arrive: float = 12.0, allow_spikes: bool = True) -> RoomOutput:
-        out = self._safe_shot(world, cost, step)
+        out = self._safe_shot(world, cost, step) or self._fire_shot(world, cost, step)
         if out is not None:
             return out
+        if self.state.fires_round:
+            cost = self._round_fires(world, cost, tile)
         res = self.nav.to_tile(world, cost, tile, step, arrive=arrive, allow_spikes=allow_spikes)
         if res.status == "moving":
             return RoomOutput(res.move, 0, mode, "mid")
@@ -1260,6 +1278,9 @@ class RoomController:
         if res.status == "blocked":
             if tnt_at(world, res.blocker) and self._plan_shot(world, cost, res.blocker, step):
                 return self._safe_shot(world, cost, step) or RoomOutput(0, 0, "blocked", "mid")
+            if fire_at(world, res.blocker) and self._plan_fire(world, cost, res.blocker, tile,
+                                                               step):
+                return self._fire_shot(world, cost, step) or RoomOutput(0, 0, "blocked", "mid")
             return self._shoot_blocker(world, res.blocker, step)
         if res.status == "stuck":
             self.counts["stuck"] += 1
@@ -1303,6 +1324,58 @@ class RoomController:
                 return RoomOutput(res.move, 0, "blocked", "mid")
         st.tnt_job, st.tnt_failed = None, True       # the old way: as far off as he gets
         return None
+
+    def _plan_fire(self, world: World, cost: np.ndarray, fire: tuple[int, int],
+                   goal: tuple[int, int], step: int) -> bool:
+        """Settle on a place to put out the fire in the way from, or on walking around it.
+
+        Only lining up with it from where he stood kept him swinging back and forth at a bend,
+        where no tile in line with it is far enough away (stage 6, 12-24: 990 steps)."""
+        st, g, p = self.state, world.grid, world.player
+        start = g.tile_of(p.x, p.y)
+        shots = [] if fire in st.fires_failed else fire_shots(world, cost, start, fire)
+        if shots:
+            _, stand, shoot = shots[0]
+            st.fire_job = fire, stand, shoot, step + FIRE_LIMIT
+            return True
+        closed = avoid_spikes(g, cost).copy()
+        closed[fire[1], fire[0]] = INF
+        if fire in st.fires_round or astar(closed, start, goal) is None:
+            return False
+        st.fires_round.add(fire)
+        return True
+
+    def _fire_shot(self, world: World, cost: np.ndarray, step: int) -> RoomOutput | None:
+        """One step of putting out the fire settled on, if there is one."""
+        st = self.state
+        if st.fire_job is None:
+            return None
+        fire, stand, shoot, until = st.fire_job
+        if fire_at(world, fire):
+            if step < until:
+                closed = cost.copy()
+                closed[fire[1], fire[0]] = INF
+                res = self.nav.to_tile(world, closed, stand, step, arrive=8.0, allow_spikes=False)
+                if res.status == "arrived":
+                    return RoomOutput(0, shoot, "blocked", "mid")
+                if res.status == "moving":
+                    (fx, fy), p = world.grid.center(*fire), world.player
+                    across = fy - p.y if S.SHOOT[shoot] in ("E", "W") else fx - p.x
+                    return RoomOutput(res.move, shoot if abs(across) <= 8 else 0, "blocked", "mid")
+            st.fires_failed.add(fire)
+        st.fire_job = None
+        return None
+
+    def _round_fires(self, world: World, cost: np.ndarray, goal: tuple[int, int]) -> np.ndarray:
+        """`cost` with the fires he walks around closed, if that leaves a way to `goal`."""
+        g, p = world.grid, world.player
+        closed = cost.copy()
+        for c, r in self.state.fires_round:
+            if (c, r) != goal and fire_at(world, (c, r)):
+                closed[r, c] = INF
+        if astar(avoid_spikes(g, closed), g.tile_of(p.x, p.y), goal) is None:
+            return cost
+        return closed
 
     def _shoot_blocker(self, world: World, tile: tuple[int, int], step: int) -> RoomOutput:
         """Line up with the obstacle on one axis and shoot it.

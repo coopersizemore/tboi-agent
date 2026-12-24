@@ -35,6 +35,8 @@ RUN_TILES = 6.0           # path tiles he can cover before it goes off, per unit
 BREACH_COST = 12.0        # A* cost of a rock he would have to bomb
 TNT_STANDOFF = 3          # tiles away to shoot a barrel from
 TNT_SHOT_TILES = 6        # and at most
+FIRE_OFF = 10.0           # world units a fireplace may stand off the middle of its tile
+FIRE_SHOT_TILES = 4       # tiles away at most to shoot a fireplace from
 
 
 @dataclass(frozen=True)
@@ -193,6 +195,28 @@ def safe_shots(world: World, cost: np.ndarray, start: tuple[int, int],
                     key = (field[r, c], (c, r), direction_to_shoot(-dx, -dy))
                     out[c0, r0] = min(out.get((c0, r0), key), key)
     return out
+
+
+def fire_shots(world: World, cost: np.ndarray, start: tuple[int, int],
+               fire: tuple[int, int]) -> list[tuple[float, tuple[int, int], int]]:
+    """Where he can shoot the fireplace on `fire` from without touching it, nearest first:
+    (walk, from where, shot)."""
+    g, (c0, r0), out = world.grid, fire, []
+    field = walk_field(world, cost, start)
+    solid = np.isfinite(cost) & (cost < COST_SHOOTABLE)
+    pits = g.classes[..., CH["pit"]] > 0             # shots fly over them
+    fx, fy = next(((f.x, f.y) for f in world.fires if g.tile_of(f.x, f.y) == fire), g.center(*fire))
+    ox, oy = abs(fx - g.center(*fire)[0]), abs(fy - g.center(*fire)[1])
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        if (oy if dx else ox) > FIRE_OFF:
+            continue                                 # a pushed one: shots along the tiles miss
+        for n in range(1, FIRE_SHOT_TILES + 1):
+            c, r = c0 + n * dx, r0 + n * dy
+            if not g.inside(c, r) or not (solid[r, c] or pits[r, c]):
+                break
+            if n > 1 and field[r, c] < INF:
+                out.append((field[r, c], (c, r), direction_to_shoot(-dx, -dy)))
+    return sorted(out)
 
 
 def bridged(world: World, stand: tuple[int, int]) -> list[tuple[int, int]]:

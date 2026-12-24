@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 
 import pytest
 
 from agent import dodge
 from agent.physics import VEL_TO_DISP, predict
 from agent.room_controller import DODGE_LIMIT, Goal, ItemPolicy, RoomController
+from agent.use_items import ItemUser
 from agent.world import Pickup, World
 from bridge import schema as S
 from tests.fixtures import (
@@ -306,6 +308,98 @@ def test_dodges_while_shooting_a_way_to_a_plate():
                          player={"x": x, "y": y, "vx": 0.0}))
     out = rc.act(world, Goal(), 0)
     assert out.mode == "blocked" and out.wanted is not None
+
+
+FIRES_AT_A_BEND = [(3, 2), (11, 2), (3, 6), (11, 6)]
+PIT = (7, 0, 1)
+
+
+def test_a_fire_at_a_bend_is_shot_from_elsewhere_or_walked_around():
+    """Stage 6, 12-24: no tile in line with the fire was far enough away on his side, so he
+    swung back and forth for 990 steps over 4 crossings."""
+    cells = {(c, r): PIT for c in range(4, 11) for r in (2, 6)}
+    cells |= {(c, r): PIT for c in (6, 7, 8) for r in (3, 5)}
+    cells |= {(c, 4): PIT for c in (1, 2, 3, 4, 10, 11, 12, 13)}
+    cells |= {(c, r): (GRID_ROCK, 1, COLL_SOLID) for c in (1, 13) for r in (1, 3, 5, 7)}
+    fires = [npc(c, r, type=33, var=2, hp=5, coll=4) for c, r in FIRES_AT_A_BEND]
+    w = Walk(7, 1, cells, Goal("tile", tile=(7, 7)), npcs=fires)
+    hits = Counter()
+    while w.t == 0 or w.world.grid.tile_of(w.x, w.y) != (7, 7):
+        out = w.step()
+        assert w.t < 200 and out.mode != "stuck"
+        dx, dy = {0: (0, 0), 1: (0, -1), 2: (1, 0), 3: (0, 1), 4: (-1, 0)}[out.shoot]
+        for f in list(fires):
+            along = (f["x"] - w.x) * dx + (f["y"] - w.y) * dy
+            assert w.dist(f) > 23
+            if along > 0 and w.dist(f) < 260 and math.sqrt(w.dist(f) ** 2 - along ** 2) < 12:
+                hits[f["x"], f["y"]] += 1
+                if hits[f["x"], f["y"]] > 25:                 # five tears, one every 5 steps
+                    fires.remove(f)
+
+
+def test_foresees_the_next_shots_of_a_stone_shooter():
+    """Four stone shooters in a row fire across the room every 28 updates: 5 half hearts in 5
+    crossings of a cleared room (stage 3, 12-24). The shots are 20 units from him when they show."""
+    cells = {(5, r): (GRID_ROCK, 1, COLL_SOLID) for r in (2, 3, 5, 6)}
+    cells |= {(c, r): PIT for c in (7, 8) for r in range(2, 7)}
+    for wait in range(60, 88, 4):                             # two volleys seen from the side
+        w, shots = Walk(9, 1, cells, Goal("tile", tile=(9, 1))), []
+        stones = [npc(5, r, type=202, sub=2, vuln=False, invinc=True, vx=0.0, vy=0.0,
+                      anim="ShootRight") for r in (2, 3, 5, 6)]
+        for t in range(0, 500, 2):
+            if t == wait:
+                w.goal = Goal("tile", tile=(6, 7))
+            for s in stones:
+                s["anim_frame"] = t % 28
+            if t % 28 == 14:
+                shots += [projectile(5.5, r, 7.5, 0.0, size=5) for r in (2, 3, 5, 6)]
+            w.step(npcs=stones, projectiles=shots)
+            for q in shots:
+                q["x"] += 2 * q["vx"]
+                assert w.dist(q) > 15, f"hit at {t}, {wait}"
+            shots = [q for q in shots if q["x"] < 600]
+            if w.world.grid.tile_of(w.x, w.y) == (6, 7):
+                break
+        assert t < 400
+
+
+def test_aimed_shots_are_not_foreseen():
+    """A Grimace shoots at him: another way every time."""
+    d, world = dodge.Dodger(), World()
+    for i, (vx, vy) in enumerate([(9.0, 4.4), (8.0, 6.0), (10.0, 0.1), (6.0, 8.0)]):
+        for frame in (8, 10):
+            shots = [projectile(5.5, 4, vx, vy, size=5)] if frame == 10 else []
+            stone = npc(5, 4, type=42, vuln=False, anim="Shoot", anim_frame=frame, vx=0.0, vy=0.0)
+            world.update(raw_obs(frame=100 + 84 * i + frame, room={"clear": True},
+                                 npcs=[stone], projectiles=shots))
+            d.watch(world)
+    stone["anim_frame"] = 2
+    world.update(raw_obs(frame=600, room={"clear": True}, npcs=[stone]))
+    assert d._shots and not d._coming(world)
+
+
+def test_nothing_is_bought_by_accident_in_a_fight():
+    """A red chest's devil room, 12-24: in the fight he walked onto a deal nobody chose."""
+    class East:
+        debug = {}
+
+        def reset(self):
+            pass
+
+        def act(self, world):
+            return EAST, 0
+
+    deal = {"x": tile_center(8, 4)[0], "y": tile_center(8, 4)[1], "var": 100, "sub": 83,
+            "price": -1, "wait": 0}
+    for price, touched in ((-1, False), (15, False), (0, True)):
+        w = Walk(5, 4.2, pickups=[{**deal, "price": price}], npcs=[npc(12, 2, vx=0.0, vy=0.0)])
+        w.room["clear"], w.rc = False, RoomController(combat=East(), use=ItemUser())
+        nearest = math.inf
+        for _ in range(60):
+            assert w.step().mode == "combat"
+            nearest = min(nearest, w.dist(deal))
+        assert (nearest < 26) == touched
+        assert w.x > deal["x"]                                # round it, not held up by it
 
 
 def test_a_standoff_ends():

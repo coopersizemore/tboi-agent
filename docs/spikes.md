@@ -628,6 +628,22 @@ TNT cost v22 and v25 (128 endless runs) 14 hits of a full heart each while the f
 - **Red chest between four fires** (curse room, stage 10): he paid the door and left, because the chest was not on the menu. Now he shoots a way through.
 - **Bookworm detour:** D6 (7) left behind for Book of Belial (6), as a swap needs a gain of 2. For his own old active 1 is enough now.
 - **Curse room doors** cost 1 half heart each way, 2 each way from stage 7 on (seen once, stage 7).
-- **Stone shooters (type 202) go on firing in cleared rooms.** Stage 3: 5 half hearts in 5 crossings, one of them for a half heart. Stage 6: about 990 steps `stuck` or `blocked` over 4 crossings, aiming at a fire. Not fixed.
+- **Stone shooters (type 202) go on firing in cleared rooms.** Stage 3: 5 half hearts in 5 crossings, one of them for a half heart. Stage 6: about 990 steps `stuck` or `blocked` over 4 crossings, aiming at a fire. Both fixed, see the next section.
 - **Red poop** hurt him twice on stage 7 (flag `DAMAGE_POOP`, 4 half hearts), both times in `blocked` mode in a room that wasn't clear. Not fixed.
 - **Time:** 31% of the steps were in rooms already clear when he came in.
+
+## Stone shooters, a fire at a bend, and an accidental deal (12-24, C17 and C18)
+
+- **Stuck part:** not the shooters but a fireplace at a bend. He lined up with it from where he stood and backed off to 64 units, but no tile in line with it on his side was that far away, so he swung back and forth until "stuck". Now he picks a tile to shoot it from (2-4 tiles off, clear line, reachable), and walks around the fire if there is none. The old way remains if neither exists.
+- **Crossings:** a shot shows up about 20 units from the shooter, too late to dodge for someone passing next to it. But stone shooters fire at a fixed animation frame (14-15 for variant 0, 9-11 for variant 10, every 28 updates for variant 0). The dodger now learns this from what it sees (type, variant, direction, animation -> frame and velocity), needs two like shots, and drops anything that is aimed (Grimaces). On tonight's logs and v25's, 188 of 202 foreseen shots (93%) came as foreseen. Learned again each run; the first volley is not foreseen.
+- **Offline** (logged rooms, 5 tears per fire, volleys as logged), before and after:
+
+  | rooms | walks | hits by shots | steps | of them "stuck" |
+  |---|---|---|---|---|
+  | A fire on the way (31 layouts; 4 are the stage 6 room) | 104 | 44 -> 0 | 11,041 -> 6,197 | 1,590 -> 0 |
+  | Stone shooters, speed 1.0 (every 3rd of 220) | 304 | 22 -> 4 | 11,428 -> 10,444 | 330 -> 0 |
+  | Stone shooters, speed 1.3 | 304 | 23 -> 6 | 9,537 -> 8,140 | 600 -> 0 |
+  | Other rooms with fires (every 25th of 2,964) | 394 | 0 -> 0 | 11,673 -> 11,673 | 0 -> 0 |
+
+- **The deal bought in a fight:** the fighter chose the move; it doesn't see prices. With shopping on, what has a price is now a wall while he fights: a move is replaced only if no follow-up to it would keep him from touching the item (28 units; the deal was taken at 17-27). Over the 130 logged fight steps with something for sale nearby or in the room, that changes one: the step before the purchase.
+- **Three spike hits on code without the C13 fix:** the stage 1 treasure room (both sessions) is the C9 purchase of Technology across one spike tile. Stage 5, frame 26,120, was an accident: he slid down onto the spikes below his way to the plate. On that log the C13 fix steers up at that step and at an earlier one.

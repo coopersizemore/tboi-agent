@@ -13,15 +13,17 @@ Predicted, from the raw observation: shots (straight, stopped by rocks and walls
 (at the speed they were seen to move: some, like Eternal Flies, report velocity 0; Wall
 Huggers around the corners they follow), bomb blasts (from the shortest fuse seen on,
 with the TNT barrels they set off),
-fires, lasers already firing. Spikes and other
+fires, lasers already firing, and the next shots of what can't be killed and keeps firing the
+same way (stone shooters), once it has been seen to (`watch`). Spikes and other
 rooms' doors are never dodged into. Without any threat it still keeps him from sliding or
-cutting a corner onto plain spikes (`keep_off`). Not foreseen: shots not fired yet, other
-enemies' turns.
+cutting a corner onto plain spikes (`keep_off`). Not foreseen: other shots not fired yet,
+other enemies' turns.
 """
 
 from __future__ import annotations
 
 import math
+from collections import Counter
 
 import numpy as np
 
@@ -35,6 +37,7 @@ HORIZON = 24                # game updates looked ahead: enough to walk out of a
 COMMIT = 2                  # updates the move is held for before a follow-up (one decision)
 FUSE_MIN = 48               # updates: troll bombs went off at age 49 to 77 (58 logged)
 FUSE_MIN_OWN = 42           # the player's own at age 44-45 (46 logged)
+SHOT_SIZE = 5.0             # world units: a stone shooter's shot
 SHOT_MARGIN = 4.0           # extra world units around each kind of danger
 BODY_MARGIN = 5.0
 FIRE_MARGIN = 3.0
@@ -47,6 +50,9 @@ IFRAMES_PER_UPDATE = 2      # GetDamageCooldown falls by 2 per game update
 SPIKE_NEAR = 80.0           # world units to a spike tile's center: he slides about 29
 SPIKE_MARGINS = (4.0, 1.0)  # world units to stay off plain spikes: the first that leaves a way
 HITBOX = 0.7                # of the player's radius: how close he gets to obstacles
+TOUCH = 18.0                # world units beyond his own radius: a deal was taken at 26 or less
+MUZZLE = 45.0               # world units from a shooter that a new shot is taken for its own
+SAME_SHOT = 2               # times a shooter must have fired a shot the same way to foresee it
 FRIENDLY = 1 << 29          # EntityFlag.FLAG_FRIENDLY
 
 WALL_HUGGER = 218           # EntityType: rolls along walls and rocks, never leaving them
@@ -64,12 +70,63 @@ _AXES = ((1, 0), (0, 1), (-1, 0), (0, -1))
 class Dodger:
     def __init__(self) -> None:
         self.reset()
+        self.forget()
+
+    def forget(self) -> None:
+        """A new run: what he has seen of the shooters too."""
+        self._volleys: Counter = Counter()          # (type, var, sub, anim) -> volleys seen
+        # ... -> {velocity: [times seen, where it would have been at the animation's frame 0]}
+        self._shots: dict[tuple, dict[tuple, list]] = {}
 
     def reset(self) -> None:
         self._seen: dict[tuple, list[tuple[float, float]]] = {}   # (type, var, age) -> positions
         self._frame = -1
+        self._shot_at: list[tuple[float, float]] = []             # shots at the last `watch`
+        self._watched = -1
 
     # ------------------------------------------------------------------ main
+
+    def watch(self, world: World) -> None:
+        """Learn how the shooters that can't be killed fire: every step, fights included.
+
+        They fire at a fixed frame of an animation he can see (stone shooters at 14 to 15, every
+        28 updates; 720 logged shots), so the next shots are known once a volley winds up."""
+        frame, shots = int(world.raw.get("frame", 0)), world.raw.get("projectiles", [])
+        dt, seen = frame - self._watched, self._shot_at
+        self._watched, self._shot_at = frame, [(q["x"], q["y"]) for q in shots]
+        if not shots or not 0 < dt <= 4:
+            return
+        shooters = [n for n in world.raw.get("npcs", []) if _shooter(n)]
+        volleys = set()
+        for q in shots if shooters else ():
+            old = q["x"] - q["vx"] * dt, q["y"] - q["vy"] * dt
+            if any(math.dist(old, s) < 4 for s in seen):
+                continue                                      # not a new one
+            i, n = min(enumerate(shooters),
+                       key=lambda k: math.dist((k[1]["x"], k[1]["y"]), (q["x"], q["y"])))
+            if math.dist((n["x"], n["y"]), (q["x"], q["y"])) > MUZZLE:
+                continue
+            key, at = _firing(n), n["anim_frame"]
+            volleys.add((i, key))
+            v = round(q["vx"], 1), round(q["vy"], 1)
+            shot = self._shots.setdefault(key, {}).setdefault(v, [0, 0, 0.0, 0.0])
+            shot[:] = (shot[0] + 1, at, q["x"] - n["x"], q["y"] - n["y"])
+        self._volleys.update(key for _, key in volleys)
+
+    def _coming(self, world: World) -> list[tuple[np.ndarray, float, np.ndarray]]:
+        """The shots about to be fired: (track, radius, when they are there)."""
+        out = []
+        for n in world.raw.get("npcs", []) if self._shots else ():
+            key = _firing(n) if _shooter(n) else None
+            for v, (times, at, dx, dy) in self._shots.get(key, {}).items():
+                wait = at - n["anim_frame"]                   # updates until it is seen there
+                if wait <= 0 or times < SAME_SHOT or 2 * times < self._volleys[key]:
+                    continue                                  # fired, or aimed: never the same
+                t = (_T - wait)[:, None]
+                track = np.array([n["x"] + dx, n["y"] + dy]) + t * np.array(v)
+                fly = _flying(world, {"x": n["x"], "y": n["y"]}, track)
+                out.append((track, SHOT_SIZE + SHOT_MARGIN, fly & (_T >= wait - 1)))
+        return out
 
     def steer(self, world: World, move: int, door_idx: int | None = None,
               only_bombs: bool = False, keep_off: np.ndarray | None = None) -> int:
@@ -80,6 +137,9 @@ class Dodger:
         `keep_off`: (h, w) spike tiles he has no business on."""
         velocity = self._velocities(world)
         threats = self._threats(world, velocity, only_bombs)
+        coming = [] if only_bombs else self._coming(world)
+        if coming:
+            threats.append(_discs(coming))
         edges = _edges(world, keep_off)
         if not threats and not len(edges):
             return move
@@ -97,6 +157,31 @@ class Dodger:
             if safe.any():
                 return _closest(np.flatnonzero(safe), move)
         return move
+
+    def keep_away(self, world: World, move: int, things: list[tuple[float, float]]) -> int:
+        """The move to play instead of `move` so that he doesn't walk into `things` (what costs
+        something to touch). The same one unless he couldn't avoid touching one after it."""
+        p = world.player
+        reach = p.r + TOUCH
+        near = [t for t in things if reach < math.dist(t, (p.x, p.y)) < SPIKE_NEAR]
+        if not near:
+            return move
+        paths, left = _paths(world, None)
+        d = np.sqrt(((paths[..., None, :] - np.array(near)) ** 2).sum(-1)).min(-1)
+        off = ~(d < reach).any(-1)                            # (9, 9)
+        if off[move].any() or not off.any():
+            return move
+        # Of the others rather one that isn't hit, as far as it can be told.
+        size, clear = p.r, np.full(paths.shape[:3], np.inf)
+        for dist in self._threats(world, self._still(world), False):
+            clear = np.minimum(clear, dist(paths) - size)
+        good = off & ~(clear < 0).any(-1)
+        return _closest(np.flatnonzero((good if good.any() else off).any(1)), move)
+
+    @staticmethod
+    def _still(world: World) -> list[tuple[float, float]]:
+        """Velocities as reported (`_velocities` keeps track of positions between steps)."""
+        return [(n["vx"], n["vy"]) for n in world.raw.get("npcs", [])]
 
     @staticmethod
     def _avoid(world: World, move: int, threats: list, paths: np.ndarray,
@@ -211,6 +296,16 @@ class Dodger:
         if beams:
             out.append(_beams(beams))
         return out
+
+
+def _shooter(n: dict) -> bool:
+    """Something that can't be killed and stays where it is, but may shoot."""
+    return bool((n["type"] in HARMLESS or n.get("invinc")) and n.get("active") and "anim" in n
+                and "anim_frame" in n and math.hypot(n["vx"], n["vy"]) < 0.1)
+
+
+def _firing(n: dict) -> tuple:
+    return n["type"], n.get("var", 0), n.get("sub", 0), n["anim"]
 
 
 def _closest(safe: np.ndarray, move: int) -> int:
