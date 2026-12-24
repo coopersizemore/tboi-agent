@@ -17,7 +17,8 @@ from sim import room as R  # noqa: E402
 CFG = C.SimConfig(rock_density=(0.0, 0.0), pit_density=(0.0, 0.0), poop_density=(0.0, 0.0),
                   fire_density=(0.0, 0.0), spike_density=(0.0, 0.0), n_enemies=(1, 1),
                   shape_probs=(1.0,) + (0.0,) * 7, puddle_prob=0.0, corridor_prob=0.0,
-                  lake_prob=0.0, cling_prob=0.0, boss_prob=0.0, explosive_prob=0.0)
+                  lake_prob=0.0, cling_prob=0.0, boss_prob=0.0, explosive_prob=0.0,
+                  lob_prob=0.0, boss_lob_prob=0.0, guard_tear_hold=0.0)
 
 
 def hit_by(change, cfg=CFG) -> tuple[bool, str, int]:

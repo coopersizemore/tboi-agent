@@ -26,7 +26,8 @@ OPEN = C.SimConfig(rock_density=(0.0, 0.0), pit_density=(0.0, 0.0), door_prob=0.
                    dasher_prob=0.0, ambush_prob=0.0,
                    proc_boss_prob=0.0, proc_prob=0.0,
                    lake_prob=0.0, cling_prob=0.0, trig_prob=0.0, explode_walker_prob=0.0,
-                   spike_cycle_prob=0.0, explosive_prob=0.0)
+                   spike_cycle_prob=0.0, explosive_prob=0.0,
+                   guard_tear_hold=0.0, lob_prob=0.0, boss_lob_prob=0.0)
 E = S.MOVE.index("E")
 W = S.MOVE.index("W")
 
@@ -1506,16 +1507,21 @@ def test_stranded_shooters_can_be_shot_from_where_the_player_can_walk():
     assert seen > 20
 
 
-# --------------------------------------------------------------------------- off by default
+# --------------------------------------------------------------------------- on since v1.18
 
 HOLD = dataclasses.replace(OPEN, guard_tear_hold=12.0)
 LOBS = dataclasses.replace(OPEN, lob_prob=1.0, boss_lob_prob=1.0)
 
 
-def test_the_new_mechanics_are_off_by_default():
+def test_default_rooms_have_the_v118_mechanics_and_they_can_be_switched_off():
     d = C.SimConfig()
-    assert (d.guard_tear_hold, d.lob_prob, d.boss_lob_prob) == (0.0, 0.0, 0.0)
-    s, _ = jax.vmap(lambda k: reset(k, d))(jax.random.split(jax.random.PRNGKey(2), 64))
+    assert d.guard_tear_hold > 0
+    keys = jax.random.split(jax.random.PRNGKey(2), 256)
+    s, _ = jax.vmap(lambda k: reset(k, d))(keys)
+    assert int((s.en_lob & s.en_alive & s.en_boss).sum()) and int(
+        (s.en_lob & s.en_alive & ~s.en_boss).sum())
+    off = dataclasses.replace(d, lob_prob=0.0, boss_lob_prob=0.0)
+    s, _ = jax.vmap(lambda k: reset(k, off))(keys)
     assert not bool(s.en_lob.any())
 
 

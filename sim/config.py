@@ -269,7 +269,9 @@ class SimConfig:
     Ranges are (low, high), sampled uniformly per episode or per enemy.
     """
 
-    max_steps: int = 900               # decision steps (60 s) before truncation (big rooms)
+    # Ranges set from 2,150 logged fights in v1.18 (task T7; docs/spikes.md "The sim's ranges
+    # against real fights"): tougher bosses, fewer lasers, warnings from 6 updates, 120 s.
+    max_steps: int = 1800              # decision steps (120 s, the game evals' limit)
     # Real room-suite fights average 3.4 enemies and 1.3 projectiles on screen per step
     # (docs/spikes.md "first PPO policy in the game"); v1 had 2.2 and 0.2.
     n_enemies: tuple[int, int] = (1, 7)
@@ -290,14 +292,14 @@ class SimConfig:
     fire_delay: tuple[float, float] = (3.0, 16.0)   # MaxFireDelay
     shot_speed: tuple[float, float] = (0.6, 1.8)
     tear_range: tuple[float, float] = (150.0, 450.0)  # world units
-    damage: tuple[float, float] = (2.0, 10.0)
+    damage: tuple[float, float] = (2.5, 7.0)
     player_radius: tuple[float, float] = (8.0, 12.0)  # hitbox (Size 10 without items)
 
     # Inputs the sim doesn't model, randomized so the policy learns they don't matter
     # here (they're on every real step: docs/spikes.md "first PPO policy in the game").
     active_prob: float = 0.7           # holds an active item; charge 0..max, max 1..6
     boss_prob: float = 0.08            # per enemy: `is_boss`, with more HP
-    boss_hp_mult: tuple[float, float] = (3.0, 8.0)
+    boss_hp_mult: tuple[float, float] = (6.0, 24.0)
     # Logged bosses: size p50 13-80 by type (half 20+); 41% of their shots fired while moving.
     boss_radius: tuple[float, float] = (16.0, 36.0)
     boss_armed_prob: float = 0.85      # bosses that aren't shooters carry a gun
@@ -307,7 +309,7 @@ class SimConfig:
     # (runs p50 ~30-40 updates), attack states 45% (p50 ~40), airborne 8.5% (p50 14,
     # p90 48 updates), dashing >6 units/update 8% (p50 8, p90 34), minions spawned in
     # 68% of fights; speed and fire rate don't change with HP, so no HP phases.
-    boss_move_probs: tuple[float, ...] = (0.5, 0.65, 0.6, 0.45, 0.35, 0.35)  # BOSS_MOVES
+    boss_move_probs: tuple[float, ...] = (0.5, 0.65, 0.6, 0.45, 0.15, 0.35)  # BOSS_MOVES
     # Stomps (v1.11). Logged (Lil Blub, Daddy Long Legs, Mom's foot, Satan's foot, Monstro
     # II): collision class 0 in a STOMP/ATTACK state at floor height, near the player
     # (20-50 units) for 8-14 decision steps (p90 36), then tangible in the same state.
@@ -320,12 +322,12 @@ class SimConfig:
     boss_slam_air: tuple[float, float] = (14.0, 48.0)     # updates in the air
     boss_slam_aim_error: tuple[float, float] = (10.0, 60.0)
     boss_slam_range: tuple[float, float] = (200.0, 450.0)
-    boss_dash_speed: tuple[float, float] = (6.0, 13.0)
+    boss_dash_speed: tuple[float, float] = (6.0, 18.0)
     boss_dash_time: tuple[float, float] = (10.0, 36.0)   # updates; a wall ends it first
     boss_burst_volleys: tuple[int, int] = (2, 5)
     boss_burst_gap: tuple[float, float] = (8.0, 20.0)    # updates between burst volleys
-    boss_summon_n: tuple[int, int] = (1, 3)              # minions per summon
-    boss_summons: tuple[int, int] = (2, 6)               # minions per boss in all
+    boss_summon_n: tuple[int, int] = (2, 4)              # minions per summon
+    boss_summons: tuple[int, int] = (3, 10)              # minions per boss in all
     minion_hp: tuple[float, float] = (3.0, 10.0)
     minion_radius: tuple[float, float] = (8.0, 13.0)
     minion_fly_prob: float = 0.5                         # flies, else chasers
@@ -372,10 +374,10 @@ class SimConfig:
     chaser_speed: tuple[float, float] = (1.8, 4.5)  # world units per update
     fly_speed: tuple[float, float] = (2.0, 4.3)
     enemy_radius: tuple[float, float] = (8.0, 24.0)
-    enemy_hp: tuple[float, float] = (5.0, 25.0)
+    enemy_hp: tuple[float, float] = (5.0, 35.0)
     shot_period: tuple[float, float] = (30.0, 80.0)  # updates between volleys
-    telegraph: tuple[float, float] = (10.0, 16.0)    # updates `attacking` shows before a shot
-    proj_speed: tuple[float, float] = (5.0, 10.0)
+    telegraph: tuple[float, float] = (6.0, 18.0)     # updates `attacking` shows before a shot
+    proj_speed: tuple[float, float] = (4.5, 11.5)
     shot_pattern_probs: tuple[float, float, float] = (0.5, 0.3, 0.2)  # single, spread, ring
     spread_shots: tuple[int, int] = (2, 5)
     spread_angle: tuple[float, float] = (0.15, 0.5)   # radians between neighbors
@@ -421,11 +423,10 @@ class SimConfig:
     guard_open: tuple[float, float] = (30.0, 90.0)    # updates hurtable
     guard_closed: tuple[float, float] = (40.0, 150.0) # updates closed (NEAR: least closed time)
     guard_trigger: tuple[float, float] = (100.0, 220.0)  # NEAR: player distance that opens it
-    # Off (0) by default, not trained with yet (task T17): a tear at a closed NEAR guard keeps
+    # On since v1.18 (task T17; 0 = off): a tear at a closed NEAR guard keeps
     # it shut this many updates more. Logged Hosts within 240 units open at 0.4 per 100
-    # updates in the first 12 after a tear was at them, 1.0 from 12 to 34, 1.9 after that:
-    # suggested value 12.
-    guard_tear_hold: float = 0.0
+    # updates in the first 12 after a tear was at them, 1.0 from 12 to 34, 1.9 after that.
+    guard_tear_hold: float = 12.0
     # Rock corridors (v1.8): a share of 1x1 rooms is a maze of 1-tile corridors (no pits),
     # where each enemy is a Host (stationary shooter, NEAR guard) with corridor_host_prob,
     # spawned far from the player when it can be, so reaching a line of fire takes a path.
@@ -435,8 +436,8 @@ class SimConfig:
 
     # Lasers (v1.9). Shooters and armed movers (not bosses: they have the laser move) may
     # fire a laser instead of shots, on the same timer, with a longer telegraph.
-    laser_shooter_prob: float = 0.2
-    laser_armed_prob: float = 0.12
+    laser_shooter_prob: float = 0.06
+    laser_armed_prob: float = 0.04
     laser_time: tuple[float, float] = (20.0, 40.0)       # updates a laser lasts
     laser_telegraph: tuple[float, float] = (10.0, 30.0)  # attack state before it fires
     laser_cardinal_prob: float = 0.7   # per enemy: along the axis nearest the player
@@ -481,7 +482,7 @@ class SimConfig:
     # it (some also backward or all four ways) and stands while the beam lasts. Eyes and
     # Red Ghosts don't wait for that, so the timed lasers above stay.
     trig_prob: float = 0.12            # of non-boss shooters, chasers and wanderers
-    trig_laser_prob: float = 0.65      # beam, else shots along the axis
+    trig_laser_prob: float = 0.2       # beam, else shots along the axis
     trig_align: tuple[float, float] = (12.0, 30.0)
     trig_wind: tuple[float, float] = (10.0, 32.0)        # updates charging (beams: 16 up)
     trig_wind_laser_min: float = 16.0
@@ -503,7 +504,7 @@ class SimConfig:
     # Creep. Logged: on screen in 4.3% of steps, median 10 blobs (trails); by blob count
     # 64% damaging, 20% slowing, 16% slippery; blob size (radius) red ~9, others 16-40;
     # p90 life ~90-110 updates.
-    creep_enemy_prob: float = 0.12     # walking enemies that leave a creep trail
+    creep_enemy_prob: float = 0.25     # walking enemies that leave a creep trail
     creep_kind_probs: tuple[float, float, float] = (0.6, 0.25, 0.15)  # damage, slow, slip
     creep_trail_radius: tuple[float, float] = (9.0, 30.0)
     creep_life: tuple[float, float] = (40.0, 120.0)   # updates per trail blob
@@ -519,12 +520,12 @@ class SimConfig:
     spike_wave_prob: float = 0.3
 
     # Lobbed shots that explode where they come down (task T15: Gurgle, Roundy, some of Pin's
-    # and Boils'), off (0) by default, not trained with yet. Share of shooters and armed
+    # and Boils'), on since v1.18 (0 = off). Share of shooters and armed
     # enemies, and of bosses that shoot, whose shots are single lobbed ones. Logged (1,048
     # shots): 25 / 29 / 39 updates in the air, speed 2.9 / 4.7 / 7.0, thrown at the player,
     # over his head; the blast reaches as far as a troll bomb's and costs half a heart.
-    lob_prob: float = 0.0
-    boss_lob_prob: float = 0.0
+    lob_prob: float = 0.1
+    boss_lob_prob: float = 0.15
     lob_time: tuple[float, float] = (24.0, 40.0)      # updates in the air
     lob_speed: tuple[float, float] = (3.0, 7.0)
     # Explosive tears (v1.15; Ipecac, Dr. Fetus): shots explode where they end, and hurt the
