@@ -388,6 +388,17 @@ def test_three_books_and_his_own_active_back():
     assert sim.msg["player"]["active"] == 105
 
 
+def test_his_own_active_back_from_a_book_worth_almost_as_much():
+    # The D6 (7) for Book of Belial (6), the third book.
+    sim = BookSim(obs(player={**HEARTS, "active": 105, "active_max": 6}, stage=3,
+                      room_={"type": LIBRARY}, doors=BOSS_DOOR, pickups=[
+                          pickup(4, 2, 100, 65), pickup(7, 2, 100, 33), pickup(10, 2, 100, 34)]),
+                  {}, (3, 6))
+    _, out = _run(sim)
+    assert out and len(set(sim.seen) & {65, 33, 34}) == 3
+    assert sim.msg["player"]["active"] == 105
+
+
 def test_he_sleeps_once():
     bed = pickup(5, 4, 380, 0)
     sim = Sim(obs(player={"hearts": 1, "max_hearts": 8}, room_={"type": 18}, doors=BOSS_DOOR,

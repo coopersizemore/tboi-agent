@@ -611,6 +611,9 @@ class RoomController:
             "quest": pk.sub in policy.quest,
             "once": self.use is not None and self.use.once(world, pk.sub),
             "wanted": policy.wants(pk, s), "group": pk.group} for pk in items}
+        for pk, item in zip(items, seen.values(), strict=True) if len(seen) == len(items) else ():
+            if item["active"] and (pk.touched or pk.sub in self.touched_items):
+                item["old"] = True                   # he held it before
         if world.room_type == ROOM_LIBRARY and self.rooms is not None:
             c, had = self.rooms.conf["library"], self.touched_items | {held}
             books = frozenset(c["books"])
