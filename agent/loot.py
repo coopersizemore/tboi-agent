@@ -188,7 +188,7 @@ class Loot:
         return sorted(out, key=lambda f: (-f.net, f.tile))
 
     def _chests(self, view: World, stats: dict, bombs: int, spare: int) -> list[Find]:
-        grid, p = view.grid, view.player
+        grid = view.grid
         cost = off_limits(view, room_cost(view))
         # Fires and poop on the way are no obstacle: he shoots them. A red chest often stands
         # between four fires.

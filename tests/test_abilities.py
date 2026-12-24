@@ -527,6 +527,22 @@ def test_leaves_the_devil_room_for_the_trapdoor():
     assert (agent.goal.kind, agent.goal.slot) == ("door", 2)
 
 
+@pytest.mark.parametrize("finish", [True, False])
+def test_walks_into_the_big_chest_only_outside_evals(finish):
+    chest = pickup(9, 3, 340, 0)                     # sub 0, always: it reads as opened
+    sim = Sim(obs(room_={"type": 5}, stage=10, doors=[door(0, 20)], pickups=[chest]), {}, (4, 5))
+    act = agent_act(AgentController("play", finish=finish))
+    steps = play(sim, act, 300, lambda: math.dist((sim.x, sim.y), (chest["x"], chest["y"])) < 20)
+    assert (steps < 300) == finish
+
+
+def test_the_trapdoor_goes_before_the_big_chest():
+    agent = AgentController("play", finish=True)
+    agent.act(obs(room_={"type": 5}, cells={(7, 3): (17, 1, 0)}, stage=8, doors=[door(0, 20)],
+                  pickups=[pickup(9, 3, 340, 0)]), 1)
+    assert agent.goal.kind == "trapdoor"
+
+
 def test_gives_up_when_nothing_can_open_the_way():
     metal = {(9, r): (3, 1, 3) for r in range(1, 8)}
     sim = Sim(obs(player={"bombs": 5}, doors=[door(2, 2, cell=85)]), metal, (4, 4))

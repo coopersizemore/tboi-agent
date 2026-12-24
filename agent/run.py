@@ -55,7 +55,7 @@ def main(argv: list[str] | None = None) -> None:
         args.out = "data/takeover" if args.takeover else "data/agent"
     serve(args, AgentController(args.task, seed=args.seed,
                                 combat=combat_from_args(args, args.seed),
-                                abilities=not args.no_abilities),
+                                abilities=not args.no_abilities, finish=True),
           guard_seeds=eval_seeds() if args.takeover else None)
 
 

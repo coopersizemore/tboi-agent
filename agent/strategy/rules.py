@@ -209,6 +209,9 @@ def way_through(s: dict, options: list[Option]) -> tuple[int, str]:
     if s["type"] == ROOM_BOSS and s["clear"]:
         if trapdoor is not None:
             return trapdoor, "down"
+        finish = next((i for i, o in route if o.skill == "finish"), None)
+        if finish is not None:
+            return finish, "the run is won"
         if not s["waited"]:
             return wait, "trapdoor not open yet"
         # No trapdoor here (a Labyrinth floor's first boss): another boss room, else explore.
@@ -229,7 +232,7 @@ def phase_of(o: Option) -> str:
     """How much of the floor is still ahead if `o` is next on the way through: "save"
     (exploring), "boss" (the boss is next), "leave" (only the way down is left). Keys of
     room_controller.HEART_NEED."""
-    if o.skill == "trapdoor":
+    if o.skill in ("trapdoor", "finish"):
         return "leave"
     if o.skill == "goto" and o.args["type"] == ROOM_BOSS:
         return "leave" if o.args["clear"] else "boss"
