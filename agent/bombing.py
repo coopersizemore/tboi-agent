@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from agent.astar import COST_SHOOTABLE, INF, astar, distance_field
+from agent.astar import COST_FLOOR, COST_SHOOTABLE, INF, astar, distance_field
 from agent.navigation import avoid_spikes, direction_to_shoot
 from agent.world import World
 from bridge import schema as S
@@ -45,6 +45,13 @@ class Breach:
 def tnt_tiles(world: World) -> list[tuple[int, int]]:
     g = world.grid
     return [(c, r) for c, r in g.tiles_of_type(GRID_TNT) if g.has(c, r, "shootable")]
+
+
+def standing(world: World) -> list[tuple[int, int]]:
+    """Rocks a bomb would break that still stand."""
+    g = world.grid
+    rocks = np.isin(g.types, BREAKABLE) & (g.classes[..., CH["rock"]] > 0)
+    return [(int(c), int(r)) for r, c in zip(*np.nonzero(rocks), strict=True)]
 
 
 def tinted_rocks(world: World) -> list[tuple[int, int]]:
@@ -115,32 +122,38 @@ def bomb_spot(world: World, cost: np.ndarray, target: tuple[int, int],
 
 def plan_breach(world: World, cost: np.ndarray, goal: tuple[int, int],
                 bombs: int) -> Breach | None:
-    """How to open the way to `goal`: shoot a barrel next to the rock in the way if there is
-    one (free), else bomb it. One rock at a time; None if neither can help."""
+    """How to open the way to `goal`: shoot a barrel if what it sets off leaves fewer rocks in
+    the way (free), else bomb the first rock. One at a time; None if neither can help."""
     g, p = world.grid, world.player
     start = g.tile_of(p.x, p.y)
     rocks = np.isin(g.types, BREAKABLE) & (g.classes[..., CH["rock"]] > 0)
     through = avoid_spikes(g, cost).copy()
     through[rocks] = BREACH_COST
 
-    def first_rock(tile_cost) -> tuple[int, int] | None:
+    def in_the_way(tile_cost, solid) -> list[tuple[int, int]] | None:
         # Not diagonally between two rocks: he doesn't fit, and neither would be in the way.
-        path = astar(tile_cost, start, goal, corners=rocks)
-        return next((t for t in path or () if rocks[t[1], t[0]]), None)
+        path = astar(tile_cost, start, goal, corners=solid)
+        return None if path is None else [t for t in path if solid[t[1], t[0]]]
 
-    barrels = tnt_tiles(world)
-    if barrels:
-        # A longer way round is fine if a barrel opens it.
-        cheap = through.copy()
+    way = in_the_way(through, rocks)
+    best = None
+    for barrel, (walk, stand, shoot) in _shots(world, cost, start).items():
+        centers = blasts(world, g.center(*barrel))
+        opened, left = through.copy(), rocks.copy()
         for r, c in zip(*np.nonzero(rocks), strict=True):
-            if any(math.dist(g.center(c, r), g.center(*t)) <= BREAK_REACH for t in barrels):
-                cheap[r, c] = 1.0
-        rock = first_rock(cheap)
-        plan = _barrel(world, cost, start, rock) if rock else None
-        if plan is not None:
-            return plan
-    rock = first_rock(through)
-    return _bomb(world, cost, start, rock, bombs) if rock else None
+            if min(math.dist(g.center(c, r), b) for b in centers) <= BREAK_REACH:
+                opened[r, c], left[r, c] = COST_FLOOR, False
+        for b in centers:
+            c, r = g.tile_of(*b)
+            opened[r, c] = COST_FLOOR
+        # A longer way round is fine if a barrel opens it.
+        after = in_the_way(opened, left)
+        if after is not None and (way is None or len(after) < len(way)):
+            key = (len(after), walk, stand, barrel, shoot)
+            best = min(best, key) if best else key
+    if best is not None:
+        return Breach("tnt", *best[2:])
+    return _bomb(world, cost, start, way[0], bombs) if way else None
 
 
 def _bomb(world, cost, start, rock, bombs) -> Breach | None:
@@ -148,16 +161,16 @@ def _bomb(world, cost, start, rock, bombs) -> Breach | None:
     return Breach("bomb", spot, rock) if spot else None
 
 
-def _barrel(world, cost, start, rock) -> Breach | None:
+def _shots(world, cost, start) -> dict[tuple[int, int], tuple[float, tuple[int, int], int]]:
+    """Barrels he can shoot from out of reach of all they set off: (walk, from where, shot)."""
     g = world.grid
-    barrels = [t for t in tnt_tiles(world)
-               if math.dist(g.center(*t), g.center(*rock)) <= BREAK_REACH]
+    barrels = tnt_tiles(world)
     if not barrels:
-        return None
+        return {}
     field = walk_field(world, cost, start)
     solid = np.isfinite(cost) & (cost < COST_SHOOTABLE)
     pits = g.classes[..., CH["pit"]] > 0             # shots fly over them
-    best = None
+    out = {}
     for c0, r0 in barrels:
         centers = blasts(world, g.center(c0, r0))
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
@@ -167,9 +180,9 @@ def _barrel(world, cost, start, rock) -> Breach | None:
                     break
                 if (n >= TNT_STANDOFF and field[r, c] < INF
                         and min(math.dist(g.center(c, r), b) for b in centers) >= CLEAR_OF_BLAST):
-                    key = (field[r, c], (c, r), (c0, r0), direction_to_shoot(-dx, -dy))
-                    best = min(best, key) if best else key
-    return Breach("tnt", *best[1:]) if best else None
+                    key = (field[r, c], (c, r), direction_to_shoot(-dx, -dy))
+                    out[c0, r0] = min(out.get((c0, r0), key), key)
+    return out
 
 
 def own_bombs(world: World) -> list[dict]:

@@ -39,7 +39,15 @@ import numpy as np
 
 from agent.astar import COST_SHOOTABLE, INF, astar, distance_field, room_cost
 from agent.baseline_combat import BaselineCombat, walk_dist
-from agent.bombing import CLEAR_OF_BLAST, Breach, own_bombs, plan_breach, retreat
+from agent.bombing import (
+    CLEAR_OF_BLAST,
+    Breach,
+    own_bombs,
+    plan_breach,
+    retreat,
+    standing,
+    tnt_tiles,
+)
 from agent.dodge import HARMLESS, Dodger
 from agent.firing import aimed_shot, firing_spot
 from agent.item_values import ItemValues
@@ -332,7 +340,8 @@ class _RoomState:
     clear_fight: int = 0
     cleanup: int = 0
     push_slot: int | None = None
-    push_since: int = 0
+    push_since: int = 0                 # moved on while he isn't pushing: 40 steps of pushing
+    push_last: int = 0                  # last step on the way through the door
     wander_until: int = -1
     wander_move: tuple[int, int] = (0, 0)
     stall: tuple[int, float, float, float] | None = None   # combat watchdog (step, x, y, hp)
@@ -351,6 +360,7 @@ class _RoomState:
     bomb: _BombJob | None = None
     breach: Breach | None = None        # what is being done about the rocks in the way
     breach_steps: int = 0
+    breach_room: tuple | None = None    # the rocks and barrels it was planned for
     job: tuple | None = None            # the chest, block or way being opened: (goal's kind and
     #                                     tile, first step, keys or bombs held then)
     paid: int = 0                       # given to the machine; ...
@@ -1111,16 +1121,20 @@ class RoomController:
         a TNT barrel, or a bomb. None if nothing can be done."""
         st = self.state
         st.breach_steps += 1
-        plan = plan_breach(world, cost, tile,
-                           bombs_held(world.stats) if world.can_press else 0)
+        room = tile, tuple(standing(world)), tuple(tnt_tiles(world))
+        if st.breach is not None and room == st.breach_room:
+            # One plan until the rocks change. Made anew from where he stands, it flipped
+            # between a bomb and a barrel every 3 steps.
+            plan = st.breach
+        else:
+            plan = plan_breach(world, cost, tile,
+                               bombs_held(world.stats) if world.can_press else 0)
+            st.breach_room = room
         if plan is None or st.breach_steps > BREACH_LIMIT:
             st.breach = None
             return None
         if st.breach is None:
             self.counts["breach"] += 1
-        # Stick to the first plan while it stands: distances change as he walks.
-        elif (st.breach.kind, st.breach.target) == (plan.kind, plan.target):
-            plan = st.breach
         st.breach = plan
         if plan.kind == "bomb":
             out = self._bomb(world, cost, plan.stand, step)
@@ -1144,14 +1158,20 @@ class RoomController:
         col, row = door.idx % grid.w, door.idx // grid.w
         dx, dy = door.direction
         door_xy = grid.center(col, row)
+        inside = (col - dx, row - dy)
         if st.push_slot == slot:
+            # A fight or a coin can call him away from the doorway. That time isn't pushing: it
+            # counted once, and doors failed as soon as he set out for them again.
+            st.push_since += step - st.push_last - 1
+            st.push_last = step
             if step - st.push_since > PUSH_LIMIT:
                 st.push_slot = None
                 self.counts["door_failed"] += 1
                 return RoomOutput(0, 0, "navigate", "mid", "door_failed")
-            return RoomOutput(direction_to_move(door_xy[0] - p.x, door_xy[1] - p.y), 0,
-                              "navigate", "mid")
-        inside = (col - dx, row - dy)
+            if grid.tile_of(p.x, p.y) in (inside, (col, row)):
+                return RoomOutput(direction_to_move(door_xy[0] - p.x, door_xy[1] - p.y), 0,
+                                  "navigate", "mid")
+            st.push_since += 1                       # walking back to it
         if breach and st.push_slot is None:
             if astar(cost, grid.tile_of(p.x, p.y), inside, goal_ok_if_blocked=False) is None:
                 out = self._open_way(world, cost, inside, step)
@@ -1161,7 +1181,9 @@ class RoomController:
                 st.breach = None
         out = self._navigate(world, cost, inside, step, "navigate", arrive=14.0)
         if out.event == "arrived":
-            st.push_slot, st.push_since = slot, step
+            if st.push_slot != slot:
+                st.push_slot, st.push_since = slot, step
+            st.push_last = step
             out = RoomOutput(direction_to_move(door_xy[0] - p.x, door_xy[1] - p.y), 0,
                              "navigate", "mid")
         elif out.event == "no_path":

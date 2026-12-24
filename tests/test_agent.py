@@ -198,6 +198,26 @@ def test_room_controller_walks_to_door_then_pushes_through():
     assert out.event == "door_failed"
 
 
+def test_a_door_he_was_called_away_from_has_not_failed():
+    """v25's stuck runs YXCS 8MV4 and 30QQ 6HWF: he reached the doorway, left it for a coin or
+    a fight, and the door failed the moment he set out for it again, from across the room."""
+    rc = RoomController()
+    goal, doorway, away = Goal("door", slot=1), at(7, 1.1), at(11, 6)
+    w = world_of(**clear_room(player=doorway))
+    assert rc.act(w, goal, step=1).move == MOVE["N"]
+    w.update(raw_obs(**clear_room(player=away)))
+    out = rc.act(w, goal, step=100)
+    assert out.event is None and S.MOVE_VEC[out.move][0] < 0       # back to the doorway
+    w.update(raw_obs(**clear_room(player=doorway)))
+    pushes = 0
+    for step in range(101, 200):                    # a door that never lets him through
+        out = rc.act(w, goal, step=step)
+        if out.event:
+            break
+        pushes += out.move == MOVE["N"]
+    assert out.event == "door_failed" and 30 < pushes < 45
+
+
 def test_room_controller_shoots_poop_in_the_way():
     poop = {(c, r): (GRID_POOP, 0, COLL_SOLID) for c in range(1, W - 1) for r in (2,)}
     rc = RoomController()

@@ -383,6 +383,12 @@ def test_a_plan_for_every_corner_the_rocks_shut_off(cells, goal):
     assert plan is not None and plan.kind == "bomb" and plan.target in cells
 
 
+def test_his_last_bomb_opens_the_way():
+    sim = Sim(obs(player={"bombs": 1}, doors=[door(2, 2, cell=85)]), WALL, (4, 4))
+    play(sim, agent_act(breach_agent()), 400, until=lambda: sim.x > tile_center(12, 4)[0])
+    assert sim.x > tile_center(12, 4)[0] and min(sim.blast_dist) > 87
+
+
 def test_shoots_a_barrel_instead_of_spending_a_bomb():
     cells = {**WALL, (8, 4): TNT}
     for bombs in (0, 2):
@@ -390,6 +396,21 @@ def test_shoots_a_barrel_instead_of_spending_a_bomb():
         play(sim, agent_act(breach_agent()), 500, until=lambda s=sim: s.x > tile_center(12, 4)[0])
         assert sim.x > tile_center(12, 4)[0], "still behind the rocks"
         assert sim.msg["player"]["bombs"] == bombs and min(sim.blast_dist) > 87
+
+
+# v25's stuck run FBSZ V8MY, stage 3 (TASKS C12): a wall of rocks and TNT from top to bottom.
+FBSZ = {**{t: ROCK for t in ((6, 1), (6, 2), (5, 3), (7, 3), (6, 4), (8, 4), (7, 5), (9, 5),
+                             (8, 6), (7, 7), (8, 7))},
+        **{t: TNT for t in ((5, 2), (6, 3), (7, 4), (8, 5), (9, 6))},
+        **{t: PIT for t in ((1, 1), (13, 1), (1, 7), (13, 7))}, (7, 1): (5, 1, 3)}
+
+
+@pytest.mark.parametrize("bombs", [0, 1, 3])
+def test_gets_through_the_wall_that_stopped_v25(bombs):
+    sim = Sim(obs(player={"bombs": bombs}, doors=[door(2, 2, cell=85)]), FBSZ, (1, 4))
+    play(sim, agent_act(breach_agent()), 900, until=lambda: sim.x > tile_center(13, 4)[0])
+    assert sim.x > tile_center(13, 4)[0], "still behind the wall"
+    assert sim.blast_dist and min(sim.blast_dist) > 87
 
 
 def test_gives_up_when_nothing_can_open_the_way():
