@@ -346,7 +346,7 @@ Each decision step, classify the room into one mode. **Prefer direct API signals
 
 **Today's code is still the scripted v0:** explore all reachable normal rooms, then treasure room, then boss. Take every non-blocklisted item, skip devil and angel deals (since S6: §10.1.4), avoid curse rooms and intentional damage. These rules are now `RulesChooser` (`agent/strategy/rules.py`), the first chooser behind the interface below.
 
-**Errands (built 2026-12-22, offline only).** In cleared rooms v0 may leave its route for: a tinted rock, a secret-room wall, or a red heart in a room already left (`ScriptedStrategy._errands` lists them; at most `ERRAND_BUDGET` = 2,700 steps, 3 minutes, per floor). Mostly after exploring; hearts at once at 3 half hearts or less. When only unreachable doors are left, it tries them again and clears rocks. `FloorMap` keeps the last view of every room for this. Secret rooms are guessed from the visited rooms' walls (`agent/secrets.py`): a cell needs 3 touching rooms, at most 2 tries per floor, and one bomb is kept. The mod's hidden doors are filtered out of the map before any decision (`python -m tools.secret_eval` scores guesses against them). `--no-abilities` turns all of this and the button presses off; the room eval always runs without them, so its baselines stay valid.
+**Errands (built 2026-12-22; first real games 2026-12-24, `docs/spikes.md`).** In cleared rooms v0 may leave its route for: a tinted rock, a secret-room wall, or a red heart in a room already left (`ScriptedStrategy._errands` lists them; at most `ERRAND_BUDGET` = 2,700 steps, 3 minutes, per floor). Mostly after exploring; hearts at once at 3 half hearts or less. When only unreachable doors are left, it tries them again and clears rocks. `FloorMap` keeps the last view of every room for this. Secret rooms are guessed from the visited rooms' walls (`agent/secrets.py`): a cell needs 3 touching rooms, at most 2 tries per floor, and one bomb is kept. The mod's hidden doors are filtered out of the map before any decision (`python -m tools.secret_eval` scores guesses against them). `--no-abilities` turns all of this and the button presses off; the room eval always runs without them, so its baselines stay valid.
 
 **Interface (built 2026-12-22, S10; `agent/strategy/options.py`).** The bot lists the legal options, a chooser picks one, the bot carries it out:
 
@@ -414,8 +414,8 @@ What an item is worth depends on whether this bot can use it more than on its ge
 - **Built 2026-12-22 (S11), with the user's corrections of 2026-12-23.** `agent/config/item_values.toml` has all 721 items, 0-10, written from the descriptions alone. `agent/item_values.py` adjusts for the state (flying already, no space for hearts, nearly dead) and `ValueChooser` (`agent/strategy/rules.py`) decides: take what is worth 1 or more, reroll below 4, swap an active for one worth 2 more, take the best of a choose-one group. An unseen item counts as 4. The average over logged pedestals is 3.5 in treasure rooms and 5.2 after bosses. When to use an active stays in `use.toml`; one that isn't listed there is worth 1 at most, unless holding it helps (S15 lists strong ones that still need a skill). A one-use active (`once`) doesn't count as a swap: he uses it where he found it and takes the old one back. Void and Abyss work like rerolls, but Void waits while another active lies there, since it would set that off at every use. Combinations with what he already holds aren't looked at, since the held items aren't reported yet (§10.1.1).
 
 #### 10.1.4 High-level decisions
-- **Chests, and bombs and keys for pickups, built 2026-12-23 (S16), not yet tried in the game.** `agent/loot.py` lists per room (this one, or a cleared one as remembered) what a bomb or key could get him: `chest` (golden, old, eternal, mega with keys to spare; red unless one troll bomb could kill him), `stone` (bomb it), `reach` (bomb or shoot the way to pickups behind rocks, 2 bombs at most) and `block` (key blocks). It adds up everything the opening gives, in the points of `item_values.toml` and `shop.toml`, less what the bombs or keys are worth (`agent/config/loot.toml`). Keys for locked treasure rooms and a wanted shop are kept (`Shopping.spare_keys`), and one bomb is, unless a good item is at stake. With a golden key or bomb these cost nothing on that floor, so any gain is enough (user): also more secret walls, shopkeepers and the donation machine. Brown and wooden chests are walked into like pickups; spiked chests and mimics are walked around.
-- **Buying and deals, built 2026-12-23 (S6), not yet tried in the game.** `agent/shopping.py` turns everything with a price into facts, tries every set he can pay for (8 offers, 256 sets at most) and buys the first of the best one, then decides again. Numbers are in `agent/config/shop.toml`, in the points of `item_values.toml`: items by their value, hearts by how little health he has, a key or bomb more when something known needs one, minus a little per coin and much per container.
+- **Chests, and bombs and keys for pickups, built 2026-12-23 (S16); first real games 2026-12-24 (`docs/spikes.md`).** `agent/loot.py` lists per room (this one, or a cleared one as remembered) what a bomb or key could get him: `chest` (golden, old, eternal, mega with keys to spare; red unless one troll bomb could kill him), `stone` (bomb it), `reach` (bomb or shoot the way to pickups behind rocks, 2 bombs at most) and `block` (key blocks). It adds up everything the opening gives, in the points of `item_values.toml` and `shop.toml`, less what the bombs or keys are worth (`agent/config/loot.toml`). Keys for locked treasure rooms and a wanted shop are kept (`Shopping.spare_keys`), and one bomb is, unless a good item is at stake. With a golden key or bomb these cost nothing on that floor, so any gain is enough (user): also more secret walls, shopkeepers and the donation machine. Brown and wooden chests are walked into like pickups; spiked chests and mimics are walked around.
+- **Buying and deals, built 2026-12-23 (S6); first real games 2026-12-24: a shop heart and a devil deal (`docs/spikes.md`).** `agent/shopping.py` turns everything with a price into facts, tries every set he can pay for (8 offers, 256 sets at most) and buys the first of the best one, then decides again. Numbers are in `agent/config/shop.toml`, in the points of `item_values.toml`: items by their value, hearts by how little health he has, a key or bomb more when something known needs one, minus a little per coin and much per container.
   - *Paying with health* (user's decisions): 2 full hearts must be left, soul hearts included; 1 for an item worth 9-10; 3 from Depths on. Never for an item worth less than 5 [DEFAULT], nor for one he can't see. Price codes he pays are in `HEALTH_PRICES`; others (spikes, the soul) are left alone.
   - *Item or heart* (user): the best item worth 6+ first if he has more than 2 hearts, even where a lesser one would cost less health; otherwise hearts first.
   - *Going there:* errands `shop` and `deal`. An unseen shop with 5+ coins, or 3+ when missing red health, before the boss (at once when nearly dead). Up to Depths he explores until he has found the shop, before the boss and again before leaving the floor; a locked one only with a key the treasure room doesn't need. A devil or angel room always, once the boss is dead. Back to a seen one if it now offers at least 1.5 points.
@@ -423,7 +423,7 @@ What an item is worth depends on whether this bot can use it more than on its ge
   - *D6 on things for sale* (from the boss stage on): the new item comes at its own price (user), so only if he could pay the usual one. Poor items are rerolled rather than bought.
   - *Bombs* (user): a shopkeeper in the room he is in, secret rooms included, when a bomb is left over after one in reserve and one per tinted rock known. The donation machine when he has 1.5 hearts or less and is short of coins for a heart here, or for an item worth 8+ at most 8 coins out of reach. One try each, after buying.
   - Not built: giving to donation machines, black markets by trapdoor. Greed locks the room, so he is fought like anything else.
-- **Special rooms, machines and beggars, built 2026-12-23 (S14), not yet tried in the game.** `agent/rooms.py` says which rooms to go into, `agent/machines.py` what to give whom; numbers and the user's rules are in `agent/config/rooms.toml`, what the game does in `.claude/skills/isaac-game-knowledge/references/special-rooms.md`. They are errands before the boss or before leaving the floor.
+- **Special rooms, machines and beggars, built 2026-12-23 (S14); first real games 2026-12-24: a blood machine and sacrifice spikes (`docs/spikes.md`).** `agent/rooms.py` says which rooms to go into, `agent/machines.py` what to give whom; numbers and the user's rules are in `agent/config/rooms.toml`, what the game does in `.claude/skills/isaac-game-knowledge/references/special-rooms.md`. They are errands before the boss or before leaving the floor.
   - *Whole floor first* (user: more items, shorter fights): with 3+ hearts he explores every room before the boss. `[floor] explore_from = 99` turns it off. Floors get longer.
   - *Curse:* 2 hearts left after both doors, and 3 once the red hearts lying around are used. No other route or errand leads through one. *Sacrifice:* only with health for at least 6 uses, never an 8th. *Challenge:* 4+ hearts, or 3+ when out of bombs or keys; boss challenge and boss rush only with a teleport (card, pill or active), used once the waves start. *Library, vault:* spare keys; in the library he touches books until he has had 3 and takes his own active back. *Planetarium:* like a treasure room. *Arcade:* 20+ coins or 3+ bombs. *Bedroom:* 3+ bombs, and 2+ hearts missing or no red containers.
   - *From inside a secret room* he bombs through to a curse room (free entry), a challenge room, or a locked room he has no key for.
@@ -432,7 +432,7 @@ What an item is worth depends on whether this bot can use it more than on its ge
   - *Hidden from the bot now* (fair knowledge): miniboss rooms look like normal ones until visited, and walls inside secret rooms are walls.
   - Not built: entering crawl spaces and moving in them (needs a recording), what is under a bedroom's carpet, dice rooms, the crane (its prize isn't in the data), free uses while invincible.
 - **Item choices** (take, skip, reroll, buy, deal, swap the active) are options for the planner (§10), scored with the value table and the current build. Swap the active item only for a clear gain: 40 of 100 endless runs swapped away the D6 they started with, often for a quality-0 item. None could use it, because the mod blocks the button.
-- **Active items:** when to fire one is decided by the high level or the room controller, from the table's "when to use" entry; executing it is one button press ([VERIFY] that injected presses of the bomb, active and card buttons work). Only actives that need aiming or timing inside a fight go through the learned `use_active` head (§7.3 allowlist, extended by measured value).
+- **Active items:** when to fire one is decided by the high level or the room controller, from the table's "when to use" entry; executing it is one button press (injected presses of the bomb, active and card buttons work in the game, 2026-12-24). Only actives that need aiming or timing inside a fight go through the learned `use_active` head (§7.3 allowlist, extended by measured value).
 
 #### 10.1.5 Low level: adapt to effects, not names
 - **Observation:** a padded set of friendly entities (familiars and orbitals: relative position, velocity, radius, a blocks-shots flag, mask). It is a new array, so it bumps the schema and policies retrain. Add a build summary as appended player features (tears per shot, spread, homing strength, tears that wrap around the room, orbital count and radius); appended features let old policies load (§7.1). Extraction drops familiars today (`mod/extract.lua`).
@@ -482,7 +482,7 @@ Teach the low-level policy **generic** skills: dodging projectiles and contact e
 ### 11.6 Domain randomization (per episode)
 Projectile speed and size, enemy speeds, fire rates, emitter parameters, enemy counts and compositions, obstacle layouts, player stats (all five), weapon type (normal or charge), invincibility duration, and hit radius. Planned: item mechanic families (§10.1.5). Ranges start wide and are narrowed or validated with calibration data.
 
-### 11.7 Calibration and validation (`train/calibrate.py`)
+### 11.7 Calibration and validation (`train/calibrate.py`: not built, fits so far were one-off scripts, `docs/spikes.md`)
 - Fit player acceleration, friction and max speed, plus tear speed and lifetime as functions of stats, from logged real-game trajectories (`data/demos/`).
 - Fit real enemy projectile speed and size distributions, and use them to set randomization ranges (with margin).
 - **Validation:** the same policies, evaluated in the sim and in the real game, should **rank the same** on hit rate and clear rate. Track this correlation as policies change.
@@ -582,18 +582,28 @@ Every policy is compared against (a) the scripted baseline combat bot (M2) and (
 
 A single 10-seed run can't rank two policies: the same code scored 6/10 and 2/10. Compare at least 3 runs per policy with `python -m eval.aggregate` (Fisher exact test on success, permutation test on hits per room, per-seed table). Room suites are compared room by room instead (`eval/paired.py`, 2026-12-22): sign-flip test and 95% interval on the per-room differences. Against 11/30, a policy needs about 20/30 to be clearly better on success, so the room suite (§14.1) carries most of the comparison.
 
+**New scripted baselines** (2026-12-23, task C7; code `4239959`, mod 0.3.6, with the controller fixes C1-C5 and C9; 3 runs each). Use these for new comparisons; the table above is the old one.
+
+| Suite | Before | After | p | In `eval/baselines/` |
+|---|---|---|---|---|
+| Basement floors: left Basement 2 | 11/30 | 18/30 | 0.12 | `m2-scripted-v2/` |
+| `rooms`: cleared / hits per room | 140/147 / 0.92 | 145/147 / 0.80 | 0.25 / 0.35 | `rooms-scripted-v2/` |
+| `rooms-wide` without Mother (r040): cleared / hits per room | 142/177 / 1.65 | 149/177 / 1.69 | 0.23 (clears) | `rooms-wide-scripted-v2/` |
+
+With Mother, whom it reached for the first time and lost to 3 times out of 3, `rooms-wide` is 149/180 and 1.72. No single suite shows a clear gain.
+
 ### 14.4 Standard evals and the eval queue (2026-12-23)
 
-**Built:** the health budget (V1), the gauntlet (V2), same-seed evals (V3), the queue with its protocols and dashboard page (V8). Still a plan: late starts (V4), item trials (V5), the planner's tests (V7).
+**Built:** the health budget (V1), the gauntlet (V2), same-seed evals (V3), the queue with its protocols and dashboard page (V8). Still a plan: late starts (V4), item trials (V5), the offline review of the planner's choices (V7; its on/off test is the `strategy` protocol).
 
 **How evals run now.** There are one or two games, and evals, takeovers and test sessions compete for it. So:
 - *Two games can play at once* (`docs/two-games.md`): one runner, one job per open game. A job stays in the game that started it until it's interrupted. A verdict whose baseline is still playing is worked out when that finishes.
 - *One queue has the game* (`eval/evalq.py`, the dashboard's Queue page). It plays a frozen copy of the code, picks up where it stopped after an interruption, gets the game going again after a prompt, and says when it needs a person. "Give me the game after this run" frees it without losing anything.
-- *Three standard protocols* (`eval/protocols.toml`), each with its size and decision rule written down before it's played: room check (30 min), gauntlet (75 min), endless (up to 19 h). `candidate` runs all three and drops a policy that comes out clearly worse at any step, so most candidates cost two hours, not a day.
+- *Standard protocols* (`eval/protocols.toml`), each with its size and decision rule written down before it's played: room check (30 min), gauntlet (75 min), endless (up to 19 h), and `strategy` (up to 19 h; see below). `candidate` runs the first three and drops a policy that comes out clearly worse at any step, so most candidates cost two hours, not a day.
 - *Verdicts are computed, not eyeballed* (`eval/verdict.py`): better, worse, or no clear difference with the range the true one is likely in.
 - *Sizes come from a calculation* (`eval.power`), not from when somebody stopped the last one. 75 endless runs on shared seeds show a difference of about 0.6 stages; 50 show 0.7, 100 show 0.5 for another 6 hours. 40 gauntlets show about 0.9 rooms (resampling real rooms-wide rooms: v22 4.1 rooms of 8, v25 5.3).
 
-**The strategy layer in evals.** Full runs play with it by default (bombs, items, shops, special rooms: §10.1.4). A results row says so (`abilities`; none before 2026-12-23), and a verdict refuses to compare a side with it to one without, since that wouldn't be about the fighter. The queue's endless runs leave it off (`abilities = false`), as in v22's and v25's runs. To switch, play the baselines with it first. The planner's own test (V7) compares `--arm a=<policy> --arm b=<policy>+no-abilities`.
+**The strategy layer in evals.** Full runs play with it by default (bombs, items, shops, special rooms: §10.1.4). A results row says so (`abilities`; none before 2026-12-23), and a verdict refuses to compare a side with it to one without, since that wouldn't be about the fighter. The queue's endless runs leave it off (`abilities = false`), as in v22's and v25's runs. To switch, play the baselines with it first. The `strategy` protocol does that and tests the layer itself: it plays a fighter with the layer on the seeds of its own `endless` runs, played without it (`versus`), so it needs a fighter that has those: `python -m eval.evalq add strategy v25`. The two sides may be different code, so controller changes since the `endless` runs count too. The same test on one version of the code is `--arm a=<policy> --arm b=<policy>+no-abilities`.
 
 **When something new needs measuring,** add a `[[protocol]]`: the question it decides, a suite that exercises the new part, the one measure that decides, and a size from `eval.power`. The queue, the page and the verdicts then handle it. If the measure is new, add its judge to `eval/verdict.py`. Retire a suite when most of its rooms always come out the same, as rooms-wide's normal rooms do.
 
@@ -612,12 +622,12 @@ A single 10-seed run can't rank two policies: the same code scored 6/10 and 2/10
 
 | Part | Its line | Baseline (v22, `4239959`) |
 |---|---|---|
-| Fighter (seq policies) | Half hearts lost per fight, at a fixed mix of stages; boss fights apart | 0.44 normal, 1.55 boss |
+| Fighter | Half hearts lost per fight, at a fixed mix of stages; boss fights apart | 0.44 normal, 1.55 boss |
 | Controller | Half hearts lost outside fights, per 10 rooms | 0.29 |
 | Planner | Half hearts gained per floor, minus what its errands cost | 2.7 gained |
 | Everything together | Stage reached, rooms per run | 3.13; 47 |
 
-It separates the parts: between v22's two endless evals only the controller changed, and only its line moved much (0.60 → 0.29, p = 0.001; fights 0.46 → 0.44, p = 0.61).
+It separates the parts: between v22's two endless evals only the controller changed, and only its line moved much (0.60 → 0.29, p = 0.001; fights 0.46 → 0.44, p = 0.61). Between v22 and v25 on the same code only the fighter changed, and only its normal-fight line moved (0.44 → 0.35, p = 0.012; §16, v25).
 
 A survival model fitted to the logs (S12's run simulator) turns the lines into an expected stage. If the lines improve and the stage doesn't, the model is missing something, and that is worth knowing.
 
@@ -630,8 +640,7 @@ A survival model fitted to the logs (S12's run simulator) turns the lines into a
 | 2. Gauntlet (`gauntlet`) | 40 fixed runs of 8 rooms in the real game, health carried over, from 3 hearts: the sim's test, for real. Stages 1, 2, 2, 3, 4, 4, 5, then a boss on 5; 9 items on the way; rooms no other suite uses | about 75 min (estimate) | Not clearly worse in rooms cleared, paired by gauntlet |
 | 3. Endless (`endless`) | The seeds the default played, same controller code | 9-15 min a run, up to 75 | See "Deciding" |
 
-**Seq policies.**
-- *Same seeds:* `ppo-seq1` replays v25's 75 seeds. Only the encoder and policy code changed since v25's run, and older policies act the same under it, so v25's half needn't be played again.
+**Seq policies.** `ppo-seq1` was dropped at rung 0 (2026-12-23, task T2; §16, sim v1.15), so no game time is planned for it. For a later policy trained on sequences:
 - *Behaviour check:* does he take fewer risks when it matters? Share of fight steps within 1.5 tiles of an enemy, by health at the start of the fight. v22 already does this a little: 10.6% at 3 half hearts or less, 15.4% at 7 or more. Sequence training should lower both, and widen the gap. (Both are lines of the health budget.) If only the first room of a gauntlet improves, it learned something else.
 - *The gauntlet mirrors the sim's test,* so it also tells whether the sim ranks policies correctly (T7's question).
 
@@ -640,7 +649,7 @@ A survival model fitted to the logs (S12's run simulator) turns the lines into a
 **Planner.**
 1. *Offline first:* replay the logs through the decision log (S10). List what it would do differently, and read the 20 most costly differences by hand.
 2. *Does it work at all:* one session per new button press or errand, judged by its own count (hearts fetched, tinted rocks opened, D6 kept).
-3. *Two questions for one set of runs:* play each seed four ways, {v25, seq1} x {planner off, on}, in shuffled order. Every run then counts for both questions, and it shows whether they add up: a careful fighter may gain less from extra hearts. 25 seeds = 100 runs. Only after step 2, and only if seq1 passed rung 2; otherwise planner on against off with v25.
+3. *Does it get him further:* planner on against off with v25, the `strategy` protocol above, after step 2. (Planned as a 2 x 2 test with `ppo-seq1`, which was dropped before it got that far.)
 4. *What it costs:* hits on errands, time per floor, keys and bombs left. The planner's target of 2 more half hearts per floor is a 60% rise, which about 20 runs a side should show.
 
 **Charge items: item trials (V5).** The same 20 rooms, 3 times each, with and without the item; nothing else differs.
@@ -654,7 +663,7 @@ A survival model fitted to the logs (S12's run simulator) turns the lines into a
 **Deciding.**
 - Write down the main number, the number of runs and the looks *before* starting. For endless: 75 seeds, with looks at 25 (stop at p < 0.0005) and 50 (p < 0.014) and the last test at p < 0.045, which together keep false alarms at 5%. It also stops at 50 if the candidate isn't ahead: its chance of still ending up clearly better is about 3%. Past evals were stopped when the game was needed, which is fine for freeing the game but not for calling a winner.
 - *Adopt* when the part's own line improves and stage reached isn't worse. *Keep the default* when neither moves: several "not clearly better" adoptions in a row can drift.
-- Always also compare with a fixed reference (v22 until seq1 is decided).
+- Always also compare with a fixed reference (v22).
 - *Fresh rooms:* rooms-wide has judged every version since v13. Make the gauntlets from rooms it doesn't use, and draw new ones about every 5 adopted versions.
 
 ---
@@ -702,7 +711,7 @@ tboi-agent/
 ├── train/                        # JAX, Linux/WSL2
 │   ├── dataset.py                # demo sessions -> BC arrays (split by room visit)
 │   ├── augment.py                # mirror augmentation (NumPy/JAX)
-│   ├── bc.py, ppo.py, calibrate.py
+│   ├── bc.py, ppo.py             # calibrate.py: not built (§11.7)
 │   └── configs/                  # bc.toml, ...
 ├── eval/
 │   ├── suites/                   # room and floor suite definitions (basement.toml)
@@ -1016,8 +1025,10 @@ The v1.11 sim only had axis chargers: wander, then charge when lined up within ~
 
   v25 = v24's best + 1.2B steps on v1.14, everything else as in v24, so a difference is the mechanics'.
   **Sim, 1,024 rooms (clears / hits; v25, v24, v22):** v1.14 79.3% / 1.24, 76.7% / 1.41, 73.7% / 1.55; v1.13 81.8% / 1.15, 81.0% / 1.27, 77.7% / 1.46; one boss 74.0% / 1.73, 72.5% / 1.87, 67.3% / 2.09.
-  **Real game, rooms-wide (3 runs, all 60 rooms; `eval/baselines/rooms-wide-ppo-v25/`): not clearly better.** v25 151/180, bosses 20/36, 1.53 hits per room; v24 148 / 17 / 1.57; v22 147 / 17 / 1.59. Paired against v22: clears p = 0.54, hits p = 0.59; hits per boss room 3.17 → 2.83 (p = 0.044, one of six measures). The added mechanics' own hits barely moved: lasers 60 → 54, explosions 16 → 15. v25 is the default from 2026-12-23 (user's decision: at least level everywhere, best numbers); v22 stays the fixed reference for comparisons, and 100 floor runs of each on the same code decide whether it holds.
+  **Real game, rooms-wide (3 runs, all 60 rooms; `eval/baselines/rooms-wide-ppo-v25/`): not clearly better.** v25 151/180, bosses 20/36, 1.53 hits per room; v24 148 / 17 / 1.57; v22 147 / 17 / 1.59. Paired against v22: clears p = 0.54, hits p = 0.59; hits per boss room 3.17 → 2.83 (p = 0.044, one of six measures). The added mechanics' own hits barely moved: lasers 60 → 54, explosions 16 → 15. v25 is the default from 2026-12-23 (user's decision: at least level everywhere, best numbers); v22 stays the fixed reference for comparisons.
+  **Real game, random-seed floors: not clearly further** (2026-12-24, task T1; `eval/baselines/endless-ppo-v25/`). v25's 75 runs against v22's 53, same code (`4239959`), different seeds, no strategy layer: mean stage 3.48 vs 3.13 (p = 0.26, difference -0.2 to +0.9), stage 4 reached in 34 of 75 vs 19 of 53 (p = 0.36), stage 6 in 11 vs 5 (p = 0.43), stuck 3 vs 2. Half hearts lost per normal fight 0.35 vs 0.44 (p = 0.012, one of nine lines, so a hint), per boss fight 1.59 vs 1.55. No sign of being worse either: v25 stays the default.
   **v24 on random-seed floors** (28 of 100 seeds, stopped to free the game): mean stage 3.29, 12 of 28 reached stage 4, none stuck; v22's 100 runs 2.50, 15 of 100, 12 stuck (p = 0.004). The controller code changed in between, so this isn't the fighter alone.
+  **What the controller fixes did for v22** (C1-C5 and C9; 2026-12-23, task C6; `eval/baselines/endless-ppo-v22/`). 53 random seeds after them against the 100 before: mean stage 3.13 vs 2.50 (p = 0.007), stage 4 reached in 36% vs 15% (p = 0.004), stuck 4% vs 12%. The controller's share of the damage fell from 23% to 13%; fighting itself didn't change (0.45 vs 0.46 half hearts per normal fight, 1.55 vs 1.49 per boss fight). The earlier runs also lacked the Labyrinth boss-room fix, the later blocklist additions and the exploder table.
   **Held for its own test: training on a sequence of rooms with HP carried over.** It changes the episode length, the discount and what a hit costs all at once, so in v25 nobody could tell it from the mechanics; v23 showed that raising the price of hits alone costs clears. It should be judged on floors (`endless.toml`), not on single rooms.
 - **Sim v1.15: room sequences** (2026-12-23, tasks T2 and T6; first trained as `ppo-seq1-600m`, result below).
   - `seq_rooms = [3, 8]` in `[sim]`: on a clear the next room starts with the same health, stats and active item (one charge more). Death or the time limit ends the run. Between rooms he finds 1-4 half hearts with probability 0.14, as logged (`docs/spikes.md` "Health between fights"). The default (1, 1) is one room per episode, as before.
@@ -1055,7 +1066,7 @@ Builds §10. It doesn't depend on M6 and can start before it. Status and evidenc
 | Step | What | Done when |
 |---|---|---|
 | 1 | Decision log and the option/planner interface [S10], floor memory [S7], with v0's behavior as the first chooser | Same choices as v0 in replayed logs: **yes** (2026-12-22, all 523,885 steps of the 100-run endless eval) |
-| 2 | Mod command to press the bomb, active and card buttons [S1] | Works in the fake-game tests (yes, 2026-12-22) and once in the real game (not yet) |
+| 2 | Mod command to press the bomb, active and card buttons [S1] | Works in the fake-game tests (yes, 2026-12-22) and once in the real game (yes, 2026-12-24: all three buttons) |
 | 3 | Written item table (§10.1.3); take, skip or reroll with the D6; no junk swaps [S11, part of S2] | 100 runs: D6 kept unless the swap is better, and average quality of items taken goes up |
 | 4 | Hearts: go back for them, buy them, heal before the boss [S5, S6] | Health at floor start goes up |
 | 5 | Bombs on tinted rocks, blocked routes and secret rooms; cards and pills; special rooms [S3, S4, S9, rest of S2] | Each judged on its own number |
