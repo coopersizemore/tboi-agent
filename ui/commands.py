@@ -307,6 +307,15 @@ COMMANDS: list[Command] = [
             Param("stage", "--stage", "int", 4),
         ]),
     Command(
+        "fights", "What fights are made of", "Data",
+        "Enemy toughness and speed, shots, warnings and causes of hits in logged fights, normal "
+        "and boss rooms apart. The sim's side: Fights in the sim.",
+        module="eval.fights",
+        params=[
+            Param("sessions", None, "multi", [], source="sessions", required=True),
+            Param("json", "--json", "str", None, help="also write the measures to this file"),
+        ]),
+    Command(
         "budget", "Health budget", "Data",
         "Full runs split by who is responsible: health lost in fights (fighter), outside them "
         "(controller), found (planner). With vs: what changed, pair by pair on shared seeds.",
@@ -398,6 +407,19 @@ COMMANDS: list[Command] = [
                   help="don't save the table to eval/sim_evals/"),
         ],
         outputs="printed, and eval/sim_evals/<timestamp>.json (read by the ledger)"),
+    Command(
+        "sim_fights", "Fights in the sim (WSL2)", "Training",
+        "A policy's fights in fixed sim rooms, measured like the logged ones (What fights are "
+        "made of): toughness, speeds, shots, warnings, causes of hits.",
+        module="eval.sim_fights", side="wsl",
+        params=[
+            Param("policy", None, "str", None, required=True, help="run dir or .npz file"),
+            Param("rooms", "--rooms", "int", 768),
+            Param("max_steps", "--max-steps", "int", 1800, help="decisions per room, 15 a second"),
+            Param("set", "--set", "lines", "", repeat_flag=True,
+                  help="one sim.KEY=VALUE per line"),
+            Param("json", "--json", "str", None, help="also write the measures to this file"),
+        ]),
 
     # ---------------------------------------------------------------- dev
     Command("tests", "Tests", "Dev", "Run the test suite.", module="pytest",
