@@ -260,3 +260,13 @@ def test_takeover_terminal_command_and_record_mode_reset():
     assert not b.takeover
     shown = [r for r in b.take_pending() if r.get("name") == "show"]
     assert shown, "toggling takeover updates the on-screen status"
+
+
+def test_an_empty_line_pauses_the_status_line_only():
+    b = Bridge(mode="control")
+    parse_user_line(b, "\n")
+    assert b.quiet and not b.pending
+    parse_user_line(b, "giveitem c105")
+    assert b.quiet and len(b.pending) == 1
+    parse_user_line(b, "")
+    assert not b.quiet

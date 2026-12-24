@@ -239,6 +239,7 @@ class Bridge:
         self._hold = 0                 # key-free steps the human still owns
         self._human_acting = False     # the human acted on the last control step
         self.takeover_steps = 0
+        self.quiet = False                 # no status line in the terminal, to type in peace
         # Eval seeds that demos must not be recorded on (no train/eval leakage).
         self.guard_seeds = guard_seeds or {}
         self.eval_seed_hit: str | None = None
@@ -472,6 +473,9 @@ def parse_user_line(bridge: Bridge, line: str) -> bool:
     """Handle one line typed by the user. Returns False to quit."""
     line = line.strip()
     if not line:
+        bridge.quiet = not bridge.quiet
+        print("status line paused: type away, Enter on an empty line brings it back"
+              if bridge.quiet else "status line on")
         return True
     head, _, rest = line.partition(" ")
     if head == "quit":
@@ -495,6 +499,7 @@ def parse_user_line(bridge: Bridge, line: str) -> bool:
         pass
     else:
         bridge.queue_cmd("exec", command=line)
+        print(f"sent to the game: {line}")
     return True
 
 
@@ -540,7 +545,8 @@ def run_session(conn: LineConn, bridge: Bridge, user_lines: queue.Queue) -> bool
                 line += f" | takeover steps {bridge.takeover_steps}"
             if bridge.logger:
                 line += f" | logged {bridge.logger.steps}"
-            print(line)
+            if not bridge.quiet:
+                print(line)
             bridge.stats = Stats()
             last_report = now
     return True
@@ -588,6 +594,7 @@ def serve(args: argparse.Namespace, controller: Controller | None = None,
     listener = socket.create_server(("127.0.0.1", args.port))
     listener.settimeout(0.5)
     print(f"listening on 127.0.0.1:{args.port} (mode={args.mode}). Start a run in the game.")
+    print("To type a command, press Enter first: it pauses the status line.")
     running = True
     try:
         while running:
