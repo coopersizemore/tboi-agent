@@ -40,6 +40,7 @@ PICKUP_TRINKET, PICKUP_BED = 350, 380
 CHEST_BROWN, CHEST_STONE, CHEST_SPIKED, CHEST_ETERNAL, CHEST_MIMIC = 50, 51, 52, 53, 54
 CHEST_OLD, CHEST_WOODEN, CHEST_MEGA, CHEST_GOLDEN, CHEST_RED = 55, 56, 57, 60, 360
 CHESTS = frozenset({*range(50, 59), 60, 340, 360, 390})      # sub 0: opened
+BIG_CHEST = 340                # ends a won run; always sub 0
 TROLL_BOMBS = frozenset({3, 5, 6})                           # BombSubType, as a pickup
 UNLIMITED = 99                # keys or bombs with a golden one: free for the whole floor
 RED_HEART_SUBTYPES = frozenset({1, 2, 5, 9})   # full, half, double, scared

@@ -119,6 +119,29 @@ def test_eval_room_timeout_counts_as_stuck(tmp_path):
     assert ec.results[0]["outcome"] == "stuck"
 
 
+def test_a_won_run_ends_at_the_big_chest(tmp_path):
+    """The first win ever (12-24, Satan): the chest reads as opened, no trapdoor, and he walked
+    in and out of the room for 40 minutes."""
+    path = tmp_path / "s.toml"
+    path.write_text(SUITE.replace("seeds = []", 'seeds = ["AAAA BBBB"]'), encoding="utf-8")
+    ec = EvalController(Suite.load(path), tmp_path)
+    ec.act(raw_obs(), 1)
+    ec.on_event(started("XXXX YYYY"))
+    ec.on_event(started("AAAA BBBB"))
+    chest = {"price": 0, "var": 340, "shop": False, "sub": 0, "x": 320.0, "y": 280.0,
+             "options": 0, "wait": 0}
+    boss, side = raw_obs(mode="control", pickups=[chest]), raw_obs(mode="control", pickups=[])
+    boss["room"] |= {"type": 5, "clear": True, "stage": 10, "idx": 0, "list_idx": 0}
+    side["room"] |= {"type": 1, "clear": True, "stage": 10, "idx": 13, "list_idx": 20}
+    step = 0
+    for _ in range(20):                       # 5 steps in, 5 steps out
+        for msg in (boss, side):
+            for _ in range(5):
+                if not ec.results:
+                    ec.act(msg, step := step + 1)
+    assert [(r["outcome"], r["stage_reached"]) for r in ec.results] == [("success", 10)]
+
+
 def _write_run(path, rows, commit="abc1234"):
     path.mkdir()
     (path / "results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows),

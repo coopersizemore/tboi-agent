@@ -11,7 +11,8 @@
 
 Start the game (normal difficulty, any run in progress), then this. For each
 seed it runs `restart <character>` then `seed <seed>`, lets the scripted agent
-play, and stops at: success (reached `stop_stage`), death, timeout, or stuck.
+play, and stops at: success (reached `stop_stage`, or won: the big chest and no way
+further down), death, timeout, or stuck.
 Results go to eval/results/<timestamp>/: results.jsonl (one line per seed) and
 summary.md. A suite with `random_seeds = N` plays N fresh random seeds instead of
 its `seeds` list (needs mod >= 0.3.5 for `agent_seed`); results record each one.
@@ -39,6 +40,7 @@ from pathlib import Path
 
 from agent.controller import AgentController
 from agent.policy_combat import add_policy_args, combat_from_args
+from agent.world import BIG_CHEST, GRID_TRAPDOOR, World
 from bridge import schema as S
 from bridge.games import game_port
 from bridge.server import Controller, serve
@@ -46,6 +48,7 @@ from eval.suite_id import with_abilities
 from tools.provenance import git_rev
 
 SUITES = Path(__file__).parent / "suites"
+WON_STEPS = 75      # decision steps (5 s) with the big chest and no trapdoor: the run is won
 # The eval queue runs a frozen copy of the code, whose results belong in the repo.
 RESULTS = Path(os.environ.get("TBOI_RESULTS") or Path(__file__).parent / "results")
 
@@ -130,6 +133,13 @@ def fighter_label(agent: AgentController) -> str:
     return agent.low_level + ("" if agent.abilities else NO_ABILITIES)
 
 
+def won(world: World) -> bool:
+    """The last boss is dead: the big chest is there and no trapdoor leads on. He doesn't open
+    it, since the ending and its prompts stop the game until a key is pressed."""
+    return (world.room_clear and any(pk.var == BIG_CHEST for pk in world.pickups)
+            and not world.grid.tiles_of_type(GRID_TRAPDOOR))
+
+
 def same_seed(a: str, b: str) -> bool:
     return a.replace(" ", "").upper() == b.replace(" ", "").upper()
 
@@ -185,6 +195,7 @@ class EvalController(Controller):
         self.steps = 0
         self.room_id = None
         self.room_steps = 0
+        self.won_steps = 0
         self.stage = 0
         self.t0 = time.monotonic()
 
@@ -212,8 +223,12 @@ class EvalController(Controller):
         if w.room_id != self.room_id:
             self.room_id, self.room_steps = w.room_id, 0
         self.room_steps += 1
+        # Over all his visits: with nothing left to do he walks in and out of the room.
+        self.won_steps += won(w)
         if self.steps >= self.suite.max_steps:
             self._finish("timeout")
+        elif self.won_steps >= WON_STEPS:
+            self._finish("success")
         elif self.room_steps >= self.suite.room_steps:
             self._finish("stuck")
         return move, shoot
