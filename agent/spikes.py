@@ -173,14 +173,14 @@ def timed_path(clock: SpikeClock, cost: np.ndarray, solid: np.ndarray, start: Ti
                     if n not in windows:
                         continue
                     # Wait here for it to go down, if this one stays down that long.
-                    w = windows[n] + margin
-                    if t > w:
-                        w += 2 * PERIOD * math.ceil((t - w) / (2 * PERIOD))
-                    arrive = w + LAUNCH + per
+                    go = windows[n] + margin
+                    if t > go:
+                        go += 2 * PERIOD * math.ceil((t - go) / (2 * PERIOD))
+                    arrive = go + LAUNCH + per
                     if (not stays_down(windows.get(tile), t, arrive + margin)
-                            or not stays_down(windows[n], w - margin, arrive + margin + dwell)):
+                            or not stays_down(windows[n], go - margin, arrive + margin + dwell)):
                         continue
-                    push(arrive, n, nd, i, w)
+                    push(arrive, n, nd, i, go)
                     continue
                 push(arrive, n, nd, i, t)
             elif cyc[nr][nc]:

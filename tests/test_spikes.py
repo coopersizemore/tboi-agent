@@ -10,7 +10,7 @@ import pytest
 
 from agent.physics import VEL_TO_DISP, predict
 from agent.room_controller import GUARDED_LIMIT, Goal, RoomController
-from agent.spikes import OVERDUE, PERIOD, SpikeClock
+from agent.spikes import OVERDUE, PERIOD, SpikeClock, timed_path
 from agent.world import World
 from bridge import schema as S
 from tests.fixtures import (
@@ -230,6 +230,20 @@ def test_waits_on_the_spikes_for_a_wave_slower_than_he_is(start, speed):
                      speed=speed)
     assert room.run(Goal(), until=(9, 6)) is not None
     assert room.hits == []
+
+
+def test_a_wait_does_not_lose_the_edge_of_the_grid():
+    """12-24: a route ran past the right edge, through an open door, and ended the eval."""
+    rng = np.random.default_rng(0)
+    for _ in range(300):
+        mask = rng.random((4, 5)) < 0.7
+        clock = SpikeClock(mask, rng.random(mask.shape) < 0.5, 0)
+        clock.known[:] = True
+        clock.since[:] = rng.integers(0, PERIOD, mask.shape)
+        clock.tick(PERIOD, False)
+        route = timed_path(clock, np.ones(mask.shape), np.zeros(mask.shape, bool), (0, 0), (4, 3),
+                           1.0)
+        assert route is None or route[-1][0] == (4, 3)
 
 
 def test_crosses_to_a_plate():
