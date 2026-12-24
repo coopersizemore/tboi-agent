@@ -63,6 +63,7 @@ from agent.use_items import health, red_missing
 from agent.world import (
     BEDROOMS,
     GRID_TRAPDOOR,
+    LAST_TREASURE_STAGE,
     PICKUP_HEART,
     ROOM_BLACK_MARKET,
     ROOM_BOSS,
@@ -71,6 +72,7 @@ from agent.world import (
     ROOM_ERROR,
     ROOM_PLANETARIUM,
     ROOM_SACRIFICE,
+    ROOM_SECRET,
     ROOM_SHOP,
     ROOM_TREASURE,
     SECRET_TYPES,
@@ -156,14 +158,17 @@ class ScriptedStrategy:
             "health": health(stats), **{k: int(stats.get(k, 0)) for k in STATS},
             "bombs": bombs_held(stats), "keys": keys_held(stats),
             "found_boss": any(m.type == ROOM_BOSS for m in known),
-            "found_treasure": any(m.type == ROOM_TREASURE for m in known),
+            # Down there he left the boss door to look for one, 3 runs of 3, and died (12-24).
+            "found_treasure": (world.stage > LAST_TREASURE_STAGE
+                               or any(m.type == ROOM_TREASURE for m in known)),
             "want_shop": (self.shopping is not None
                           and world.stage <= self.shopping.conf["look"]["last_stage"]
                           and not any(m.type == ROOM_SHOP for m in known)),
             "explore": step - self.floor_start < EXPLORE_BUDGET,
             "waited": bool(timer and timer[0] == here and step - timer[1] >= TRAPDOOR_WAIT),
             "secret_tries": len(self.walls),
-            "explore_all": self.rooms is not None and self.rooms.explore_all(stats)}
+            "explore_all": (self.rooms is not None and world.stage <= LAST_TREASURE_STAGE
+                            and self.rooms.explore_all(stats))}
         way = options[way_through(state, options)[0]]
         phase = state["phase"] = phase_of(way)
         if (way.skill == "wait" and world.room_type == ROOM_BOSS and world.room_clear
@@ -350,10 +355,13 @@ class ScriptedStrategy:
 
     def _secret(self, world: World, first_hop, dist) -> list[Option]:
         dist, out = {world.room_id: 0, **dist}, []
+        # A floor has one secret room. What may be left is the super secret one, which touches
+        # a single room.
+        found = any(m.type == ROOM_SECRET for m in world.floor.rooms.values())
         for cand in candidates(world.floor):         # sorted: most rooms touching first
             if len(out) >= SECRETS_LISTED:
                 break
-            if cand.cell in self.walls:
+            if cand.cell in self.walls or found and cand.touching > 1:
                 continue
             for wall in sorted(cand.walls, key=lambda w: dist.get(w.room, INF)):
                 view = self._view(world, wall.room) if wall.room in dist else None

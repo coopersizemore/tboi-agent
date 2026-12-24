@@ -116,6 +116,8 @@ class Rooms:
         """Uses of the spikes still ahead, all in all, hearts picked up in between; 0 if that
         doesn't make it worth it."""
         c = self.conf["sacrifice"]
+        if s.get("soul", 0) and used + 1 < c["least"]:
+            return 0                                 # the spikes would take those first (12-24)
         left = max(0, c["uses"] - used)
         # What is lost of the soul hearts doesn't come back; what is lost of the red does.
         n = 0

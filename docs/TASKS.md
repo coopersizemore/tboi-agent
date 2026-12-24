@@ -51,6 +51,7 @@ Last full review: 2026-12-22.
 | C9 | Cross spikes only for an item of quality 2+, with 3+ hearts, red + soul (user's rule, 12-22; `[spikes]` in `items.toml`) | 7 of the 8 plain-spike hits in cleared rooms were such crossings, allowed for any item above 2 hearts | Spike hits in cleared rooms, and quality of what they bought | built | dodge session, 12-22 |
 | C10 | Tell red poop from normal poop | 3 hits in cleared rooms; the mod doesn't send the grid variant | Red poop hits | todo, with the next mod change | |
 | C12 | Bomb a way through when rocks block the only path to unexplored rooms or the boss | v25's first stuck run (FBSZ V8MY, stage 3): 3 bombs in hand, a rock wall across the room, the door given up after one step, then idle until the time limit (`docs/spikes.md`) | Stuck runs; doors given up while holding bombs | built, 12-23: S4 did not open that wall (it flipped between two plans, and missed the chain of barrels); fixed. v25's other two stuck runs were doors failed by a timer that ran on after he left the doorway; fixed too (`docs/spikes.md`). Left: see it in the game (H3) | v25 session, 12-23 |
+| C13 | Standing next to plain spikes to open a chest, he was pushed onto them | Game 2, stage 6, room 25: 1 heart, in `cleanup` (12-24) | Hits from plain spikes in cleared rooms | todo | |
 
 ## 2. Strategy: health and resources (no training)
 
@@ -71,6 +72,7 @@ The design is P and SPEC §10; the order of work is the M7 table in SPEC §16.
 | S11 | Written item table: take, skip, reroll, swap (P) | D6 never used; 40 of 100 runs swapped it away, often for a quality-0 item | D6 kept, average quality of items taken | todo, after S10; the D6 part needs S1 | |
 | S12 | Run simulator to tune the planner's weights (P) | A basic version matched real survival, but no script for it was found | Tuned weights beat hand-set ones in the real game | todo, after S3-S6 | |
 | S13 | Hide what a player couldn't see under Curse of the Blind: the pedestal's real item id is in the logs [VERIFY] | Same principle as D4; matters once S11 picks by item | – | todo, with S11 | |
+| S19 | What seeing the whole floor costs him: `eval.full_clear`, also in the full-run report (user, 12-24) | 6 floors of game 2: net -1.3 half hearts per floor, no deaths. From stage 7 on he looked for a treasure room that isn't there: 3 runs of 3 died, fixed (`docs/spikes.md`) | Health on entering the boss room, items, stage reached, with `explore_from` at 6 against 99 | report built, 12-24. Next: full runs with the strategy layer to feed it | v25 session, 12-24 |
 
 ## 3. Training and the sim
 

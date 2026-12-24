@@ -9,7 +9,7 @@ import numpy as np
 
 from agent.astar import COST_SHOOTABLE, INF, astar
 from agent.physics import FRICTION, VEL_TO_DISP, predict
-from agent.spikes import MARGINS, SpikeClock, timed_path, way_off
+from agent.spikes import LAUNCH, MARGINS, SpikeClock, timed_path, way_off
 from agent.world import World
 from bridge import schema as S
 from bridge.encode import GRID_TNT
@@ -267,7 +267,8 @@ class Navigator:
         return self.cross(world, cost, step)
 
     def cross(self, world: World, cost: np.ndarray, step: int) -> NavResult:
-        """Keep walking the committed crossing: straight along the tiles, never stopping."""
+        """Keep walking the committed crossing: straight along the tiles, stopping only
+        while the next one is still up."""
         grid, clock, p = world.grid, world.spike_clock, world.player
         cur = grid.tile_of(p.x, p.y)
         if clock is None or not grid.inside(*cur):
@@ -289,7 +290,8 @@ class Navigator:
         c, r = self.crossing[0]
         if not self.escaping and cur != (c, r) and clock.up[r, c]:
             due = clock.windows().get((c, r))
-            if due is not None and due - clock.now <= AHEAD:     # early: a moment's pause
+            if due is not None and (due - clock.now <= AHEAD     # early: a moment's pause
+                                    or clock.down(cur, clock.now, due + LAUNCH)):    # planned
                 return NavResult(brake_to(world, *grid.center(*cur)), "moving")
             self.crossing = []                                   # not what was planned
             if clock.cycling[cur[1], cur[0]]:

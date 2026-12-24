@@ -293,6 +293,12 @@ COMMANDS: list[Command] = [
         ],
         outputs="<first results dir, of vs if given>/run_report.md"),
     Command(
+        "full_clear", "Cost of full clears", "Data",
+        "Health lost, won back and items found in the rooms he still explored once he knew "
+        "the boss room, the treasure room and the shop. Takes evals and played sessions.",
+        module="eval.full_clear",
+        params=[Param("sources", None, "multi", [], source="evals", required=True)]),
+    Command(
         "budget", "Health budget", "Data",
         "Full runs split by who is responsible: health lost in fights (fighter), outside them "
         "(controller), found (planner). With vs: what changed, pair by pair on shared seeds.",

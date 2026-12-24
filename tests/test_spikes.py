@@ -213,6 +213,25 @@ def test_crossing_survives_a_wrong_speed_estimate(name, pace):
     assert room.hits == []
 
 
+# Depths II, 12-24: a wave of 12 updates a tile, slower than he walks, too long to cross in one
+# go. {tile: (first flip after he came in, state before it)}
+SLOW_WAVE = {(9, 4): (34, UP), (10, 4): (46, UP), (10, 3): (58, UP), (11, 3): (10, DOWN),
+             (12, 3): (22, DOWN), (12, 4): (34, DOWN), (12, 5): (46, DOWN), (12, 6): (58, DOWN),
+             (11, 6): (10, UP), (10, 6): (22, UP)}
+SLOW_ROCKS = [(c, r) for r, cols in enumerate((
+    range(8, 13), range(8, 14), (8, 9, 13), (11, 13), (8, 9, 10, 11, 13), (8, 13),
+    range(9, 14)), 1) for c in cols]
+
+
+@pytest.mark.parametrize("speed", [0.8, 1.0, 1.4, 1.8])
+@pytest.mark.parametrize("start", [(2, 4), (6, 2), (7, 4)])
+def test_waits_on_the_spikes_for_a_wave_slower_than_he_is(start, speed):
+    room = SpikeRoom(SLOW_WAVE, rocks=SLOW_ROCKS, plate=(9, 6), clear=False, start=start,
+                     speed=speed)
+    assert room.run(Goal(), until=(9, 6)) is not None
+    assert room.hits == []
+
+
 def test_crosses_to_a_plate():
     room = SpikeRoom(strip([6, 7]), plate=(10, 4), clear=False)
     assert room.run(Goal(), until=(10, 4)) is not None

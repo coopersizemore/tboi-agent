@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -65,6 +66,12 @@ class Sim:
 
     def blow(self, x, y):
         self.blast_dist.append(math.dist((x, y), (self.x, self.y)))
+        at = round((x - G0[0]) / 40), round((y - G0[1]) / 40)
+        for dc, dr in ((1, 0), (-1, 0), (0, 1), (0, -1)):    # a rock fills the gap behind it
+            rock, pit = (at[0] + dc, at[1] + dr), (at[0] + 2 * dc, at[1] + 2 * dr)
+            if (self.cells.get(rock, (0,))[0] in bombing.BREAKABLE
+                    and self.cells.get(pit, (0,))[0] == 7):
+                self.cells[pit] = (7, 2, 0)
         for t in list(self.cells):
             if t in self.cells and math.dist(tile_center(*t), (x, y)) <= 75:
                 kind = self.cells[t][0]
@@ -413,6 +420,19 @@ def test_gets_through_the_wall_that_stopped_v25(bombs):
     assert sim.blast_dist and min(sim.blast_dist) > 87
 
 
+def test_a_rock_fills_the_gap_behind_it():
+    """The user, 12-24: a bomb next to a rock next to a gap one tile wide makes a bridge."""
+    gap = {(9, r): PIT for r in range(1, 8)}
+    sim = Sim(obs(player={"bombs": 1}, doors=[door(2, 2, cell=85)]), {**gap, (8, 2): ROCK},
+              (3, 4))
+    play(sim, agent_act(breach_agent()), 500, until=lambda: sim.x > tile_center(12, 4)[0])
+    assert sim.x > tile_center(12, 4)[0] and min(sim.blast_dist) > 87
+    wide = {**gap, **{(10, r): PIT for r in range(1, 8)}, (8, 2): ROCK}
+    sim = Sim(obs(player={"bombs": 1}, doors=[door(2, 2, cell=85)]), wide, (3, 4))
+    play(sim, agent_act(breach_agent()), 100)
+    assert not sim.blast_dist                               # two wide: no use
+
+
 def test_leaves_the_devil_room_for_the_trapdoor():
     """First real deal (12-24): the way back called the boss room an ordinary one, so nothing
     was left to do on the floor and he stood in the devil room for 6 minutes."""
@@ -484,6 +504,19 @@ def test_bombs_the_secret_wall_and_goes_in():
     for s in range(step, step + 20):
         sim.step(*agent_act(agent)(sim.obs(), s))
     assert agent.goal.kind == "door" and agent.goal.target_room == 99
+
+
+@pytest.mark.parametrize("player", [{"bombs": 5}, {"bombs": 1, "golden_bomb": True}])
+def test_no_more_guesses_once_the_secret_room_is_found(player):
+    for found in (False, True):
+        agent, m = plus_shape()
+        m["player"].update(player)
+        if found:
+            old = agent.world.floor.rooms[8]
+            agent.world.floor.rooms[50] = replace(old, list_idx=50, type=7, origin=(1, 1))
+        agent.act(m, 1)
+        # With a golden bomb he goes on looking for the super secret room: not in a cell like this.
+        assert (agent.goal.why == "secret" and agent.goal.aim == (6, 6)) == (not found)
 
 
 def test_a_wrong_wall_is_not_bombed_twice_and_one_bomb_is_kept():

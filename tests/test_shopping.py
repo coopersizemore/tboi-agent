@@ -239,9 +239,10 @@ def _shop_with(player, stock=(), keeper=False, machine=False, type_=2):
 
 
 @pytest.mark.parametrize("player,kw,why", [
-    ({"bombs": 2}, {"keeper": True}, "keeper"),
-    ({"bombs": 1}, {"keeper": True}, ""),                          # none to spare
-    ({"bombs": 2}, {"keeper": True, "type_": 7}, "keeper"),        # a secret room's
+    ({"bombs": 10}, {"keeper": True}, "keeper"),
+    ({"bombs": 1, "golden_bomb": True}, {"keeper": True}, "keeper"),
+    ({"bombs": 9}, {"keeper": True}, ""),                          # better uses for them
+    ({"bombs": 10}, {"keeper": True, "type_": 7}, "keeper"),       # a secret room's
     ({"bombs": 1, "hearts": 2}, {"machine": True, "stock": [pickup(5, 4, HEART, RED, price=3)]},
      "machine"),
     ({"bombs": 1, "hearts": 5}, {"machine": True, "stock": [pickup(5, 4, HEART, RED, price=3)]},
@@ -261,10 +262,10 @@ def test_what_he_bombs_in_a_shop(player, kw, why):
 
 def test_bombs_a_shopkeeper_once_without_stepping_on_the_goods():
     row = [pickup(c, 4, ITEM, POOR, price=-1) for c in (4, 6, 8, 10)]
-    _, msg = _shop_with({"bombs": 4}, row, keeper=True)
+    _, msg = _shop_with({"bombs": 12}, row, keeper=True)
     sim, agent = ShopSim(msg, (7, 7)), AgentController("play")
     left = play(sim, agent_act(agent), 900, lambda: sim.y < G0[1] + 30)
-    assert msg["player"]["bombs"] == 3 and not sim.touched and left < 900
+    assert msg["player"]["bombs"] == 11 and not sim.touched and left < 900
     assert min(sim.blast_dist) > 90
 
 

@@ -137,12 +137,18 @@ def test_boss_rush_only_with_a_way_out():
 
 
 def test_sacrifices_need_health_for_six():
-    s = {"hearts": 12, "max_hearts": 12, "soul": 4}
+    s = {"hearts": 16, "max_hearts": 16}
     assert Rooms().sacrifices(s, 0, 0) == 6
     assert Rooms().sacrifices(s, 2, 0) == 7                  # and never an eighth
     assert Rooms().sacrifices(s, 0, 7) == 0
     assert Rooms().sacrifices({"hearts": 6, "max_hearts": 6}, 0, 0) == 0
     assert Rooms().sacrifices({"hearts": 6, "max_hearts": 6}, 0, 5) == 1
+
+
+def test_soul_hearts_are_not_for_the_spikes():
+    s = {"hearts": 20, "max_hearts": 20, "soul": 2}
+    assert Rooms().sacrifices(s, 0, 0) == 0 and Rooms().sacrifices(s, 2, 0) == 0
+    assert Rooms().sacrifices(s, 0, 5) > 0                   # one more and he has the reward
 
 
 def test_the_room_errand_comes_before_the_boss():
@@ -329,6 +335,23 @@ def test_seven_sacrifices_and_no_more():
     assert out and sim.hurt == 7 and agent.strategy.taps[1] == 7
 
 
+def test_waiting_on_the_spikes_is_not_being_stuck():
+    class Slow(SlotSim):
+        """Like the game: keys work a step late, and a hit protects for 2 s."""
+        keys = (0, 0, ())
+
+        def step(self, *a):
+            n = self.hurt
+            super().step(*self.keys)
+            self.keys = a
+            if self.hurt > n:
+                self.next = self.frame + 120
+    sim = Slow(obs(player={"hearts": 20, "max_hearts": 20}, room_={"type": SACRIFICE},
+                   doors=BOSS_DOOR, stage=3, slots=[]), SPIKES, (4, 5))
+    _, out = _run(sim, 1500)
+    assert out and sim.hurt == 7
+
+
 def test_no_sacrifice_without_the_health():
     sim = SlotSim(obs(player=HEARTS, room_={"type": SACRIFICE}, doors=BOSS_DOOR, stage=3,
                       slots=[]), SPIKES, (4, 5))
@@ -409,3 +432,13 @@ def test_he_teleports_out_of_the_waves(kind, stage, hearts, press):
     agent.act(obs(player={**HEARTS, "hearts": hearts, "card": 31}, stage=stage,
                   room_={"type": kind, "ambush": True}, clear=False, npcs=[npc(3, 3)]), 1)
     assert (agent.presses() == ["pillcard"]) is press
+
+
+@pytest.mark.parametrize("abilities", [True, False])
+def test_no_treasure_hunt_where_there_is_no_treasure_room(abilities):
+    """Womb, 3 of v25's runs: he had seen the boss door, went on exploring and died there."""
+    for stage, slot in ((6, 0), (7, 2)):
+        agent = AgentController("play", abilities=abilities)
+        agent.act(obs(player={"hearts": 12, "max_hearts": 12}, stage=stage,
+                      doors=[door(0, 60, cell=CELL - 13), door(2, 50, 5, cell=CELL + 1)]), 1)
+        assert (agent.goal.kind, agent.goal.slot) == ("door", slot)

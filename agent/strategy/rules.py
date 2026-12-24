@@ -7,7 +7,7 @@ the shop have been found, then treasure, boss, trapdoor. Errands come before tha
     secret   the most likely secret room wall, before the boss
     shop     before the boss, or right away when nearly dead
     deal     a devil or angel room, as soon as the boss is dead
-    keeper   a shopkeeper in this room, with a bomb to spare
+    keeper   a shopkeeper in this room, with bombs to burn
     machine  the donation machine in this room, for a heart or item it would pay for
     chest, stone, reach, block   chests, and pickups behind rocks or key blocks (agent/loot.py):
              those in this room at once, others before the boss; if worth the bombs or keys
@@ -32,6 +32,7 @@ URGENT_HEALTH = 3       # half hearts: fetch a known heart before anything else
 SECRET_TOUCHING = 3     # known rooms next to a cell worth a bomb: the first guess was right 62%
                         # of the time in 186 logged floors, 25% with fewer (tools/secret_eval.py)
 SECRET_TRIES = 2        # wrong walls bombed per floor
+KEEPER_BOMBS = 10       # a shopkeeper gives a few coins: only with plenty (a golden one is)
 SECRET_RESERVE = 1      # bombs kept back for blocked ways and tinted rocks
 LAST_BOMB = 3.0         # points a pickup must gain him to spend that one on it (a good item)
 
@@ -77,7 +78,7 @@ class RulesChooser:
         picks = [first("tinted", in_room),
                  *(loot(e, in_room) for e in ("chest", "stone", "reach", "block")),
                  first("machine", lambda a: a["wanted"]),
-                 first("keeper") if s["bombs"] > SECRET_RESERVE + rocks else None,
+                 first("keeper") if s["bombs"] >= KEEPER_BOMBS else None,
                  first("deal", lambda a: a["wanted"])]
         if s["health"] <= URGENT_HEALTH:
             picks += [hearts, shop]

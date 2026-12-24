@@ -101,7 +101,8 @@ def timed_path(clock: SpikeClock, cost: np.ndarray, solid: np.ndarray, start: Ti
                shootable_cost: float = 6.0) -> list[tuple[Tile, float]] | None:
     """Earliest-arrival route as [(tile, update it is left for)], or None.
 
-    Waiting is allowed on floor only. `solid`: tiles never to enter (permanent
+    Waiting is allowed on floor, and on a spike tile that stays down until the next one is
+    (a wave slower than he walks). `solid`: tiles never to enter (permanent
     spikes, and on/off ones stuck up). The first entry is `start`; an entry's time
     is when the walk toward that tile's center begins. 4-connected, so a crossing
     never clips the corner of a neighboring tile.
@@ -169,6 +170,17 @@ def timed_path(clock: SpikeClock, cost: np.ndarray, solid: np.ndarray, start: Ti
                     continue
                 if cyc[nr][nc] and not stays_down(windows.get(n), t - margin,
                                                   arrive + margin + dwell):
+                    if n not in windows:
+                        continue
+                    # Wait here for it to go down, if this one stays down that long.
+                    w = windows[n] + margin
+                    if t > w:
+                        w += 2 * PERIOD * math.ceil((t - w) / (2 * PERIOD))
+                    arrive = w + LAUNCH + per
+                    if (not stays_down(windows.get(tile), t, arrive + margin)
+                            or not stays_down(windows[n], w - margin, arrive + margin + dwell)):
+                        continue
+                    push(arrive, n, nd, i, w)
                     continue
                 push(arrive, n, nd, i, t)
             elif cyc[nr][nc]:

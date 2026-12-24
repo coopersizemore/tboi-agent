@@ -463,3 +463,19 @@ One run of 2.5 floors with v25 (`data/agent/20261224-003922-p8125`), after a sho
 - **A deal room's door back calls the boss room type 1, not 5.** The floor map took that over, lost the boss room and its trapdoor, and he stood idle for 5,400 steps. A visited room now keeps its own type.
 - **`giveitem` while he still holds up a picked item:** the queued item lands afterwards and replaces it (the D6 became Teleport!). Wait for the animation.
 - **Coins pile up:** 45 at the end, while he gave 6 half hearts to a blood machine because hearts lay around (they gave most of it back).
+
+**What the user saw in a longer run (`20261224-013602-p8125`, stages 1-6), and what was behind it:**
+- **Sacrifice spikes take soul hearts first:** 10 → 8 → 6 half hearts of soul, red untouched. He now stays off them while he has any, except for the step that brings the reward (the 6th).
+- **He gave up after 2 of 6 sacrifices:** he overshot the center to and fro through the 2 s of invincibility, and navigation called that stuck. He now brakes on the tile.
+- **Bombed a wall after the secret room was found:** the list of guesses never looked. A golden bomb still goes on for the super secret room.
+- **Shopkeepers:** bombed with as few as 3 bombs. Now from 10 bombs on, or with a golden one.
+- **Bridges:** a bomb throws a rock into the gap straight behind it. Over all logged bombs: filled 2 of 2 when rock and gap were in line with the bomb, 0 of 9 otherwise. A filled gap is grid type 7, state 2, collision 0. He now plans for it (pickups, blocked doors). [VERIFY] his own first one.
+- **Retracting spikes in a wave slower than he walks** (stage 6, 10 tiles, 12 updates a tile, he takes 5): no route without a wait on the spikes, so he went untimed and lost a heart. Now he may wait on a tile that stays down until the next one does.
+- Not fixed: pushed onto plain spikes while opening a chest right next to them (1 heart, C13).
+
+## What full clears cost (12-24, `eval.full_clear`)
+
+Rooms he still went into for the first time after he knew boss room, treasure room and shop:
+- **Game 2 with the strategy layer, 6 floors, 21 extra rooms:** 0.43 half hearts lost by hits per room, 0.33 spent on purpose, 0.38 gained, 0.10 items. Net -1.3 per floor, and -0.7 walking back. No deaths. Far too few to judge.
+- **v25's 75 endless runs** can't be compared: without the strategy layer he goes straight to the boss, so stages 1-6 have no extra rooms at all.
+- **But from stage 7 on he did keep exploring, for a treasure room that doesn't exist there:** 3 runs had seen the boss door, went into 19 more rooms (1.79 lost, 0.37 gained per room) and died, all 3. Fixed: from stage 7 on he goes to the boss, also with the strategy layer. This changes the bot in the eval queue's endless runs too, only for runs that get to stage 7 (5 of v25's 75).

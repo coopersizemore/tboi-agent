@@ -55,6 +55,7 @@ from agent.machines import held as amount
 from agent.navigation import (
     Navigator,
     avoid_spikes,
+    brake_to,
     crosses_spikes,
     direction_to_move,
     direction_to_shoot,
@@ -1013,6 +1014,10 @@ class RoomController:
         """Stand on the spikes until they have hurt him once."""
         if self.state.paid:
             return RoomOutput(0, 0, "tap", "mid", "tap_done")
+        if world.grid.tile_of(world.player.x, world.player.y) == goal.tile:
+            # Still invincible from the last time. Not up to `nav`: it went to and fro over the
+            # center until it called that stuck (12-24). The job's time limit ends it.
+            return RoomOutput(brake_to(world, *world.grid.center(*goal.tile)), 0, "tap", "mid")
         out = self._navigate(world, cost, goal.tile, step, "tap", arrive=6.0)
         out.event = "tap_failed" if out.event in ("no_path", "stuck") else None
         return out

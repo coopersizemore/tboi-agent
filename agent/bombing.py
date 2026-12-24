@@ -123,7 +123,8 @@ def bomb_spot(world: World, cost: np.ndarray, target: tuple[int, int],
 def plan_breach(world: World, cost: np.ndarray, goal: tuple[int, int],
                 bombs: int) -> Breach | None:
     """How to open the way to `goal`: shoot a barrel if what it sets off leaves fewer rocks in
-    the way (free), else bomb the first rock. One at a time; None if neither can help."""
+    the way (free), else bomb the first rock, or one that fills a gap. One at a time; None if
+    nothing can help."""
     g, p = world.grid, world.player
     start = g.tile_of(p.x, p.y)
     rocks = np.isin(g.types, BREAKABLE) & (g.classes[..., CH["rock"]] > 0)
@@ -153,6 +154,8 @@ def plan_breach(world: World, cost: np.ndarray, goal: tuple[int, int],
             best = min(best, key) if best else key
     if best is not None:
         return Breach("tnt", *best[2:])
+    if way is None:                                  # rocks aren't all that is in the way
+        return _bridge(world, cost, start, goal) if bombs > 0 else None
     return _bomb(world, cost, start, way[0], bombs) if way else None
 
 
@@ -183,6 +186,40 @@ def _shots(world, cost, start) -> dict[tuple[int, int], tuple[float, tuple[int, 
                     key = (field[r, c], (c, r), direction_to_shoot(-dx, -dy))
                     out[c0, r0] = min(out.get((c0, r0), key), key)
     return out
+
+
+def bridged(world: World, stand: tuple[int, int]) -> list[tuple[int, int]]:
+    """Pits that a bomb on `stand` fills: a rock it breaks falls into the gap right behind it.
+    Seen 2 out of 2 times; never (0 of 9) into a gap that wasn't straight behind the rock."""
+    g, (c, r), out = world.grid, stand, []
+    for dc, dr in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        rock, pit = (c + dc, r + dr), (c + 2 * dc, r + 2 * dr)
+        if (g.inside(*pit) and g.has(*pit, "pit") and g.has(*rock, "rock")
+                and g.types[rock[1], rock[0]] in BREAKABLE):
+            out.append(pit)
+    return out
+
+
+def _bridge(world: World, cost: np.ndarray, start: tuple[int, int],
+            goal: tuple[int, int]) -> Breach | None:
+    """The nearest place for one bomb that fills a gap on the way to `goal`."""
+    g = world.grid
+    field, best = walk_field(world, cost, start), None
+    for rock in standing(world):
+        for dc, dr in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            c, r = stand = rock[0] - dc, rock[1] - dr
+            if (not g.inside(c, r) or field[r, c] == INF or g.has(c, r, "door_open")
+                    or (rock[0] + dc, rock[1] + dr) not in bridged(world, stand)):
+                continue
+            opened, at = avoid_spikes(g, cost).copy(), g.center(c, r)
+            for x, y in [*bridged(world, stand), *(t for t in standing(world) if any(
+                    math.dist(g.center(*t), b) <= BREAK_REACH for b in blasts(world, at)))]:
+                opened[y, x] = COST_FLOOR
+            if (astar(opened, start, goal) is not None
+                    and retreat(world, cost, stand, at) is not None):
+                key = (field[r, c], stand, rock)
+                best = min(best, key) if best else key
+    return Breach("bomb", *best[1:]) if best else None
 
 
 def own_bombs(world: World) -> list[dict]:

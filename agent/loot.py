@@ -28,6 +28,7 @@ from agent.bombing import (
     BREAKABLE,
     blasts,
     bomb_spot,
+    bridged,
     plan_breach,
     walk_field,
 )
@@ -241,6 +242,12 @@ class Loot:
             return out
         # Quick look first: what no bomb or key could free is not worth planning for.
         rock = np.isin(grid.types, BREAKABLE) | (grid.types == GRID_TNT)
+        pit, beside = grid.classes[..., CH["pit"]] > 0, np.zeros_like(rock)
+        beside[1:] |= rock[:-1]
+        beside[:-1] |= rock[1:]
+        beside[:, 1:] |= rock[:, :-1]
+        beside[:, :-1] |= rock[:, 1:]
+        rock |= pit & beside                         # a rock may fill the gap next to it
         best = [None if not any_.any() else _reach(_without(view, _tiles(any_)))
                 for any_ in (rock if bombs else rock & False, grid.types == GRID_LOCK)]
         for i, tile in list(shut.items())[:MAX_SHUT]:
@@ -282,7 +289,7 @@ def _without(view: World, tiles) -> World:
     types, classes = g.types.copy(), g.classes.copy()
     for c, r in tiles:
         types[r, c] = 0
-        classes[r, c, [CH["rock"], CH["shootable"], CH["wall"]]] = 0
+        classes[r, c, [CH["rock"], CH["shootable"], CH["wall"], CH["pit"]]] = 0
     out.grid = replace(g, types=types, classes=classes)
     return out
 
@@ -305,7 +312,8 @@ def _bomb_way(view: World, tile: tuple[int, int], most: int):
         rocks = _tiles(np.isin(g.types, BREAKABLE) | (g.types == GRID_TNT))
         gone = [(c, r) for c, r in rocks
                 if min(math.dist(g.center(c, r), b) for b in centers) <= BREAK_REACH]
-        view = _without(view, gone)
+        filled = bridged(view, plan.stand) if plan.kind == "bomb" else []
+        view = _without(view, gone + filled)
         if _reach(view)[tile[1], tile[0]] < INF:
             return view, "reach", n, None, None
     return None

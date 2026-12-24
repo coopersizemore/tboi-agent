@@ -16,6 +16,7 @@ left = 4               # health he must have after both doors
 left_healed = 6        # ... and once he has picked up the red hearts lying around
 
 [sacrifice]
+# Red hearts only: with soul or black hearts he stays off, except for the last step to `least`.
 use = 2                # per step on the spikes, soul hearts first
 left = 4               # never below this
 uses = 7               # the 8th gives troll bombs

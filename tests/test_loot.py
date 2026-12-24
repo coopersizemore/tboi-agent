@@ -197,6 +197,15 @@ def test_things_together_are_worth_a_bomb_that_none_is_alone():
     assert len(sim.blast_dist) == 1 and sim.taken == [COIN] * 3 and out
 
 
+def test_a_bomb_makes_a_bridge_to_a_pickup():
+    cells = {(3, r): PIT for r in range(1, 8)}
+    item = [pickup(1, 4, ITEM, 7)]
+    sim, _, out = _visit({"bombs": 2}, item, {**cells, (4, 5): ROCK})
+    assert sim.taken == [ITEM] and len(sim.blast_dist) == 1 and out
+    sim, _, out = _visit({"bombs": 2}, item, cells)          # no rock to fill it with
+    assert not sim.taken and not sim.blast_dist and out
+
+
 def test_two_bombs_at_most_and_only_if_worth_both():
     layers = {(c, r): ROCK for r in (3, 5, 7) for c in range(1, 14)}
     for rows, n in (((3,), 1), ((3, 5), 2), ((3, 5, 7), None)):

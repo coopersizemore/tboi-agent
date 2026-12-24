@@ -40,7 +40,15 @@ from pathlib import Path
 import numpy as np
 
 from agent.damage import classify
-from agent.world import GRID_PRESSURE_PLATE, PICKUP_COIN, PLATE_PRESSED, ROOM_BOSS
+from agent.world import (
+    GRID_PRESSURE_PLATE,
+    LAST_TREASURE_STAGE,
+    PICKUP_COIN,
+    PLATE_PRESSED,
+    ROOM_BOSS,
+    ROOM_SHOP,
+    ROOM_TREASURE,
+)
 from bridge.encode import ENTITY_FIREPLACE, GRID_SPIKES_ONOFF
 from eval.aggregate import fisher_p, perm_p, wilson
 from eval.run_eval import same_seed
@@ -48,7 +56,7 @@ from eval.triage import _hit, find_session, read_results
 from ui.analysis import ROOM_NAMES, src_name
 
 CACHE = ".run_report.json"
-VERSION = 2
+VERSION = 3
 WORKERS = 3                     # few and low priority: the game may be running an eval
 GRID_SPIKES = 8                 # enums.lua GridEntityType
 COIN_STICKY = 6                 # enums.lua CoinSubType
@@ -63,6 +71,7 @@ AREA_TEXT = {"plate": "Plate room, only unhurtable enemies", "cleared": "Room al
              "puzzle": "Walking to a plate (`puzzle`)",
              "boss": "Boss rooms", "normal": "Normal rooms"}
 N_PERM = 5000
+GOALS = frozenset((ROOM_BOSS, ROOM_TREASURE, ROOM_SHOP))    # the rooms worth finding on a floor
 
 
 # --------------------------------------------------------------------------- one run
@@ -87,6 +96,10 @@ class Visit:
     sticky_steps: int = 0        # collecting right next to a sticky nickel
     modes: Counter = field(default_factory=Counter)
     alive: list[str] = field(default_factory=list)      # active enemies at the last step
+    found: bool = False          # boss, treasure room and shop all known by the end of it
+    gained: float = 0.0          # half hearts
+    spent: float = 0.0           # ... lost on purpose: sacrifices, a curse room's door
+    items: int = 0               # collectibles gained
 
 
 @dataclass
@@ -112,9 +125,12 @@ class RunLog:
     arm: str = ""                # which setup played it (evals with several)
     outcome: str = ""            # from results.jsonl
     stage: int = 0
+    # Room types seen on the current floor, doors included.
+    known: list = field(default_factory=lambda: [0, set()], repr=False)
 
     def to_json(self) -> dict:       # not asdict(): it breaks Counters
-        return {**vars(self), "modes": dict(self.modes), "areas": dict(self.areas),
+        return {**{k: v for k, v in vars(self).items() if k != "known"},
+                "modes": dict(self.modes), "areas": dict(self.areas),
                 "gained": dict(self.gained),
                 "visits": [{**vars(v), "modes": dict(v.modes)} for v in self.visits],
                 "hits": [vars(h) for h in self.hits]}
@@ -175,6 +191,7 @@ def walk_run(records: list[dict]) -> RunLog | None:
     mode = ""                            # of the bot's last step; "" while it isn't playing
     active: list[dict] = []
     health: float | None = None          # at the bot's last step
+    items: int | None = None
     for rec in records:
         m = rec["msg"]
         t = m.get("t")
@@ -199,9 +216,14 @@ def walk_run(records: list[dict]) -> RunLog | None:
                 now = _health(obs["player"])
                 if health is not None and now > health:
                     run.gained[run.visits[-1].stage] += now - health
+                    run.visits[-1].gained += now - health
                 health = now
+                n = obs["player"].get("n_items")
+                if n is not None:
+                    run.visits[-1].items += max(0, n - (n if items is None else items))
+                    items = n
             elif "eval" not in dbg:
-                health = None                # someone else played: not the bot's gain
+                health = items = None        # someone else played: not the bot's gain
         elif t == "event" and m.get("name") == "damage" and mode and run.visits:
             _damage(run, m, obs, mode, plate, clear)
     return run if run.steps else None
@@ -215,6 +237,11 @@ def _step(run: RunLog, obs: dict, active: list[dict], mode: str, plate: bool,
     if v is None or (v.stage, v.room) != key:
         v = Visit(*key, int(room.get("type", 1)), clear, _health(p))
         run.visits.append(v)
+    if run.known[0] != v.stage:
+        run.known = [v.stage, set()]
+    if not v.found:
+        run.known[1].update((v.type, *(d.get("target_type") for d in room.get("doors") or ())))
+        v.found = (GOALS if v.stage <= LAST_TREASURE_STAGE else {ROOM_BOSS}) <= run.known[1]
     run.steps += 1
     run.modes[mode] += 1
     run.areas[area_of(plate, mode, clear, v.type)] += 1
@@ -243,6 +270,7 @@ def _step(run: RunLog, obs: dict, active: list[dict], mode: str, plate: bool,
 def _damage(run: RunLog, ev: dict, obs: dict, mode: str, plate: bool, clear: bool) -> None:
     rt = int(obs["room"].get("type", 1))
     if classify(int(ev.get("flags", 0)), rt, ev.get("source_type")) != "hit":
+        run.visits[-1].spent += float(ev.get("amount", 1))
         return
     h = _hit(ev, obs, {})
     v = run.visits[-1]
@@ -253,21 +281,25 @@ def _damage(run: RunLog, ev: dict, obs: dict, mode: str, plate: bool, clear: boo
 # --------------------------------------------------------------------------- a session
 
 def _run_lines(session: Path) -> Iterator[list[str]]:
-    """The raw log's lines, one batch per run. Tolerates a truncated tail."""
+    """The raw log's lines, one batch per run. Tolerates a truncated tail. A session that
+    joined a run already going has no start: then all of it is one run."""
     batch: list[str] = []
+    head: list[str] | None = []
     try:
         with gzip.open(session / "raw.jsonl.gz", "rt", encoding="utf-8") as f:
             for line in f:
                 if '"game_started"' in line and _starts_run(line):
                     if batch:
                         yield batch
-                    batch = [line]
+                    batch, head = [line], None
                 elif batch:
                     batch.append(line)
+                elif head is not None:
+                    head.append(line)
     except EOFError:
         pass
-    if batch:
-        yield batch
+    if batch or head:
+        yield batch or head
 
 
 def _starts_run(line: str) -> bool:
@@ -685,10 +717,11 @@ def report(a: Group, b: Group | None = None) -> str:
                   *_progress(a, b)]
     else:
         lines += _overview(a)
-    from eval import budget  # it builds on this module
+    from eval import budget, full_clear  # they build on this module
 
     lines += ["## Health budget", "", *budget.table(
         budget.compare(a.runs, b.runs) if b else budget.measure(a.runs))]
+    lines += full_clear.section(a.runs, b.runs if b else None)
     lines += _checks(a, b)
     if b:
         lines += ["Later floors are harder, so a group that gets further can look worse per "
