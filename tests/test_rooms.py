@@ -11,7 +11,7 @@ from agent.machines import Machines
 from agent.room_controller import ItemPolicy
 from agent.rooms import Rooms, after, walls_to
 from agent.shopping import Shopping
-from agent.strategy.scripted import ScriptedStrategy
+from agent.strategy.scripted import TRAPDOOR_WAIT, ScriptedStrategy
 from agent.world import World
 from tests.fixtures import G0, npc, tile_center
 from tests.test_abilities import Sim, agent_act, door, obs, pickup, play
@@ -542,3 +542,52 @@ def test_no_treasure_hunt_where_there_is_no_treasure_room(abilities):
         agent.act(obs(player={"hearts": 12, "max_hearts": 12}, stage=stage,
                       doors=[door(0, 60, cell=CELL - 13), door(2, 50, 5, cell=CELL + 1)]), 1)
         assert (agent.goal.kind, agent.goal.slot) == ("door", slot)
+
+
+# ---------------------------------------------------------------- Cathedral or Sheol
+
+HOLE, BEAM = (6, 4), tile_center(8, 4)
+
+
+def _exits(photo="", stage=8, hole=True, lights=(BEAM,)):
+    """A cleared boss room after It Lives, with the way down and the way up."""
+    msg = obs(player={**HEARTS, "polaroid": photo == "polaroid", "negative": photo == "negative"},
+              room=0, room_={"type": 5}, doors=[], stage=stage,
+              cells={HOLE: (17, 1, 0)} if hole else {})
+    if lights is not None:                                   # None: a mod before 0.4.1
+        msg["lights"] = [{"x": x, "y": y} for x, y in lights]
+    return Sim(msg, {HOLE: (17, 1, 0)} if hole else {}, (7, 6))
+
+
+@pytest.mark.parametrize("stage", [8, 9])
+@pytest.mark.parametrize("photo, up", [("polaroid", True), ("negative", False), ("", False)])
+def test_the_photo_decides_between_cathedral_and_sheol(photo, up, stage):
+    """The user's rule (12-24). He took the Polaroid and went down to Sheol, 3 runs of 3."""
+    sim = _exits(photo, stage)
+    want, other = (BEAM, tile_center(*HOLE)) if up else (tile_center(*HOLE), BEAM)
+    act, near = agent_act(AgentController("play")), []
+
+    def there():
+        near.append(math.dist((sim.x, sim.y), other))
+        return math.dist((sim.x, sim.y), want) < 8
+    assert play(sim, act, 300, there) < 300
+    assert min(near) > 20                                    # not into the other one on the way
+
+
+def test_with_the_polaroid_he_waits_for_the_beam_but_not_forever():
+    agent, sim = AgentController("play"), _exits("polaroid", lights=())
+    agent.act(sim.msg, 1)
+    assert agent.goal.kind == "idle"
+    agent.act(sim.msg, 1 + TRAPDOOR_WAIT)
+    assert agent.goal.kind == "trapdoor"
+    agent, sim = AgentController("play"), _exits("polaroid", lights=None)
+    agent.act(sim.msg, 1)
+    assert agent.goal.kind == "trapdoor"                     # this mod can't show him a beam
+
+
+def test_a_beam_is_a_way_on_when_there_is_no_trapdoor():
+    agent, sim = AgentController("play"), _exits("negative", hole=False)
+    agent.act(sim.msg, 1)
+    assert agent.goal.kind == "idle"                         # Sheol: give the trapdoor time
+    agent.act(sim.msg, 1 + TRAPDOOR_WAIT)
+    assert agent.goal.kind == "beam"

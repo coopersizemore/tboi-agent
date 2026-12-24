@@ -8,6 +8,7 @@ On the menu:
               left out, and locked ones without a key. When some have failed, they are listed
               again with `breach`: open the way with a TNT barrel or a bomb
     trapdoor  in a cleared boss room, an error room or a black market
+    beam      the light up to the Cathedral, in the same places
     finish    the big chest of the last boss, if no trapdoor leads on (`finish`: agent.run only)
     climb     out of a crawl space
     wait      always there, always last
@@ -182,6 +183,8 @@ class ScriptedStrategy:
                           and not any(m.type == ROOM_SHOP for m in known)),
             "explore": step - self.floor_start < EXPLORE_BUDGET,
             "waited": waited,
+            # Which way on after It Lives and Hush. `beams`: the mod can see the light at all.
+            "photo": world.photo, "beams": "lights" in world.raw,
             "secret_tries": len(self.walls),
             "explore_all": (self.rooms is not None and world.stage <= LAST_TREASURE_STAGE
                             and self.rooms.explore_all(stats))}
@@ -271,11 +274,13 @@ class ScriptedStrategy:
         if ((after_boss or world.room_type in (ROOM_ERROR, ROOM_BLACK_MARKET))
                 and world.grid.tiles_of_type(GRID_TRAPDOOR)):
             out.append(Option("trapdoor", plan=Goal("trapdoor", target_room=here)))
-        elif self.finish and after_boss:
+        elif self.finish and after_boss and not world.lights:
             chest = next((pk for pk in world.pickups if pk.var == BIG_CHEST), None)
             if chest is not None:
                 out.append(Option("finish", plan=Goal(
                     "tile", tile=world.grid.tile_of(chest.x, chest.y), target_room=here)))
+        if after_boss and world.lights:
+            out.append(Option("beam", plan=Goal("beam", target_room=here)))
         return [*out, Option("wait", plan=Goal("idle", target_room=here))]
 
     def report(self, event: str, world: World, goal: Goal) -> None:

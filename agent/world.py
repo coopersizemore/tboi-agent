@@ -442,6 +442,17 @@ class World:
         return int(self.room.get("stage", 0))
 
     @property
+    def lights(self) -> list[tuple[float, float]]:
+        """Beams of light up to the Cathedral (mod 0.4.1)."""
+        return [(e["x"], e["y"]) for e in self.raw.get("lights") or ()]
+
+    @property
+    def photo(self) -> str:
+        """The photo he holds: "polaroid", "negative", or "" (none, or a mod before 0.4.1)."""
+        p = self.raw.get("player", {})
+        return next((k for k in ("polaroid", "negative") if p.get(k)), "")
+
+    @property
     def grid_ok(self) -> bool:
         return self.grid is not None and self.grid_room == self.room_id
 
