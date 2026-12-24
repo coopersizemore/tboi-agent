@@ -1610,7 +1610,7 @@ def test_lobbers_throw_single_shots_that_come_down():
 
 
 def test_lobbers_are_drawn_from_those_that_shoot():
-    cfg = C.SimConfig(lob_prob=0.5, n_enemies=(5, 9))
+    cfg = C.SimConfig(lob_prob=0.5, boss_lob_prob=0.0, n_enemies=(5, 9))
     s, _ = jax.vmap(lambda k: reset(k, cfg))(jax.random.split(jax.random.PRNGKey(4), 128))
     lob = np.asarray(s.en_lob & s.en_alive)
     can = np.asarray(((s.en_arch == C.ARCH_SHOOTER) | s.en_armed) & s.en_alive & ~s.en_boss)
