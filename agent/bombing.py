@@ -25,6 +25,7 @@ TINTED = (GRID_ROCK_TINTED, GRID_ROCK_SS)
 BREAKABLE = (GRID_ROCK, GRID_ROCK_TINTED, GRID_ROCK_BOMB, GRID_ROCK_ALT, GRID_ROCK_SS,
              GRID_ROCK_SPIKED, GRID_ROCK_GOLD)
 
+SPIKED_COST = 2.0         # path tiles more he walks to not stand right beside a spiked rock
 BREAK_REACH = 60.0        # world units, bomb to rock center: a neighbor, diagonals included
 CLEAR_OF_BLAST = 115.0    # world units: he was hit from 86 away
 WELL_CLEAR = 130.0        # better, if he can make it: after he took Magic Mushroom, his own
@@ -115,11 +116,18 @@ def retreat(world: World, cost: np.ndarray, start: tuple[int, int],
 
 def bomb_spot(world: World, cost: np.ndarray, target: tuple[int, int],
               start: tuple[int, int] | None = None) -> tuple[int, int] | None:
-    """The nearest tile to bomb `target` from, that he can get to and away from."""
+    """The nearest tile to bomb `target` from, that he can get to and away from; rather not one
+    right beside a spiked rock."""
     g, p = world.grid, world.player
     field = walk_field(world, cost, start or g.tile_of(p.x, p.y))
     c0, r0 = target
-    near = sorted((field[r, c], c, r)
+    spiked = (g.types == GRID_ROCK_SPIKED) & (g.classes[..., CH["rock"]] > 0)
+
+    def beside(c: int, r: int) -> int:
+        return sum(g.inside(x, y) and bool(spiked[y, x])
+                   for x, y in ((c + 1, r), (c - 1, r), (c, r + 1), (c, r - 1)))
+
+    near = sorted((field[r, c] + SPIKED_COST * beside(c, r), c, r)
                   for c in range(c0 - 1, c0 + 2) for r in range(r0 - 1, r0 + 2)
                   if g.inside(c, r) and field[r, c] < INF and not g.has(c, r, "door_open"))
     return next(((c, r) for _, c, r in near

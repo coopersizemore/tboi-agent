@@ -28,14 +28,14 @@ from collections import Counter
 import numpy as np
 
 from agent import physics
-from agent.bombing import blasts
+from agent.bombing import GRID_ROCK_SPIKED, blasts
 from agent.world import PLAYER_TYPE, World
 from bridge import schema as S
-from bridge.encode import CH, ENTITY_FIREPLACE, GRID_DOOR
+from bridge.encode import CH, ENTITY_FIREPLACE, GRID_DOOR, GRID_POOP
 
 HORIZON = 24                # game updates looked ahead: enough to walk out of a blast
 COMMIT = 2                  # updates the move is held for before a follow-up (one decision)
-FUSE_MIN = 48               # updates: troll bombs went off at age 49 to 77 (58 logged)
+FUSE_MIN = 44               # updates: troll bombs hurt him from age 44-47 on (6 logged) to 77
 FUSE_MIN_OWN = 42           # the player's own at age 44-45 (46 logged)
 SHOT_SIZE = 5.0             # world units: a stone shooter's shot
 SHOT_MARGIN = 4.0           # extra world units around each kind of danger
@@ -43,12 +43,17 @@ BODY_MARGIN = 5.0
 FIRE_MARGIN = 3.0
 BLAST_MARGIN = 12.0         # hit from 86 units away; the blast radius is 75
 LASER_MARGIN = 5.0
-BOMB_FRICTION = 0.85        # rough: a pushed bomb slides to a stop; super troll bombs chase
-BOMB_SUPERTROLL = 4
+BOMB_FRICTION = 0.85        # rough: a pushed bomb slides to a stop
+BOMB_SUPERTROLL = 4         # comes straight after him, at half his speed
+CHASE_SPEED = 4.5           # world units per update (median of the logged ones)
+CHASE_GAIN = 4.0            # world units per update he gains on it at full speed (8.7)
 DOOR_JAM = 60.0             # world units: a bomb this close to a door's center blocks it
 IFRAMES_PER_UPDATE = 2      # GetDamageCooldown falls by 2 per game update
 SPIKE_NEAR = 80.0           # world units to a spike tile's center: he slides about 29
 SPIKE_MARGINS = (4.0, 1.0)  # world units to stay off plain spikes: the first that leaves a way
+PRICKLY = (GRID_ROCK_SPIKED, GRID_POOP)     # hurt to touch: spiked rocks and red poop (which
+#                             the log doesn't tell from other poop, so he keeps off them all)
+ROCK_MARGINS = (31.0, 29.5) # world units from the center of one: touching it is at about 30
 HITBOX = 0.7                # of the player's radius: how close he gets to obstacles
 TOUCH = 18.0                # world units beyond his own radius: a deal was taken at 26 or less
 MUZZLE = 45.0               # world units from a shooter that a new shot is taken for its own
@@ -141,7 +146,8 @@ class Dodger:
         if coming:
             threats.append(_discs(coming))
         edges = _edges(world, keep_off)
-        if not threats and not len(edges):
+        rocks = np.empty((0, 2)) if only_bombs else _prickly(world)
+        if not threats and not len(edges) and not len(rocks):
             return move
         paths, left = _paths(world, door_idx)                 # (9, 9, H, 2), (9, 9, H)
         hit = np.zeros(paths.shape[:3], bool)
@@ -149,9 +155,19 @@ class Dodger:
             new, hit = self._avoid(world, move, threats, paths, left)
             if new != move:
                 return new
-        for margin in SPIKE_MARGINS if len(edges) else ():
-            off = np.abs(paths[..., None, :] - edges).max(-1).min(-1)
-            safe = ~(hit | (off < S.TILE / 2 + margin)).any(-1).all(1)
+        if len(rocks):                                        # against one already: no closer
+            now = _off(np.array([world.player.x, world.player.y]), rocks)
+            beside = _off(_paths(world, door_idx, through_prickly=True)[0], rocks)
+        tries = [(m, r) for m, r in zip(SPIKE_MARGINS, ROCK_MARGINS, strict=True)]
+        if len(edges) and len(rocks):
+            tries.append((SPIKE_MARGINS[-1], 0.0))            # the rocks only if there is a way
+        for spike, rock in tries if len(edges) or len(rocks) else ():
+            bad = hit.copy()
+            if len(edges):
+                bad |= _off(paths, edges) < S.TILE / 2 + spike
+            if len(rocks):
+                bad |= beside < min(rock, now - 0.01)
+            safe = ~bad.any(-1).all(1)
             if safe[move]:
                 return move
             if safe.any():
@@ -249,13 +265,14 @@ class Dodger:
         def near(x, y, vx, vy, r) -> bool:
             return math.hypot(x - p.x, y - p.y) < reach + math.hypot(vx, vy) * HORIZON + r + p.r
 
-        booms = []
+        booms, chasing = [], []
         for b in raw.get("bombs", []):
             r = S.BOMB_BLAST_RADIUS * (b.get("radius_mult") or 1.0) + BLAST_MARGIN
             fuse = FUSE_MIN_OWN if b.get("spawner") == PLAYER_TYPE else FUSE_MIN
-            if near(b["x"], b["y"], b["vx"], b["vy"], r):
-                slide = (_T if b.get("var") == BOMB_SUPERTROLL
-                         else (1 - BOMB_FRICTION ** _T) / (1 - BOMB_FRICTION))
+            if b.get("var") == BOMB_SUPERTROLL:
+                chasing.append((b["x"], b["y"], r, fuse - b.get("age", 0) - _T))
+            elif near(b["x"], b["y"], b["vx"], b["vy"], r):
+                slide = (1 - BOMB_FRICTION ** _T) / (1 - BOMB_FRICTION)
                 track = np.stack([b["x"] + b["vx"] * slide, b["y"] + b["vy"] * slide], -1)
                 booms.append((track, r, b.get("age", 0) + _T >= fuse))
             # The barrels it sets off, within a few updates of each other.
@@ -265,6 +282,7 @@ class Dodger:
                     booms.append((np.tile([x, y], (HORIZON, 1)), r, b.get("age", 0) + _T >= fuse))
         if booms:
             out.append(_discs(booms))
+        out += [_chaser(*c) for c in chasing]
         if only_bombs:
             return out
 
@@ -324,6 +342,24 @@ def _discs(discs: list):
         d = paths[..., None, :] - track
         d = np.sqrt((d * d).sum(-1)) - radius
         return np.where(live, d, np.inf).min(-1)
+    return spare
+
+
+def _chaser(x: float, y: float, r: float, wait: np.ndarray):
+    """A bomb that comes after him wherever he goes. `wait`: (H,) updates until it may go off;
+    before that he must be far enough away to still get out of the blast in time."""
+    need = r - CHASE_GAIN * np.maximum(wait, 0)
+
+    def spare(paths: np.ndarray) -> np.ndarray:
+        at = np.broadcast_to(np.array([x, y], np.float64), (*paths.shape[:-2], 2)).copy()
+        out = np.full(paths.shape[:-1], np.inf)
+        for t in range(HORIZON):
+            d = paths[..., t, :] - at
+            far = np.sqrt((d * d).sum(-1))
+            at += d * np.minimum(1.0, CHASE_SPEED / np.maximum(far, 1e-9))[..., None]
+            if need[t] > 0:
+                out[..., t] = np.maximum(far - CHASE_SPEED, 0.0) - need[t]
+        return out
     return spare
 
 
@@ -429,6 +465,22 @@ def _edges(world: World, keep_off: np.ndarray | None) -> np.ndarray:
     return none if off.min() < S.TILE / 2 else at[off < SPIKE_NEAR]
 
 
+def _prickly(world: World) -> np.ndarray:
+    """(N, 2) centers of the standing PRICKLY tiles close enough to matter."""
+    g, p = world.grid, world.player
+    if world.stats.get("can_fly"):
+        return np.empty((0, 2))
+    stands = (g.classes[..., CH["rock"]] > 0) | (g.classes[..., CH["shootable"]] > 0)
+    r, c = np.nonzero(np.isin(g.types, PRICKLY) & stands)
+    at = np.stack([g.g0_x + c * S.TILE, g.g0_y + r * S.TILE], -1).astype(np.float64)
+    return at[np.abs(at - (p.x, p.y)).max(-1) < SPIKE_NEAR]
+
+
+def _off(at: np.ndarray, tiles: np.ndarray) -> np.ndarray:
+    """Distance along the worse axis from points (..., 2) to the nearest of `tiles`."""
+    return np.abs(at[..., None, :] - tiles).max(-1).min(-1)
+
+
 def _on_spikes(world: World, paths: np.ndarray) -> np.ndarray:
     """(..., H) whether his hitbox is on spikes to keep off (retracting ones included)."""
     spikes = world.grid.spikes
@@ -441,13 +493,17 @@ def _on_spikes(world: World, paths: np.ndarray) -> np.ndarray:
     return out
 
 
-def _paths(world: World, door_idx: int | None) -> tuple[np.ndarray, np.ndarray]:
+def _paths(world: World, door_idx: int | None,
+           through_prickly: bool = False) -> tuple[np.ndarray, np.ndarray]:
     """Where he'd be over HORIZON updates with move a for COMMIT updates, then move b:
-    (9, 9, H, 2), and whether he has left through the door `door_idx` by then."""
+    (9, 9, H, 2), and whether he has left through the door `door_idx` by then.
+    `through_prickly`: as if those tiles didn't stop him, to see what would touch one."""
     g, p, stats = world.grid, world.player, world.stats
     c = g.classes
     solid = ((c[..., CH["wall"]] > 0) | (c[..., CH["rock"]] > 0) | (c[..., CH["shootable"]] > 0)
              | (g.types == GRID_DOOR))
+    if through_prickly:
+        solid &= ~np.isin(g.types, PRICKLY)
     if not stats.get("can_fly"):
         solid = solid | (c[..., CH["pit"]] > 0)
     exits = np.zeros_like(solid)

@@ -10,7 +10,7 @@ from agent.controller import AgentController
 from agent.loot import Loot
 from agent.room_controller import ItemPolicy
 from agent.shopping import Shopping, reserved_keys
-from agent.world import RoomMemory, World
+from agent.world import LASTING_FIRES, RoomMemory, World
 from tests.fixtures import G0, npc, tile_center
 from tests.test_abilities import (
     PIT,
@@ -144,22 +144,34 @@ class FireSim(LootSim):
         dx, dy = {0: (0, 0), 1: (0, -1), 2: (1, 0), 3: (0, 1), 4: (-1, 0)}[shoot]
         for f in self.msg["npcs"]:
             fx, fy = (f["x"] - self.x), (f["y"] - self.y)
-            if shoot and fx * dx + fy * dy > 0 and abs(fx * dy - fy * dx) < 18 and f["hp"] > 1:
+            if (shoot and f["var"] not in LASTING_FIRES and f["hp"] > 1
+                    and fx * dx + fy * dy > 0 and abs(fx * dy - fy * dx) < 18):
                 f["hp"] -= 1
                 f["coll"] = 4 if f["hp"] > 1 else 0
                 break
         super().step(move, shoot, presses)
 
 
-def test_opens_a_red_chest_between_four_fires():
-    """He paid a curse room's door and went out again without opening it (12-24, stage 10)."""
-    fires = [npc(c, r, type=33, var=2, hp=5.0, max_hp=5.0)
+@pytest.mark.parametrize("var", (0, 2))
+def test_opens_a_red_chest_between_four_fires(var):
+    """He paid a curse room's door and went out again without opening it (12-24, stage 10).
+    Between blue ones (var 2) he can't get at it: no tear puts those out."""
+    fires = [npc(c, r, type=33, var=var, hp=5.0, max_hp=5.0)
              for c, r in ((7, 3), (6, 4), (8, 4), (7, 5))]
     msg = obs(player={"hearts": 10, "max_hearts": 12}, pickups=[pickup(7, 4, RED, 1)],
               doors=[door(2, 2)], npcs=fires)
     sim, agent = FireSim(msg, {}, (1, 4)), AgentController("play")
-    play(sim, agent_act(agent), 700, lambda: sim.x > G0[0] + 13.2 * 40)
-    assert sim.opened == [RED]
+    shot = []
+    act = agent_act(agent)
+
+    def watched(*a):
+        out = act(*a)
+        shot.append(agent.room.state.fire_job)
+        return out
+
+    left = play(sim, watched, 700, lambda: sim.x > G0[0] + 13.2 * 40)
+    assert sim.opened == ([RED] if var == 0 else [])
+    assert var == 0 or left < 200 and not any(shot)
 
 
 def test_a_key_is_kept_for_a_locked_treasure_room():

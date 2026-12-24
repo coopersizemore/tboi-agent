@@ -636,7 +636,7 @@ TNT cost v22 and v25 (128 endless runs) 14 hits of a full heart each while the f
 
 - **Stuck part:** not the shooters but a fireplace at a bend. He lined up with it from where he stood and backed off to 64 units, but no tile in line with it on his side was that far away, so he swung back and forth until "stuck". Now he picks a tile to shoot it from (2-4 tiles off, clear line, reachable), and walks around the fire if there is none. The old way remains if neither exists.
 - **Crossings:** a shot shows up about 20 units from the shooter, too late to dodge for someone passing next to it. But stone shooters fire at a fixed animation frame (14-15 for variant 0, 9-11 for variant 10, every 28 updates for variant 0). The dodger now learns this from what it sees (type, variant, direction, animation -> frame and velocity), needs two like shots, and drops anything that is aimed (Grimaces). On tonight's logs and v25's, 188 of 202 foreseen shots (93%) came as foreseen. Learned again each run; the first volley is not foreseen. (The table keeps what was learned from walk to walk; starting from nothing on every walk, the 22 hits at speed 1.0 become 11 and the 23 at speed 1.3 become 6.)
-- **Offline** (logged rooms, 5 tears per fire, volleys as logged), before and after:
+- **Offline** (logged rooms, 5 tears per fire, volleys as logged), before and after. *Wrong for the stage 6 room: its fires are blue and no tear puts those out, see "Things that hurt to touch" below.*
 
   | rooms | walks | hits by shots | steps | of them "stuck" |
   |---|---|---|---|---|
@@ -660,3 +660,13 @@ TNT cost v22 and v25 (128 endless runs) 14 hits of a full heart each while the f
 Left: teleported into a secret room that is shut on all sides, he doesn't bomb his way out. Whether the game can put him there is not checked.
 
 **Second long run** (`20261224-051906` to frame 72,280, stage 7): he paid a curse room's door twice, 4 half hearts for the second visit, to bomb a wall with nothing behind it (fixed). **Spiked rocks** (grid type 25) cost 2 half hearts each time he brushed one while placing a bomb next to it, twice in one secret room; not fixed.
+
+## Things that hurt to touch, chasing bombs and lasting fires (12-24, C21 and an audit of v26)
+
+Hits outside fights in `20261224-051906`, `-060939` (to frame 60,566 of run 6) and `-061631-p8125` (to run 10), with today's code replayed on each.
+
+- **Spiked rocks (type 25) and red poop hurt when his hitbox touches them**, about 30 units from the center (two half hearts each). Rocks: 4 hits in the 12-23 and 12-24 sessions, 3 while bombing and 1 in a fight. Red poop (damage source 0/14): 6 hits in the 12-24 sessions, 4 of them in these three (stages 7 and 8). The log doesn't say which poop is red, so outside fights he now keeps off every standing poop. Offline, before and after: 137 -> 0 of 300 walks beside spiked rocks touched one; 34 -> 3 touches in 258 walks through logged poop rooms, with all of them arriving in as many steps.
+- **Troll bombs go off from age 44-45 on, not 48-49:** 6 of the logged hits came at 44-47. `FUSE_MIN` is 44 now.
+- **Super troll bombs (var 4) follow him exactly**, at about 4.5 units per update; he walks 8.7. 14 full-heart hits in about 130 runs, 10 of them in cleared rooms. The dodger took them to go straight on. Offline (200 chases, fuse 45-70, up to 12 random rocks): hits 61 -> 34, left by the door 79 -> 70. What is left is mostly him in a corner: he plans 24 updates ahead.
+- **Tears don't put out blue and purple fires (type 33, var 2 and 3):** 29 tears hit one, none took health off it (red and orange ones: 29 of 35 hits did). A bomb puts a blue one out; the purple ones of a boss fight go out together at a phase change. They now count as walls: no more shooting at them for 10 s, and a red chest between four blue ones is left. In the stage 6 room of C18 he still needs about 45 s for one crossing (his only row is a line of fire), with 1 hit instead of 11.
+- **Not covered:** shots that curve or burst at the wall (one hit each), Slides and Sliders (type 44: 5 hits, 3 of them in one plate room), shots in plate rooms (3 hits).

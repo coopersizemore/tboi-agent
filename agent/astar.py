@@ -38,7 +38,8 @@ def cost_map(grid: Grid, can_fly: bool = False, through_shootable: bool = True) 
 
 
 def room_cost(world: World) -> np.ndarray:
-    """cost_map plus entity obstacles: fireplaces (shootable) and machines/beggars (solid)."""
+    """cost_map plus entity obstacles: fireplaces (shootable, except those that tears don't put
+    out) and machines/beggars (solid)."""
     grid = world.grid
     cost = cost_map(grid, can_fly=bool(world.stats.get("can_fly")))
     for f in world.fires:
@@ -52,6 +53,10 @@ def room_cost(world: World) -> np.ndarray:
                 nc, nr = c + dc, r + dr
                 if (dc or dr) and grid.inside(nc, nr) and cost[nr, nc] < COST_SHOOTABLE:
                     cost[nr, nc] += COST_NEAR_FIRE
+    for f in world.lasting_fires:
+        c, r = grid.tile_of(f.x, f.y)
+        if grid.inside(c, r):
+            cost[r, c] = INF
     for sl in world.slots:
         c, r = grid.tile_of(sl.x, sl.y)
         if grid.inside(c, r):

@@ -16,6 +16,7 @@ from bridge import schema as S
 from tests.fixtures import (
     COLL_NONE,
     COLL_SOLID,
+    GRID_POOP,
     GRID_ROCK,
     GRID_SPIKES,
     grid_1x1,
@@ -43,6 +44,7 @@ class Walk:
         self.x, self.y = tile_center(0, 0)
         self.x, self.y = self.x + 40 * col, self.y + 40 * row
         self.vx = self.vy = 0.0
+        self.speed = 1.0
         self.room = {"clear": True, "list_idx": 5, "doors": [EAST_DOOR],
                      "grid": grid_1x1(cells, [EAST_DOOR])}
         # An open door can be walked into (GridCollisionClass 0 as logged).
@@ -55,12 +57,13 @@ class Walk:
 
     def step(self, **raw):
         obs = raw_obs(frame=100 + 2 * self.t, room=self.room,
-                      player={"x": self.x, "y": self.y, "vx": self.vx, "vy": self.vy},
+                      player={"x": self.x, "y": self.y, "vx": self.vx, "vy": self.vy,
+                              "speed": self.speed},
                       **{**self.raw, **raw})
         self.world.update(obs)
         out = self.rc.act(self.world, self.goal, self.t)
         for _ in range(2):
-            x, y = predict(self.x, self.y, self.vx, self.vy, out.move, 1.0, 1)[0]
+            x, y = predict(self.x, self.y, self.vx, self.vy, out.move, self.speed, 1)[0]
             k = 6
             jammed = any(math.dist((x, y), (b["x"], b["y"])) < min(23, self.dist(b))
                          for b in obs["bombs"])
@@ -125,7 +128,7 @@ def test_runs_out_of_a_blast():
 
 
 def test_fresh_bomb_may_be_walked_past():
-    """A bomb takes at least 49 updates to go off: enough to get by."""
+    """A bomb takes at least 44 updates to go off: enough to get by."""
     w = Walk(9, 4)
     b = bomb(10, 6, age=0)
     for _ in range(17):
@@ -134,6 +137,32 @@ def test_fresh_bomb_may_be_walked_past():
         if w.left():
             break
     assert w.left()
+
+
+def test_a_troll_bomb_may_go_off_at_45():
+    """Stage 2, 12-24: the one in the doorway went off at age 45 or 46, before he backed off."""
+    w = Walk(10, 4)
+    b = bomb(13, 4, age=16)
+    while b["age"] < 45:
+        w.step(bombs=[b])
+        b["age"] += 2
+    assert w.dist(b) > S.BOMB_BLAST_RADIUS + 10
+
+
+@pytest.mark.parametrize("fuse", (46, 52, 60))
+def test_gets_away_from_a_bomb_that_chases_him(fuse):
+    """Super troll bombs came straight at him at 4.5 units per update: 10 of the 14 hits by
+    them were in cleared rooms (12-22 to 12-24)."""
+    w = Walk(9, 4, goal=Goal("tile", tile=(7, 4)))
+    b = bomb(5, 4, var=4)
+    while b["age"] < fuse:
+        w.step(bombs=[b])
+        for _ in range(2):
+            d = max(w.dist(b), 4.5)
+            b["vx"], b["vy"] = 4.5 * (w.x - b["x"]) / d, 4.5 * (w.y - b["y"]) / d
+            b["x"], b["y"] = b["x"] + b["vx"], b["y"] + b["vy"]
+        b["age"] += 2
+    assert w.dist(b) > S.BOMB_BLAST_RADIUS + 10
 
 
 def test_wall_hugger_is_predicted_around_the_corner():
@@ -243,6 +272,38 @@ def test_does_not_slide_round_a_corner_onto_spikes():
     assert w.world.grid.tile_of(w.x, w.y) == (9, 7)
 
 
+SPIKED = (25, 1, COLL_SOLID)
+
+
+@pytest.mark.parametrize("kind", (SPIKED, (GRID_POOP, 0, COLL_SOLID)))
+def test_does_not_slide_into_a_spiked_rock(kind):
+    """v25 with strategy, 12-24: two half hearts in one secret room, walking to where he bombs
+    from (C21). They hurt when his hitbox touches them, 30 units from the center;
+    so does red poop (6 hits in the same night), which is logged like any other."""
+    rocks = ((12, 1), (13, 2), (1, 2), (2, 1))
+    for start, v, speed, goal in (((9.69, 3.31), (4.4, -4.4), 1.5, (11, 2)),
+                                  ((3.6, 2.6), (-4.0, -2.0), 1.5, (2, 2)),
+                                  ((10.54, 1.88), (5.6, -5.6), 1.94, (11, 2))):
+        w = Walk(*start, dict.fromkeys(rocks, kind), Goal("tile", tile=goal))
+        (w.vx, w.vy), w.speed = v, speed
+        for _ in range(40):
+            w.step()
+            for c, r in rocks:
+                x, y = w.world.grid.center(c, r)
+                assert max(abs(x - w.x), abs(y - w.y)) > 30
+        assert w.world.grid.tile_of(w.x, w.y) == goal
+
+
+def test_walks_between_spiked_rocks():
+    gate = dict.fromkeys([(7, r) for r in range(1, 8) if r != 4], SPIKED)
+    w = Walk(3, 6, gate)
+    for _ in range(80):
+        w.step()
+        if w.left():
+            break
+    assert w.left()
+
+
 def test_still_crosses_spikes_that_are_the_only_way():
     w = Walk(3, 4, spikes(*((7, r) for r in range(1, 8))))
     crossed = False
@@ -314,19 +375,22 @@ FIRES_AT_A_BEND = [(3, 2), (11, 2), (3, 6), (11, 6)]
 PIT = (7, 0, 1)
 
 
-def test_a_fire_at_a_bend_is_shot_from_elsewhere_or_walked_around():
+@pytest.mark.parametrize("var", (0, 2))
+def test_a_fire_at_a_bend_is_shot_from_elsewhere_or_walked_around(var):
     """Stage 6, 12-24: no tile in line with the fire was far enough away on his side, so he
-    swung back and forth for 990 steps over 4 crossings."""
+    swung back and forth for 990 steps over 4 crossings. No tear puts out a blue one (var 2):
+    he never shoots at it."""
     cells = {(c, r): PIT for c in range(4, 11) for r in (2, 6)}
     cells |= {(c, r): PIT for c in (6, 7, 8) for r in (3, 5)}
     cells |= {(c, 4): PIT for c in (1, 2, 3, 4, 10, 11, 12, 13)}
     cells |= {(c, r): (GRID_ROCK, 1, COLL_SOLID) for c in (1, 13) for r in (1, 3, 5, 7)}
-    fires = [npc(c, r, type=33, var=2, hp=5, coll=4) for c, r in FIRES_AT_A_BEND]
+    fires = [npc(c, r, type=33, var=var, hp=5, coll=4) for c, r in FIRES_AT_A_BEND]
     w = Walk(7, 1, cells, Goal("tile", tile=(7, 7)), npcs=fires)
     hits = Counter()
     while w.t == 0 or w.world.grid.tile_of(w.x, w.y) != (7, 7):
         out = w.step()
         assert w.t < 200 and out.mode != "stuck"
+        assert var == 0 or not out.shoot
         dx, dy = {0: (0, 0), 1: (0, -1), 2: (1, 0), 3: (0, 1), 4: (-1, 0)}[out.shoot]
         for f in list(fires):
             along = (f["x"] - w.x) * dx + (f["y"] - w.y) * dy

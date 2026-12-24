@@ -49,6 +49,8 @@ RED_HEART_SUBTYPES = frozenset({1, 2, 5, 9})   # full, half, double, scared
 DOOR_DIRS = ((-1, 0), (0, -1), (1, 0), (0, 1))
 
 PLAYER_TYPE = 1
+LASTING_FIRES = frozenset({2, 3})       # EntityFireplace variants, blue and purple: no tear ever
+#                               hurt one (0 of 29 hits logged); a bomb puts them out
 BOMB_NORMAL = 0               # BombVariant of the player's own bombs
 
 LEVEL_W = 13                  # the level map is 13 x 13 cells, numbered row by row
@@ -495,6 +497,13 @@ class World:
     def fires(self) -> list[Body]:
         return [Body(n["x"], n["y"], 0, 0, n["size"]) for n in self.raw.get("npcs", [])
                 if n.get("type") == ENTITY_FIREPLACE and n.get("coll", 0) != 0]
+
+    @property
+    def lasting_fires(self) -> list[Body]:
+        """Those of `fires` that tears don't put out."""
+        return [Body(n["x"], n["y"], 0, 0, n["size"]) for n in self.raw.get("npcs", [])
+                if n.get("type") == ENTITY_FIREPLACE and n.get("coll", 0) != 0
+                and n.get("var") in LASTING_FIRES]
 
     @property
     def slots(self) -> list[Body]:

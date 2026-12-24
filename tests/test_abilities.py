@@ -379,6 +379,17 @@ def test_a_shorter_way_out_will_do_where_there_is_no_better():
     assert bombing.retreat(w, cost, (2, 4), w.grid.center(2, 4)) == (5, 4)
 
 
+def test_not_beside_a_spiked_rock_if_it_can_be_helped():
+    """Two half hearts in one secret room, 12-24 (C21)."""
+    spiked = (25, 1, 3)
+    for more, spot in (({}, (6, 4)), ({(6, 5): spiked}, (6, 3))):
+        w = World()
+        m = obs(player={"bombs": 3}, cells={(7, 4): TINTED, **more})
+        m["player"]["x"], m["player"]["y"] = tile_center(4, 4)
+        w.update(m)
+        assert bombing.bomb_spot(w, RoomController._cost(w), (7, 4)) == spot
+
+
 def test_no_bomb_where_he_cannot_get_away():
     pocket = {(c, r): ROCK for c in range(1, 6) for r in range(1, 6)}
     del pocket[(2, 2)], pocket[(2, 3)]
