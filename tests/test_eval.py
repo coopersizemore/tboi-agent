@@ -219,6 +219,8 @@ def test_every_arm_plays_every_random_seed(tmp_path):
     for a in arms:
         a.out_dir.mkdir()
     ec = EvalController(Suite.load(path), None, arms=arms)
+    ec.rng.seed(1)                        # both arms go first at least once
+    ec._shuffle_arms()
     ec.act(raw_obs(), 1)
     first = []
     for i in range(6):
