@@ -167,6 +167,9 @@ class Words:
             text = f"{self.hearts(s['hearts'])} of {s['max_hearts'] // 2} red hearts"
             if s.get("soul"):
                 text += f", {self.hearts(s['soul'])} soul"
+            bone = s.get("bone", s.get("health", 0) - s["hearts"] - s.get("soul", 0))
+            if bone > 0:
+                text += f", {bone} bone"
             out.append(text)
         elif "health" in s:
             out.append(f"{self.hearts(s['health'])} hearts in total")
@@ -232,6 +235,14 @@ def pick(lines: list[dict], n: int, seed: int = 0) -> list[dict]:
                        for o in d["options"]):
                     pools[name].setdefault((d["run"], d["state"]["stage"]), d)
     pools = {k: list(v.values()) for k, v in pools.items()}
+    for name, t in ASKED.items():                    # as many he'd go into as not
+        yes, no = [], []
+        for d in pools[name]:
+            wanted = any(o["args"].get("type") == t and o["args"].get("wanted")
+                         for o in d["options"])
+            (yes if wanted else no).append(d)
+        half = round(SHARE[name] * n / 200)
+        pools[name] = yes[:half] + no[:half + 1] + yes[half:] + no[half + 1:]
     out = {k: v[:round(SHARE[k] * n / 100)] for k, v in pools.items()}
     spare = [(k, d) for k, v in pools.items() if k in ("deal", "pedestal", "shop", "curse", "loot")
              for d in v[len(out[k]):]]
