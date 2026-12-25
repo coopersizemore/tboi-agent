@@ -209,6 +209,7 @@ def test_api_serves_commands_sessions_replay_and_refuses_outside_paths(tmp_path,
     client = TestClient(create_app(jobs.JobManager(tmp_path / "jobs")))
 
     assert "Isaac Agent" in client.get("/").text
+    assert client.get("/static/app.js").headers["cache-control"] == "no-cache"
     cmds = client.get("/api/commands").json()
     assert {c["id"] for c in cmds["commands"]} >= {"bridge", "agent", "rooms", "bc"}
     r = client.post("/api/preview", json={"command": "rooms", "values": {"human": True}}).json()

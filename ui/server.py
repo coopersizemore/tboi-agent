@@ -42,6 +42,13 @@ def create_app(jobs: JobManager | None = None, queue: evalq.Store | None = None)
     app.state.jobs = manager
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
+    @app.middleware("http")
+    async def check_for_newer(request, call_next):
+        """Without this a browser may run old scripts next to new ones after an update."""
+        response = await call_next(request)
+        response.headers.setdefault("Cache-Control", "no-cache")
+        return response
+
     def session_path(path: str) -> Path:
         try:
             p = catalog.resolve(path, SESSION_ROOTS)
