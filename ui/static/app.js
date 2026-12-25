@@ -1,49 +1,25 @@
-import { colorFor, groupedBars, hbars, lineChart } from "./charts.js";
-import { algoOf, filterOptions, focused, initFighters, isFocused, matchFilter, noteFighters, onFocusChange, picker } from "./fighters.js";
+import { lineChart } from "./charts.js";
+import { createCompare } from "./compare.js";
+import { createEvals } from "./evals.js";
+import { initFighters, isFocused, setFocus } from "./fighters.js";
 import { esc, markdown } from "./md.js";
 import { createQueue } from "./queue.js";
 import { createReplay } from "./replay.js";
+import { ago, api, chip, dur, go, num, pct, post, q, runPreset, toast } from "./util.js";
 
-// ------------------------------------------------------------------ helpers
-async function api(url, opts = {}) {
-  const r = await fetch(url, opts);
-  if (!r.ok) {
-    let msg = r.statusText;
-    try { const j = await r.json(); msg = j.detail || msg; } catch { /* not json */ }
-    const e = new Error(msg); e.status = r.status; throw e;
-  }
-  const ct = r.headers.get("content-type") || "";
-  return ct.includes("json") ? r.json() : r.text();
-}
-const post = (url, body) => api(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-let toastTimer;
-function toast(msg, error = false) {
-  const t = document.getElementById("toast");
-  t.textContent = msg; t.className = "toast" + (error ? " error" : ""); t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, error ? 6000 : 2500);
-}
-const pct = v => v == null ? "–" : (v * 100).toFixed(0) + "%";
-const num = (v, d = 2) => v == null ? "–" : (+v).toFixed(d);
-const ago = t => { const s = Date.now() / 1000 - t; return s < 60 ? `${s | 0}s ago` : s < 3600 ? `${s / 60 | 0}m ago` : s < 86400 ? `${s / 3600 | 0}h ago` : new Date(t * 1000).toLocaleString(); };
-const dur = (a, b) => { const s = ((b || Date.now() / 1000) - a) | 0; return s < 60 ? `${s}s` : s < 3600 ? `${s / 60 | 0}m ${s % 60}s` : `${s / 3600 | 0}h ${(s % 3600) / 60 | 0}m`; };
-const tile = (k, v) => `<div class="tile"><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`;
-const chip = (name, share) => `<span class="chip"><i style="background:${colorFor(name)}"></i>${esc(name)}${share != null ? ` <span class="share">${share}</span>` : ""}</span>`;
-// A session's players, most steps first, with each one's share when there are several.
-function playerChips(players) {
-  const tot = Object.values(players).reduce((a, b) => a + b, 0) || 1;
-  const es = Object.entries(players).sort((a, b) => b[1] - a[1]);
-  return es.map(([n, v]) => chip(n, es.length > 1 ? (v / tot < 0.01 ? "<1%" : v / tot > 0.99 ? ">99%" : pct(v / tot)) : null)).join(" ");
-}
 const $ = sel => document.querySelector(sel);
 
-const S = { commands: [], options: {}, schema: 0, jobs: [], job: null, ws: null, sessions: [], cmd: null, tab: null };
+const S = { commands: [], options: {}, jobs: [], job: null, ws: null, cmd: null, tab: null };
 
 // ------------------------------------------------------------------ router
 const loaders = {};
 let queue = null;
 function route() {
-  const [tab, q] = (location.hash.slice(1) || "control").split("?");
-  const params = new URLSearchParams(q || "");
+  let [tab, query] = (location.hash.slice(1) || "evals").split("?");
+  const params = new URLSearchParams(query || "");
+  if (tab === "control") tab = "run";                          // old links
+  if (tab === "insights") tab = "evals";
+  if (tab === "sessions") { tab = "evals"; if (params.get("path")) params.set("session", params.get("path")); params.delete("path"); }
   document.querySelectorAll("#tabs a").forEach(a => a.classList.toggle("active", a.dataset.tab === tab));
   document.querySelectorAll(".tab").forEach(s => s.classList.toggle("active", s.id === "tab-" + tab));
   S.tab = tab;
@@ -52,14 +28,8 @@ function route() {
   (loaders[tab] || (() => {}))(params);
 }
 window.addEventListener("hashchange", route);
-function go(tab, params = {}) {
-  const q = new URLSearchParams(params).toString();
-  const h = "#" + tab + (q ? "?" + q : "");
-  if (location.hash === h) route(); else location.hash = h;
-}
-
-// ------------------------------------------------------------------ control
-const control = $("#tab-control");
+// ------------------------------------------------------------------ run
+const control = $("#tab-run");
 control.innerHTML = `
   <div class="row">
     <div class="cmdlist card" id="cmdlist"></div>
@@ -90,17 +60,21 @@ function field(p, value) {
   if (p.kind === "flag") input = `<input type="checkbox" id="${id}" ${value ? "checked" : ""}>`;
   else if (p.kind === "choice") input = `<select id="${id}">${opts.map(o => `<option ${o == value ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
   else if (p.kind === "multi") {
-    const vals = new Set((value || []).map(String));
-    input = `<select id="${id}" multiple size="${Math.min(Math.max(opts.length, 3), 8)}">${opts.map(o => `<option ${vals.has(o) ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+    // Named by what was played (S.options.labels), the folder's name below; what's ticked first.
+    const vals = new Set((value || []).map(String)), names = S.options.labels || {};
+    const all = [...vals, ...opts.filter(o => !vals.has(o))];
+    input = `<div class="pick" id="${id}"><div class="pick-top"><input type="search" placeholder="Filter: fighter, eval, date" aria-label="Filter ${esc(p.name)}"><span class="muted small"></span></div>
+      <div class="pick-list">${all.map(o => `<label><input type="checkbox" value="${esc(o)}" ${vals.has(o) ? "checked" : ""}><span>${esc(names[o] || o)}${names[o] ? `<small>${esc(o)}</small>` : ""}</span></label>`).join("") || '<span class="muted small">nothing to choose from</span>'}</div></div>`;
   } else if (p.kind === "lines") input = `<textarea id="${id}" rows="3" placeholder="train.lr=3e-4">${esc(value || "")}</textarea>`;
   else if (p.source) {
     input = `<input id="${id}" list="${id}-dl" value="${esc(value ?? "")}" placeholder="${p.required ? "required" : "(none)"}" style="width:100%">
-      <datalist id="${id}-dl">${opts.map(o => `<option value="${esc(o)}">`).join("")}</datalist>`;
+      <datalist id="${id}-dl">${opts.map(o => `<option value="${esc(o)}">${esc((S.options.labels || {})[o] || "")}</option>`).join("")}</datalist>`;
   } else {
     const t = p.kind === "int" || p.kind === "float" ? "number" : "text";
     input = `<input id="${id}" type="${t}" ${p.kind === "float" ? 'step="any"' : ""} value="${esc(value ?? "")}" placeholder="${p.required ? "required" : ""}" style="width:${t === "number" ? "120px" : "100%"}">`;
   }
-  return `<label class="field"><span>${esc(p.name)}${p.flag ? ` <span class="muted mono">${esc(p.flag)}</span>` : ""}</span><span>${input}</span>${p.help ? `<span class="help">${esc(p.help)}</span>` : ""}</label>`;
+  const tag = p.kind === "multi" ? "div" : "label";       // a label can't hold a list of labels
+  return `<${tag} class="field"><span>${esc(p.name)}${p.flag ? ` <span class="muted mono">${esc(p.flag)}</span>` : ""}</span><span>${input}</span>${p.help ? `<span class="help">${esc(p.help)}</span>` : ""}</${tag}>`;
 }
 
 function formValues() {
@@ -109,18 +83,36 @@ function formValues() {
     const e = document.getElementById("f-" + p.name);
     if (!e) return;
     if (p.kind === "flag") v[p.name] = e.checked;
-    else if (p.kind === "multi") v[p.name] = [...e.selectedOptions].map(o => o.value);
+    else if (p.kind === "multi") v[p.name] = [...e.querySelectorAll(".pick-list input:checked")].map(o => o.value);
     else v[p.name] = e.value === "" ? null : e.value;
   });
   return v;
 }
 
+function wirePicks() {
+  document.querySelectorAll("#fields .pick").forEach(el => {
+    const search = el.querySelector("input[type=search]"), rows = [...el.querySelectorAll(".pick-list label")];
+    const count = () => { const n = rows.filter(r => r.querySelector("input").checked).length; el.querySelector(".pick-top span").textContent = `${n} of ${rows.length} chosen`; };
+    search.oninput = e => {
+      e.stopPropagation();
+      const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+      rows.forEach(r => { const t = r.textContent.toLowerCase(); r.hidden = !words.every(w => t.includes(w)); });
+    };
+    el.addEventListener("change", count); count();
+  });
+}
+
 let previewTimer;
-function selectCommand(id, preset = {}) {
+async function selectCommand(id, preset = {}) {
   const c = S.commands.find(x => x.id === id);
   if (!c) return;
   S.cmd = c;
   renderCmdList();
+  if (c.params.some(p => p.source)) {
+    $("#cmdform").innerHTML = `<h2 style="margin:0">${esc(c.title)}</h2><p class="muted">Loading the lists…</p>`;
+    try { S.options = await api("/api/options"); } catch { /* the last ones */ }
+    if (S.cmd !== c) return;                      // another command was picked meanwhile
+  }
   $("#cmdform").innerHTML = `
     <div class="toolbar" style="margin:0"><h2 style="margin:0">${esc(c.title)}</h2>
       ${c.game ? '<span class="badge">uses the game</span>' : ""}${c.side === "wsl" ? '<span class="badge">runs in WSL2</span>' : ""}</div>
@@ -135,7 +127,7 @@ function selectCommand(id, preset = {}) {
   }, 120); };
   $("#fields").addEventListener("input", upd);
   $("#fields").addEventListener("change", upd);
-  upd();
+  wirePicks(); upd();
   $("#run").onclick = async () => {
     try {
       const job = await post("/api/jobs", { command: c.id, values: formValues() });
@@ -166,7 +158,7 @@ async function refreshJobs() {
   if (g) {
     const cls = { connected: "good", stalled: "warn", waiting: "", disconnected: "warn" }[g.game_state] ?? "";
     b.innerHTML = `${esc(g.title)} · <span class="badge ${cls}">${esc(g.game_state || g.state)}</span>`;
-    b.onclick = () => { go("control"); openJob(g.id); };
+    b.onclick = () => { go("run"); openJob(g.id); };
   }
   if (S.job) {
     const j = S.jobs.find(x => x.id === S.job);
@@ -208,8 +200,8 @@ function updateJobHeader(j) {
 
 function outputLink(o) {
   const label = esc(o.path);
-  if (o.kind === "session") return `<a href="#replay?path=${encodeURIComponent(o.path)}">${label}</a> <a class="small" href="#sessions?path=${encodeURIComponent(o.path)}">(analysis)</a>`;
-  if (o.kind === "eval") return `<a href="#evals?path=${encodeURIComponent(o.path)}">${label}</a>`;
+  if (o.kind === "session") return `<a href="#replay?path=${q(o.path)}">${label}</a> <a class="small" href="#evals?session=${q(o.path)}">(analysis)</a>`;
+  if (o.kind === "eval") return `<a href="#evals?path=${q(o.path)}">${label}</a>`;
   if (o.kind === "run") return `<a href="#training?run=${encodeURIComponent(o.path.split("/").pop())}">${label}</a>`;
   if (o.kind === "dataset") return `<a href="#training">${label}</a>`;
   return `<span class="mono small">${label}</span>`;
@@ -276,20 +268,17 @@ async function openJob(id) {
   }
 }
 
-loaders.control = params => {
+loaders.run = params => {
   if (params.get("cmd")) {
     const preset = JSON.parse(params.get("values") || "{}");
     selectCommand(params.get("cmd"), preset);
-    history.replaceState(null, "", "#control");
+    history.replaceState(null, "", "#run");
   }
 };
-function runPreset(cmd, values) { go("control", { cmd, values: JSON.stringify(values) }); }
-
-// ------------------------------------------------------------------ sessions
 // ------------------------------------------------------------------ archived (tools.archive)
 // What the current schema can't use, moved into _archive/ folders: shown in a
 // collapsed section under each list, details only (their actions would fail).
-let ARCH = { runs: [], datasets: [], sessions: [] };
+let ARCH = { runs: [], datasets: [] };
 const isArchived = p => /(^|\/)_archive\//.test(p || "");
 function archivedSection(el, title, items, head, attrs, cells, isSel = () => false) {
   el.hidden = !items.length;
@@ -303,199 +292,27 @@ function archivedSection(el, title, items, head, attrs, cells, isSel = () => fal
   el.open = open;
 }
 
-const sessionsEl = $("#tab-sessions");
-sessionsEl.innerHTML = `
-  <div class="toolbar"><h2 style="margin:0">Sessions</h2>
-    <select id="s-kind"><option value="">all kinds</option></select><select id="s-who" title="who played the session"></select>
-    <button id="s-analyze">Analyze unanalyzed</button><button id="s-refresh">Refresh</button>
-    <span class="muted small" id="s-note"></span></div>
-  <div class="card tablewrap" style="max-height:44vh"><table id="s-table"></table></div>
-  <details class="card archived" id="s-arch" hidden></details>
-  <div id="s-detail" style="margin-top:14px"></div>`;
-
-async function loadSessions() {
-  const [r, arch] = await Promise.all([api("/api/sessions"), api("/api/archived")]);
-  ARCH = arch;
-  S.sessions = r.sessions.map(s => ({ ...s, stale: s.schema != null && s.schema !== r.schema_version }));
-  S.schema = r.schema_version;
-  noteFighters(S.sessions.flatMap(s => Object.keys(s.summary?.players || {})));
-  const kinds = [...new Set(S.sessions.map(s => s.kind))], k = $("#s-kind").value;
-  $("#s-kind").innerHTML = `<option value="">all kinds</option>` + kinds.map(x => `<option ${x === k ? "selected" : ""}>${esc(x)}</option>`).join("");
-  replay.setSessions(S.sessions, replay.path);
-  return S.sessions;
-}
-
-function renderSessionTable(selected) {
-  const kind = $("#s-kind").value, who = $("#s-who").value;
-  $("#s-who").innerHTML = filterOptions(new Set(S.sessions.flatMap(s => Object.keys(s.summary?.players || {}))), who);
-  const rows = S.sessions.filter(s => (!kind || s.kind === kind) && (!who || matchFilter(who, Object.keys(s.summary?.players || {}))));
-  $("#s-note").textContent = `${rows.length} of ${S.sessions.length} sessions · current schema v${S.schema}`;
-  $("#s-table").innerHTML = `<thead><tr><th>when</th><th>kind</th><th>session</th><th>played by</th><th class="num">steps</th><th class="num">min</th>
-    <th class="num">runs</th><th class="num">rooms</th><th class="num">hits/room</th><th class="num">fps</th><th>schema</th><th class="num">MB</th><th></th></tr></thead><tbody>` +
-    rows.map(s => {
-      const m = s.summary;
-      const players = m ? playerChips(m.players) : '<span class="muted small">not analyzed</span>';
-      const fpsCls = m?.fps != null && m.fps < 27 ? "bad" : "";
-      return `<tr class="clickable ${selected === s.path ? "sel" : ""}" data-path="${esc(s.path)}">
-        <td>${esc(s.when)}</td><td>${esc(s.kind)}</td><td class="mono">${esc(s.name)}</td><td>${players}</td>
-        <td class="num">${m ? m.steps : "–"}</td><td class="num">${m ? m.minutes : "–"}</td><td class="num">${m ? m.episodes : "–"}</td>
-        <td class="num">${m ? m.rooms : "–"}</td><td class="num">${m ? num(m.hits_per_room) : "–"}</td>
-        <td class="num">${m?.fps != null ? `<span class="badge ${fpsCls}">${m.fps}</span>` : "–"}</td>
-        <td>${s.schema == null ? "–" : s.stale ? `<span class="badge warn">v${s.schema}</span>` : `<span class="badge">v${s.schema}</span>`}</td>
-        <td class="num">${s.size_mb}</td>
-        <td><button class="small" data-act="replay">Replay</button>${s.stale ? ' <button class="small" data-act="reencode">Re-encode</button>' : ""}</td></tr>`;
-    }).join("") + "</tbody>";
-  archivedSection($("#s-arch"), "Archived sessions", ARCH.sessions.filter(s => !kind || s.kind === kind),
-    "<th>when</th><th>kind</th><th>session</th><th>schema</th><th class=\"num\">MB</th>",
-    s => `data-path="${esc(s.path)}"`,
-    s => `<td>${esc(s.when)}</td><td>${esc(s.kind)}</td><td class="mono">${esc(s.name)}</td>
-      <td>${s.schema == null ? "–" : `<span class="badge warn">v${s.schema}</span>`}</td><td class="num">${s.size_mb}</td>`,
-    s => s.path === selected);
-}
-$("#s-arch").onclick = e => { const tr = e.target.closest("tr[data-path]"); if (tr) go("sessions", { path: tr.dataset.path }); };
-
-$("#s-table").onclick = e => {
-  const tr = e.target.closest("tr[data-path]"); if (!tr) return;
-  const p = tr.dataset.path, act = e.target.closest("[data-act]")?.dataset.act;
-  if (act === "replay") go("replay", { path: p });
-  else if (act === "reencode") reencode(p);
-  else go("sessions", { path: p });
-};
-$("#s-kind").onchange = () => renderSessionTable();
-$("#s-who").onchange = () => renderSessionTable();
-onFocusChange(() => { if (S.sessions.length) renderSessionTable(new URLSearchParams(location.hash.split("?")[1] || "").get("path")); });
-$("#s-refresh").onclick = async () => { await loadSessions(); renderSessionTable(); };
-$("#s-analyze").onclick = () => analyzeMissing(S.sessions.filter(s => !s.summary).map(s => s.path), $("#s-note"), async () => { await loadSessions(); renderSessionTable(); });
-
-async function analyzeMissing(paths, noteEl, done) {
-  if (!paths.length) { toast("everything is analyzed"); return; }
-  for (let k = 0; k < paths.length; k++) {
-    noteEl.textContent = `analyzing ${k + 1}/${paths.length}: ${paths[k]}…`;
-    try { await api(`/api/session/analysis?path=${encodeURIComponent(paths[k])}`); }
-    catch (e) { toast(`${paths[k]}: ${e.message}`, true); }
-  }
-  noteEl.textContent = "done";
-  await done();
-}
-
+// ------------------------------------------------------------------ evals, compare
 async function reencode(path) {
   try {
     const job = await post("/api/jobs", { command: "reencode", values: { session: path } });
     toast("re-encoding; the new session shows up when the job finishes");
-    go("control"); await refreshJobs(); openJob(job.id);
+    go("run"); await refreshJobs(); openJob(job.id);
   } catch (e) { toast(e.message, true); }
 }
 
-async function showSession(path) {
-  const el = $("#s-detail");
-  el.innerHTML = `<div class="muted">analyzing ${esc(path)}… (one pass over the raw log; cached after)</div>`;
-  let a;
-  try { a = await api(`/api/session/analysis?path=${encodeURIComponent(path)}`); }
-  catch (e) { el.innerHTML = `<span class="badge bad">${esc(e.message)}</span>`; return; }
-  const s = a.summary;
-  el.innerHTML = `
-    <div class="card stack">
-      <div class="toolbar" style="margin:0"><h2 style="margin:0">${esc(path)}</h2>${playerChips(s.players)}${s.setup_steps ? ` <span class="muted small" title="steps the eval harness drove: restart, seed, goto, between challenges, idle after the suite">+ ${s.setup_steps} setup steps</span>` : ""}
-        ${isArchived(path) ? '<span class="badge warn">archived: older schema, so no replay (the original session has the same raw log)</span>' : ""}
-        ${isArchived(path) ? "" : '<button class="primary" id="sd-replay" style="margin-left:auto">Open replay</button>'}<button id="sd-refresh" class="small">Re-analyze</button></div>
-      <div class="tiles">${tile("steps", s.steps)}${tile("minutes", s.minutes)}${tile("runs", s.episodes)}${tile("deaths", s.deaths)}
-        ${tile("rooms", s.rooms)}${tile("hits", s.hits)}${tile("hits / room", num(s.hits_per_room))}${tile("max stage", s.max_stage)}
-        ${tile("mean fps", s.fps ?? "–")}${tile("mod", s.mod)}</div>
-      <div class="grid3"><div id="sd-mode"></div><div id="sd-src"></div><div id="sd-room"></div></div>
-      <div class="grid2"><div id="sd-fps"></div><div id="sd-lua"></div></div>
-      <div class="grid2">
-        <div><h3>Longest room visits</h3><div class="tablewrap"><table><thead><tr><th>run</th><th>room</th><th>type</th><th class="num">steps</th><th class="num">hits</th><th></th></tr></thead><tbody>
-          ${a.visits.map(v => `<tr><td>${v.ep}</td><td>${v.room}</td><td>${esc(v.type)}</td><td class="num">${v.steps}</td><td class="num">${v.hits}</td><td><a href="#replay?path=${encodeURIComponent(path)}&step=${v.start}">replay</a></td></tr>`).join("")}</tbody></table></div></div>
-        <div><h3>Hits <span class="muted small">(click to replay the moment)</span></h3><div class="tablewrap" style="max-height:320px"><table><thead><tr><th>step</th><th>run</th><th>room</th><th>doing</th><th>class</th><th>source</th><th class="num">hearts</th></tr></thead><tbody>
-          ${a.hits.map(h => `<tr class="clickable" data-step="${h.i}"><td>${h.i}</td><td>${h.ep}</td><td>${esc(h.room)}</td><td>${esc(h.mode)}</td><td>${esc(h.class)}</td><td class="mono">${esc(h.src)}</td><td class="num">${h.hearts ?? ""}</td></tr>`).join("") || '<tr><td class="muted" colspan="7">no hits</td></tr>'}</tbody></table></div></div>
-      </div>
-      <details><summary>Runs (${a.episodes.length})</summary><div class="tablewrap" style="max-height:300px"><table><thead><tr><th>#</th><th>seed</th><th>end</th><th class="num">max stage</th><th></th></tr></thead><tbody>
-        ${a.episodes.map(e => `<tr><td>${e.ep}</td><td class="mono">${esc(e.seed)}</td><td>${esc(e.end)}</td><td class="num">${e.stage}</td><td><a href="#replay?path=${encodeURIComponent(path)}&step=${e.start}">replay</a></td></tr>`).join("")}</tbody></table></div></details>
-    </div>`;
-  const items = o => Object.entries(o).map(([label, value]) => ({ label, value }));
-  hbars($("#sd-mode"), { title: "Hits by what the agent was doing", items: items(a.hits_by.mode) });
-  hbars($("#sd-src"), { title: "Hits by source", items: items(a.hits_by.source), color: "var(--s2)" });
-  hbars($("#sd-room"), { title: "Hits by room type", items: items(a.hits_by.room), color: "var(--s3)" });
-  lineChart($("#sd-fps"), { title: "Game speed (fps; 30 = full speed)", xLabel: "minute", series: [{ name: "fps", color: "var(--s1)", points: a.perf.map(r => [r.t, r.fps == null ? null : +r.fps.toFixed(1)]) }] });
-  lineChart($("#sd-lua"), { title: "Mod Lua cost per obs (ms)", xLabel: "minute", yMin: 0, series: [{ name: "lua ms", color: "var(--s2)", points: a.perf.filter(r => r.lua_ms != null).map(r => [r.t, +r.lua_ms.toFixed(2)]) }] });
-  if ($("#sd-replay")) $("#sd-replay").onclick = () => go("replay", { path });
-  $("#sd-refresh").onclick = async () => { await api(`/api/session/analysis?path=${encodeURIComponent(path)}&refresh=true`); showSession(path); };
-  el.onclick = e => { const tr = e.target.closest("tr[data-step]"); if (tr) go("replay", { path, step: tr.dataset.step }); };
-}
-
-loaders.sessions = async params => {
-  if (!S.sessions.length) await loadSessions();
-  const p = params.get("path");
-  renderSessionTable(p);
-  if (p) showSession(p); else $("#s-detail").innerHTML = '<div class="muted">Click a session for its analysis: hits by mode and source, game speed, longest rooms.</div>';
-};
+const evals = createEvals($("#tab-evals"), { onReencode: reencode, archivedSection, isArchived });
+loaders.evals = params => evals.show(params);
+const compare = createCompare($("#tab-compare"));
+loaders.compare = params => compare.show(params);
 
 // ------------------------------------------------------------------ replay
 const replay = createReplay($("#tab-replay"), { api, toast, onReencode: reencode });
 loaders.replay = async params => {
-  if (!S.sessions.length) await loadSessions();
-  const p = params.get("path");
+  const p = params.get("path"), list = evals.sessions(true);
   if (p && (p !== replay.path || params.get("step"))) replay.open(p, params.get("step") != null ? +params.get("step") : null);
-};
-
-// ------------------------------------------------------------------ evals
-const evalsEl = $("#tab-evals");
-evalsEl.innerHTML = `
-  <div class="toolbar"><h2 style="margin:0">Evals</h2>
-    <select id="e-kind"><option value="">all</option><option value="rooms">room evals</option><option value="floors">floor evals</option></select><select id="e-suite" title="room suite: compare runs within one suite"></select><select id="e-who"></select>
-    <button id="e-compare" class="primary">Compare A vs B</button><button id="e-pool">Pool A</button>
-    <span class="muted small">Tick runs into group A (e.g. a baseline's 3 runs) and B (the candidate's). One run is too noisy: use 3 per side.</span></div>
-  <div class="card tablewrap" style="max-height:46vh"><table id="e-table"></table></div>
-  <div id="e-detail" style="margin-top:14px"></div>`;
-let EVALS = [];
-function renderEvals(selected) {
-  const kind = $("#e-kind").value, who = $("#e-who").value, suite = $("#e-suite").value;
-  $("#e-who").innerHTML = filterOptions(new Set(EVALS.map(e => e.fighter)), who);
-  const suites = [...new Set(EVALS.map(e => e.suite).filter(Boolean))].sort();
-  $("#e-suite").innerHTML = `<option value="">all suites</option>` + suites.map(x => `<option ${x === suite ? "selected" : ""}>${esc(x)}</option>`).join("");
-  const rows = EVALS.filter(e => (!kind || e.kind === kind) && (!suite || e.suite === suite) && matchFilter(who, [e.fighter]));
-  $("#e-table").innerHTML = `<thead><tr><th>A</th><th>B</th><th>when</th><th>run</th><th>where</th><th>suite</th><th>fighter</th><th class="num">cleared</th><th class="num">rate</th><th class="num">hits/room</th><th class="num">min</th><th>commit</th></tr></thead><tbody>` +
-    rows.map(e => `<tr class="clickable ${selected === e.path ? "sel" : ""}" data-path="${esc(e.path)}">
-      <td><input type="checkbox" class="ga" value="${esc(e.path)}"></td><td><input type="checkbox" class="gb" value="${esc(e.path)}"></td>
-      <td>${esc(e.when)}</td><td class="mono">${esc(e.name)}</td><td class="small">${esc(e.group)}</td><td>${esc(e.suite || e.kind)}</td>
-      <td>${chip(e.fighter)}</td><td class="num">${e.k}/${e.n}</td><td class="num">${e.n ? pct(e.k / e.n) : "–"}</td>
-      <td class="num">${num(e.hpr)}</td><td class="num">${e.wall_min}</td><td class="mono small">${esc(e.commit)}</td></tr>`).join("") + "</tbody>";
-}
-$("#e-kind").onchange = () => renderEvals();
-$("#e-suite").onchange = () => renderEvals();
-$("#e-who").onchange = () => renderEvals();
-onFocusChange(() => { if (EVALS.length && S.tab === "evals") renderEvals(); });
-$("#e-table").onclick = e => {
-  if (e.target.matches("input")) return;
-  const tr = e.target.closest("tr[data-path]"); if (tr) go("evals", { path: tr.dataset.path });
-};
-async function compare(withB) {
-  const a = [...document.querySelectorAll(".ga:checked")].map(x => x.value);
-  const b = withB ? [...document.querySelectorAll(".gb:checked")].map(x => x.value) : [];
-  if (!a.length) { toast("tick at least one run in column A", true); return; }
-  if (withB && !b.length) { toast("tick runs in column B too (or use Pool A)", true); return; }
-  try {
-    const r = await post("/api/evals/compare", { base: a, vs: b });
-    $("#e-detail").innerHTML = `<div class="card"><div class="cmdline">${esc(r.command)}</div>${markdown(r.report)}</div>`;
-  } catch (e) { toast(e.message, true); }
-}
-$("#e-compare").onclick = () => compare(true);
-$("#e-pool").onclick = () => compare(false);
-async function showEval(path) {
-  const d = await api(`/api/eval?path=${encodeURIComponent(path)}`);
-  $("#e-detail").innerHTML = `<div class="card">
-    <div class="toolbar" style="margin:0">${d.session ? `<button class="primary" id="ed-replay">Replay its session</button><a href="#sessions?path=${encodeURIComponent(d.session)}">session analysis</a>` : '<span class="muted small">no logged session</span>'}
-    ${d.fighter !== "scripted" && d.fighter !== "human" ? `<a href="#training?run=${encodeURIComponent(d.fighter)}">training run ${esc(d.fighter)}</a>` : ""}</div>
-    ${d.summary ? markdown(d.summary) : `<pre>${esc(JSON.stringify(d.results, null, 1))}</pre>`}</div>`;
-  if (d.session) $("#ed-replay").onclick = () => go("replay", { path: d.session });
-}
-loaders.evals = async params => {
-  EVALS = await api("/api/evals");
-  noteFighters(EVALS.map(e => e.fighter));
-  EVALS.sort((x, y) => (x.group === "results" ? 0 : 1) - (y.group === "results" ? 0 : 1) || y.name.localeCompare(x.name));
-  const p = params.get("path");
-  renderEvals(p);
-  if (p) showEval(p);
+  if (!S.options.labels) try { S.options = await api("/api/options"); } catch { /* the folder names will do */ }
+  replay.setSessions(await list, p || replay.path, S.options.labels || {});
 };
 
 // ------------------------------------------------------------------ training
@@ -506,8 +323,8 @@ trainEl.innerHTML = `
   <div class="toolbar"><h2 style="margin:0">Training runs</h2>
     <span class="seg" id="t-algo"><button data-algo="ppo">PPO</button><button data-algo="bc">BC</button></span>
     <button class="primary" id="t-train">Train BC…</button><button id="t-ppo">Train PPO…</button><button id="t-dataset">Build dataset…</button>
-    <span class="muted small">Tick runs to overlay their curves and diff their configs. The fighters selected on Insights start ticked.</span></div>
-  <div class="card tablewrap"><table id="t-table"></table></div>
+    <span class="muted small">Tick runs to overlay their curves and diff their configs. "Evals and checks" shows what a run has played and what it still can.</span></div>
+  <div class="card"><div class="tablewrap tall"><table id="t-table"></table></div></div>
   <details class="card archived" id="t-arch" hidden></details>
   <div class="grid2" style="margin-top:14px"><div id="t-c1"></div><div id="t-c2"></div><div id="t-c3"></div><div id="t-c4"></div></div>
   <div id="t-diff" style="margin-top:14px"></div>
@@ -522,17 +339,20 @@ async function runDetail(name) { return runCache[name] ||= api(`/api/run?name=${
 const millions = v => v == null ? "–" : v >= 1e6 ? (v / 1e6).toFixed(v >= 1e8 ? 0 : 1) + "M" : String(v);
 // The policy a run plays with: PPO's best sim checkpoint when there is one.
 const playPolicy = r => r.ppo?.best || r.policy;
-function renderRuns(selected) {
+function renderRuns(selected, keep = false) {
   document.querySelectorAll("#t-algo button").forEach(b => b.classList.toggle("on", b.dataset.algo === ALGO));
   $("#t-datasets").hidden = ALGO !== "bc";
   $("#t-train").classList.toggle("primary", ALGO === "bc");
   $("#t-ppo").classList.toggle("primary", ALGO === "ppo");
   const rows = RUNS.filter(r => r.algo === ALGO);
   const ticked = new Set(rows.filter(r => isFocused(r.name)).map(r => r.name));
-  if (!ticked.size) rows.slice(0, 3).forEach(r => ticked.add(r.name));
-  if (selected) ticked.add(selected);
+  if (!keep) {
+    if (!ticked.size) rows.slice(0, 3).forEach(r => ticked.add(r.name));
+    if (selected) ticked.add(selected);
+    setFocus([...ticked]);
+  }
   const box = r => `<td><input type="checkbox" class="tsel" value="${esc(r.name)}" ${ticked.has(r.name) ? "checked" : ""}></td>`;
-  const acts = r => `<td>${r.policy ? `<button class="small" data-act="rooms">Room eval</button> <button class="small" data-act="agent">Fight</button>` : ""}</td>`;
+  const acts = r => `<td>${r.policy ? `<button class="small" data-act="evals">Evals and checks</button> <button class="small" data-act="agent">Fight</button>` : ""}</td>`;
   const npz = r => r.policy ? `<span class="badge good">${r.ppo?.best ? "best.npz" : "npz"}</span>` : r.finished || r.algo === "ppo" ? "" : '<span class="badge accent">training</span>';
   if (ALGO === "ppo") {
     $("#t-table").innerHTML = `<thead><tr><th></th><th>run</th><th>init</th><th class="num">steps</th><th class="num">clear (last)</th><th class="num">hits/ep</th><th class="num">deaths</th><th class="num">best sim clear</th><th class="num">best hits/room</th><th>policy</th><th></th></tr></thead><tbody>` +
@@ -589,10 +409,13 @@ $("#t-algo").onclick = e => {
   $("#t-detail").innerHTML = ""; renderRuns(); renderRunCharts();
 };
 $("#t-table").onclick = e => {
-  if (e.target.matches("input")) { renderRunCharts(); return; }
+  if (e.target.matches("input")) {
+    setFocus([...document.querySelectorAll(".tsel:checked")].map(x => x.value));
+    renderRuns(new URLSearchParams(location.hash.split("?")[1] || "").get("run"), true); renderRunCharts(); return;
+  }
   const tr = e.target.closest("tr[data-run]"); if (!tr) return;
   const r = RUNS.find(x => x.name === tr.dataset.run), act = e.target.closest("[data-act]")?.dataset.act;
-  if (act === "rooms") runPreset("rooms", { policy: playPolicy(r) });
+  if (act === "evals") go("evals", { fighter: r.name });
   else if (act === "agent") runPreset("agent", { task: "fight", policy: playPolicy(r) });
   else go("training", { run: r.name });
 };
@@ -619,12 +442,10 @@ async function showRun(name) {
   const arch = isArchived(name) ? ARCH.runs.find(r => r.name === name) || {} : null;
   const pol = arch ? null : playPolicy(d);      // an archived policy won't load: no game actions
   $("#t-detail").innerHTML = `<div class="card">
-    <div class="toolbar" style="margin:0">${chip(d.name)}${arch ? `<span class="badge warn">archived: ${esc(arch.reason || "older schema")}</span>` : ""}${pol ? `<button class="primary" id="tr-rooms">Room eval with this policy</button><button id="tr-agent">Fight in game</button><span class="muted small mono">${esc(pol)}</span>` : ""}</div>
-    ${d.evals.length ? `<h3>Evals with this fighter</h3><div class="tablewrap"><table><thead><tr><th>run</th><th>kind</th><th class="num">cleared</th><th class="num">hits/room</th></tr></thead><tbody>${d.evals.map(e => `<tr class="clickable" data-eval="${esc(e.path)}"><td class="mono">${esc(e.name)}</td><td>${esc(e.kind)}</td><td class="num">${e.k}/${e.n}</td><td class="num">${num(e.hpr)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="muted">Not evaluated in the game yet.</p>'}
+    <div class="toolbar" style="margin:0">${chip(d.name)}${arch ? `<span class="badge warn">archived: ${esc(arch.reason || "older schema")}</span>` : ""}${pol ? `<button class="primary" id="tr-evals">Evals and checks</button><button id="tr-agent">Fight in game</button><span class="muted small mono">${esc(pol)}</span>` : ""}</div>
     ${markdown(d.summary)}</div>`;
-  $("#t-detail").onclick = e => { const tr = e.target.closest("[data-eval]"); if (tr) go("evals", { path: tr.dataset.eval }); };
   if (pol) {
-    $("#tr-rooms").onclick = () => runPreset("rooms", { policy: pol });
+    $("#tr-evals").onclick = () => go("evals", { fighter: d.name });
     $("#tr-agent").onclick = () => runPreset("agent", { task: "fight", policy: pol });
   }
 }
@@ -653,84 +474,6 @@ loaders.training = async params => {
   renderRunCharts();
 };
 
-// ------------------------------------------------------------------ insights
-// Everything here shows the fighters selected in the picker (shared with the
-// other tabs); fetched once, re-drawn when the selection changes.
-const insEl = $("#tab-insights");
-insEl.innerHTML = `
-  <div class="toolbar"><h2 style="margin:0">Insights</h2><span class="muted small" id="i-note"></span><button id="i-analyze">Analyze the rest</button></div>
-  <div id="i-picker"></div>
-  <div class="stack">
-    <div class="card"><h3 style="margin-top:0">Does the policy act like the human it cloned?</h3>
-      <p class="muted small" style="margin-top:0">Action frequencies on steps with an active enemy in the room, pooled over all analyzed sessions. Human = record-mode steps; scripted and policy runs = agent-controlled steps (eval setup excluded). Fighters with fewer than 200 such steps are left out. A BC policy that matches the human will have bars of similar height.</p>
-      <div class="grid2"><div id="i-move"></div><div id="i-shoot"></div></div></div>
-    <div class="card"><h3 style="margin-top:0">Where do hits happen?</h3>
-      <p class="muted small" style="margin-top:0">Share of each fighter's hits by what the agent was doing when hit (from the logged <code>dbg.mode</code>).</p>
-      <div id="i-hits"></div></div>
-    <div class="card"><h3 style="margin-top:0">Room-eval results by challenge</h3>
-      <p class="muted small" style="margin-top:0">Clears / attempts per challenge and fighter, pooled over runs; totals first. Stronger blue = cleared more often. Hover a cell for mean hits.</p>
-      <div id="i-rooms"></div></div>
-    <div class="grid2"><div id="i-progress-rooms"></div><div id="i-progress-floors"></div></div>
-    <div id="i-perf"></div>
-  </div>`;
-picker($("#i-picker"));
-let insightsBusy = false, INS = null;
-onFocusChange(() => { if (INS && S.tab === "insights") renderInsights(); });
-loaders.insights = async () => {
-  if (insightsBusy) return;
-  const d = INS = await api("/api/insights");
-  noteFighters([...Object.keys(d.actions.players || {}), ...Object.keys(d.hits_by_mode), ...d.evals.map(e => e.fighter)]);
-  $("#i-note").textContent = `${d.analyzed} sessions analyzed${d.missing.length ? `, ${d.missing.length} not yet` : ""}`;
-  $("#i-analyze").hidden = !d.missing.length;
-  $("#i-analyze").onclick = async () => {
-    insightsBusy = true;
-    await analyzeMissing(d.missing, $("#i-note"), async () => { insightsBusy = false; await loadSessions(); loaders.insights(); });
-  };
-  renderInsights();
-};
-// Fighters in picker order, so bars and columns keep one order everywhere.
-const byFocus = names => focused().filter(n => names.includes(n));
-function renderInsights() {
-  const d = INS;
-  const hidden = n => `<span class="muted small">${n} more not selected</span>`;
-  const acts = d.actions.players || {};
-  const shown = byFocus(Object.keys(acts)).filter(n => acts[n].n >= 200);
-  const groups = key => shown.map(name => { const p = acts[name]; const tot = p[key].reduce((a, b) => a + b, 0) || 1; return { name, values: p[key].map(v => v / tot), n: p.n, sessions: p.sessions, raw: p[key] }; });
-  const note = (g, i) => `<div class="muted">${g.raw[i]} of ${g.raw.reduce((a, b) => a + b, 0)} steps · ${g.sessions} sessions</div>`;
-  groupedBars($("#i-move"), { title: "Move", categories: d.actions.move_labels || [], groups: groups("move"), note });
-  groupedBars($("#i-shoot"), { title: "Shoot", categories: d.actions.shoot_labels || [], groups: groups("shoot"), note });
-  const hb = d.hits_by_mode, hp = byFocus(Object.keys(hb)).filter(p => p !== "human");
-  const modes = [...new Set(hp.flatMap(p => Object.keys(hb[p])))];
-  const hg = hp.map(name => { const o = hb[name]; const tot = Object.values(o).reduce((a, b) => a + b, 0) || 1; return { name, values: modes.map(m => (o[m] || 0) / tot), raw: modes.map(m => o[m] || 0), tot }; });
-  groupedBars($("#i-hits"), { title: "Hits by agent mode", categories: modes, groups: hg, note: (g, i) => `<div class="muted">${g.raw[i]} of ${g.tot} hits</div>` });
-  // room matrix: selected fighters as columns, the totals row on top
-  const seq = r => r == null ? "transparent" : `var(--seq-${Math.min(4, Math.round(r * 4))})`;
-  $("#i-rooms").innerHTML = Object.entries(d.rooms).map(([suite, s]) => {
-    const fs = byFocus(s.fighters), off = s.fighters.length - fs.length;
-    const head = `<h4>${esc(suite)} <span class="muted small">${s.rows.length} challenges</span> ${off ? hidden(off) : ""}</h4>`;
-    if (!fs.length) return head + `<div class="muted small">none of the selected fighters played this suite: ${s.fighters.map(esc).join(", ")}</div>`;
-    const tot = Object.fromEntries(fs.map(f => [f, { k: 0, n: 0, hits: 0 }]));
-    const body = s.rows.map(r => `<tr><td class="mono">${esc(r.id)}</td><td class="mono small">${esc(r.room || "")}</td><td>${r.boss ? "boss" : "room"}</td><td class="num">${r.depth ?? ""}</td>${fs.map(f => {
-      const c = r.cells[f]; if (!c) return "<td></td>";
-      tot[f].k += c.k; tot[f].n += c.n; tot[f].hits += c.hits;
-      const rate = c.k / c.n;
-      return `<td class="heat" style="background:${seq(rate)};color:${rate >= 0.6 ? "var(--seq-ink)" : "inherit"}" title="${esc(f)}: ${c.k}/${c.n} cleared, ${(c.hits / c.n).toFixed(1)} hits per attempt">${c.k}/${c.n}</td>`;
-    }).join("")}</tr>`).join("");
-    const total = `<tr class="total"><td><b>total</b></td><td></td><td></td><td></td>${fs.map(f => `<td class="num" title="${tot[f].n ? (tot[f].hits / tot[f].n).toFixed(2) : "–"} hits per attempt"><b>${tot[f].k}/${tot[f].n}</b> ${tot[f].n ? pct(tot[f].k / tot[f].n) : ""}</td>`).join("")}</tr>`;
-    return head + `<div class="tablewrap" style="max-height:420px"><table><thead><tr><th>challenge</th><th>room</th><th>kind</th><th class="num">depth</th>${fs.map(f => `<th class="num">${chip(f)}</th>`).join("")}</tr></thead><tbody>${total}${body}</tbody></table></div>`;
-  }).join("") || '<div class="muted">no room evals yet</div>';
-  // progress
-  for (const kind of ["rooms", "floors"]) {
-    const evs = d.evals.filter(e => e.kind === kind && e.n && isFocused(e.fighter)).sort((a, b) => a.name.localeCompare(b.name));
-    hbars($(`#i-progress-${kind}`), { title: `${kind === "rooms" ? "Room" : "Floor"} eval clear rate, oldest first`, format: v => pct(v),
-      items: evs.map(e => ({ label: `${e.name} · ${e.fighter}`, value: e.k / e.n, color: colorFor(e.fighter) })) });
-  }
-  const stamp = p => p.split("/").pop();
-  const perf = d.perf.slice().sort((a, b) => stamp(a.path).localeCompare(stamp(b.path))).slice(-30);
-  hbars($("#i-perf"), { title: "Mean game fps per session, last 30 (below 27 = the game was slow; check power mode and windowed)", format: v => v.toFixed(1),
-    items: perf.map(p => ({ label: p.path, value: p.fps, color: p.fps < 27 ? "var(--bad)" : "var(--s1)" })) });
-}
-
 // ------------------------------------------------------------------ queue
 queue = createQueue($("#tab-queue"), { api, post, toast, policies: () => S.options.policies || [] });
 loaders.queue = () => queue.show();
@@ -738,13 +481,13 @@ loaders.queue = () => queue.show();
 // ------------------------------------------------------------------ boot
 (async () => {
   const [c] = await Promise.all([api("/api/commands"), initFighters(api)]);
-  S.commands = c.commands; S.options = c.options; S.schema = c.schema_version;
+  S.commands = c.commands;
   renderCmdList();
+  api("/api/options").then(o => { S.options = o; }).catch(() => {});
   await refreshJobs();
   setInterval(async () => {
     await refreshJobs();
   }, 2000);
-  setInterval(async () => { try { S.options = (await api("/api/commands")).options; } catch { /* offline */ } }, 15000);
   const live = S.jobs.find(j => j.state === "running");
   if (live) openJob(live.id);
   route();

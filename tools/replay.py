@@ -11,6 +11,7 @@ disagree, the encoder is wrong. Space = play/pause, arrows = step, [ ] = speed.
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 from pathlib import Path
 
@@ -18,41 +19,78 @@ import numpy as np
 
 from bridge import schema as S
 from bridge.encode import parse_grid
-from bridge.logger import load_session, read_raw
 from tools.names import folder
 
 
-def build(session: Path, start: int, steps: int) -> dict:
-    data = load_session(session)
+def _chunks(session: Path, start: int, steps: int) -> tuple[dict, int]:
+    """The encoded steps [start, start + steps) of a session, and how many of them there are.
+    Only the chunks they are in are read: a night of play is hundreds."""
+    paths = sorted(session.glob("chunk_*.npz"))
+    if not paths:
+        raise FileNotFoundError(f"no chunks in {session}")
+    with np.load(paths[0]) as z:
+        version = int(z["schema_version"])
     # A session that only lacks features appended since (v6, v7) reads the same.
-    if not S.policy_loadable(int(data["schema_version"])):
-        raise SystemExit(f"{session} was recorded with schema v{int(data['schema_version'])}, "
+    if not S.policy_loadable(version):
+        raise SystemExit(f"{session} was recorded with schema v{version}, "
                          f"but this code is v{S.SCHEMA_VERSION}. Record a new session.")
-    raw_obs, events = [], []
-    for rec in read_raw(session):
-        m = rec["msg"]
-        if rec["dir"] != "in":
-            continue
-        if m.get("t") == "obs":
-            raw_obs.append(m)
-        elif m.get("t") == "event":
-            events.append((len(raw_obs), m))
-    n = min(len(raw_obs), len(data["meta/frame"]))
-    if len(raw_obs) != len(data["meta/frame"]):
-        print(f"note: {len(raw_obs)} raw obs vs {len(data['meta/frame'])} logged steps; "
-              f"using the first {n}")
+    parts, at = [], 0
+    for path in paths:
+        with np.load(path) as z:
+            size = len(z["meta/frame"])
+            lo, hi = max(start - at, 0), min(start + steps - at, size)
+            if lo < hi:
+                parts.append({k: z[k][lo:hi] for k in z.files if k != "schema_version"})
+        at += size
+        if at >= start + steps:
+            break
+    if not parts:
+        return {}, 0
+    data = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
+    return data, len(data["meta/frame"])
+
+
+def _raw(session: Path, start: int, end: int) -> tuple[list[dict], list[tuple[int, dict]], dict]:
+    """The raw observations [start, end), the events between them, and the last observation
+    before them that has the room's grid. Lines before the window are only skimmed: decoding a
+    night of play takes minutes."""
+    obs, events, count, last_grid = [], [], 0, None
+    try:
+        with gzip.open(session / "raw.jsonl.gz", "rb") as f:
+            for line in f:
+                if b'"t":"obs"' in line:
+                    if count >= start:
+                        obs.append(json.loads(line)["msg"])
+                    elif b'"grid":' in line:
+                        last_grid = line
+                    count += 1
+                    if count >= end:
+                        break
+                elif count >= start and b'"t":"event"' in line:
+                    rec = json.loads(line)
+                    if rec["dir"] == "in":
+                        events.append((count, rec["msg"]))
+    except (EOFError, json.JSONDecodeError):
+        pass                      # still being written, or cut off by a crash
+    return obs, events, json.loads(last_grid)["msg"] if last_grid else {}
+
+
+def build(session: Path, start: int, steps: int) -> dict:
+    data, n = _chunks(session, start, steps)
+    raw_obs, events, before = _raw(session, start, start + n)
+    n = min(n, len(raw_obs))
 
     # Room grids (full room), carried forward like the encoder does.
     grids, grid_ids, current = [], [], -1
-    for i in range(n):
-        g = parse_grid(raw_obs[i].get("room", {}))
+    for i in range(-1, n):
+        g = parse_grid((raw_obs[i] if i >= 0 else before).get("room", {}))
         if g is not None:
             grids.append({"w": g.w, "h": g.h, "g0": [g.g0_x, g.g0_y],
                           "cells": _dominant(g.classes).tolist()})
             current = len(grids) - 1
-        grid_ids.append(current)
+        if i >= 0:
+            grid_ids.append(current)
 
-    end = min(start + steps, n)
     frames = []
     ef = {k: S.ENEMY_FEATURES.index(k)
           for k in ("dx", "dy", "radius", "is_boss", "is_intangible", "attacking")}
@@ -60,7 +98,7 @@ def build(session: Path, start: int, steps: int) -> dict:
     hf = {k: S.HAZARD_FEATURES.index(k) for k in S.HAZARD_FEATURES}
     plf = {k: S.PLAYER_FEATURES.index(k)
            for k in ("red", "soul", "black", "iframes", "tile_dx", "tile_dy")}
-    for i in range(start, end):
+    for i in range(n):
         m = raw_obs[i]
         p = m["player"]
         em = data["obs/enemies_mask"][i]
@@ -98,7 +136,7 @@ def build(session: Path, start: int, steps: int) -> dict:
     ev = [{"i": i - start, "name": m.get("name"),
            "text": ", ".join(f"{k}={v}" for k, v in m.items()
                              if k not in ("t", "v", "name", "frame"))}
-          for i, m in events if start <= i < end]
+          for i, m in events if start <= i < start + n]
     return {"session": session.name, "start": start, "grids": grids, "frames": frames,
             "events": ev, "channels": list(S.TILE_CHANNELS), "move": list(S.MOVE),
             "shoot": list(S.SHOOT), "win": [S.WINDOW_W, S.WINDOW_H], "tile": S.TILE}

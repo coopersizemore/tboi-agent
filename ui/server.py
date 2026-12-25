@@ -19,8 +19,8 @@ from fastapi.staticfiles import StaticFiles
 from bridge import schema as S
 from bridge.games import PORTS
 from eval import evalq
-from ui import analysis, archived, catalog
-from ui.commands import BY_ID, COMMANDS, ROOT, display
+from ui import analysis, archived, catalog, groups
+from ui.commands import BY_ID, COMMANDS, display
 from ui.jobs import JobManager
 
 STATIC = Path(__file__).parent / "static"
@@ -59,8 +59,12 @@ def create_app(jobs: JobManager | None = None, queue: evalq.Store | None = None)
 
     @app.get("/api/commands")
     def commands():
-        return {"commands": [c.to_json() for c in COMMANDS], "options": catalog.options(),
-                "schema_version": S.SCHEMA_VERSION}
+        return {"commands": [c.to_json() for c in COMMANDS], "schema_version": S.SCHEMA_VERSION}
+
+    @app.get("/api/options")
+    def options():
+        """The choices of the forms' lists: apart, because collecting them takes seconds."""
+        return catalog.options()
 
     @app.post("/api/preview")
     def preview(body: JsonBody):
@@ -211,6 +215,50 @@ def create_app(jobs: JobManager | None = None, queue: evalq.Store | None = None)
 
     # ------------------------------------------------------------ evals
 
+    def answer(f, *args):
+        """Runs f; what it can't do comes back as a message for the page."""
+        try:
+            return f(*args)
+        except KeyError as e:
+            raise HTTPException(404, f"not found: {e.args[0] if e.args else ''}") from e
+        except (ValueError, IndexError, OSError) as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.get("/api/groups")
+    def groups_list():
+        """Results by bot, eval and code version: the Evals page."""
+        return {"groups": groups.groups(store),
+                "protocols": list(store.conf["protocol"].values()),
+                "analyses": {k: groups.analyses(k) for k in ("floors", "gauntlet", "rooms")}}
+
+    @app.get("/api/group")
+    def group_detail(id: str):
+        return answer(groups.detail, id, store) | {"unread_mb": answer(groups.logs, [id], store)}
+
+    @app.get("/api/group/moment")
+    def group_moment(path: str, row: int):
+        return answer(lambda: groups.moment(catalog.resolve(path, EVAL_ROOTS), row))
+
+    @app.get("/api/compare")
+    def compare(a: str, b: str):
+        return answer(groups.compare, a, b, store) | {
+            "unread_mb": answer(groups.logs, [a, b], store)}
+
+    @app.get("/api/why")
+    def why(a: str, b: str | None = None):
+        return answer(groups.why, a, b, store)
+
+    @app.get("/api/checks")
+    def checks(fighter: str):
+        return answer(groups.checks, fighter, store)
+
+    @app.get("/api/rooms")
+    def rooms():
+        """Room suites, challenge by challenge."""
+        evs = [e for e in catalog.unique_evals() if e["kind"] == "rooms"]
+        return analysis.room_matrix(evs, {e["path"]: catalog.read_results(catalog.ROOT / e["path"])
+                                          for e in evs})
+
     @app.get("/api/evals")
     def evals():
         return catalog.evals()
@@ -287,33 +335,6 @@ def create_app(jobs: JobManager | None = None, queue: evalq.Store | None = None)
     def archived_items():
         """What tools.archive moved into _archive/ folders (the tabs' collapsed sections)."""
         return archived.archived()
-
-    # ------------------------------------------------------------ insights
-
-    @app.get("/api/insights")
-    def insights():
-        dirs = catalog.session_dirs()
-        done, missing = [], []
-        for d in dirs:
-            a = analysis.cached(d)
-            if a is None:
-                missing.append(catalog.rel(d))
-            else:
-                a["_path"] = catalog.rel(d)
-                done.append(a)
-        evs = catalog.unique_evals()
-        results = {e["path"]: catalog.read_results(ROOT / e["path"])
-                   for e in evs if e["kind"] == "rooms"}
-        return {
-            "analyzed": len(done), "missing": missing,
-            "actions": analysis.action_distribution(done),
-            "hits_by_mode": analysis.hits_by_mode(done),
-            "rooms": analysis.room_matrix(evs, results),
-            "evals": evs,
-            "perf": [{"path": a["_path"], "fps": a["summary"]["fps"],
-                      "fps_min": a["summary"]["fps_min"], "minutes": a["summary"]["minutes"]}
-                     for a in done if a["summary"].get("fps")],
-        }
 
     return app
 

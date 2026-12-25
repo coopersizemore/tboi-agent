@@ -254,6 +254,65 @@ def test_evals_carry_their_suite_and_compare_refuses_to_mix_suites(tmp_path, mon
     assert mixed.status_code == 400 and "different room suites" in mixed.json()["detail"]
 
 
+def _floor_results(root: Path, name: str, fighter: str, stages: dict[str, int], **extra) -> None:
+    d = root / "eval" / "results" / name
+    d.mkdir(parents=True)
+    rows = [{"seed": seed, "outcome": "death", "stage_reached": st, "floors_cleared": st - 1,
+             "rooms_entered": 10 * st, "hits_total": st, "half_hearts_lost": st, "hits": {},
+             "hits_per_room": 0.1, "counts": {}, "wall_s": 60, "suite": "endless",
+             "low_level": fighter, "abilities": False} | extra for seed, st in stages.items()]
+    (d / "results.jsonl").write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+
+
+def test_groups_pool_a_bots_folders_and_compare_says_which_is_better(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from eval import evalq
+    from tests.test_evalq import CONF
+    from ui import groups
+    from ui.server import create_app
+    monkeypatch.setattr(catalog, "ROOT", tmp_path)
+    monkeypatch.setattr(groups, "eval_name", lambda d, rows: rows[0]["suite"])
+    seeds = [f"S{i:03}" for i in range(20)]
+    _floor_results(tmp_path, "20260101-000001-old-endless", "old", {s: 2 for s in seeds})
+    # The new bot was interrupted after 12 runs: two folders, one eval.
+    new = {s: 4 + i % 3 for i, s in enumerate(seeds)}
+    _floor_results(tmp_path, "20260102-000001-new", "new", dict(list(new.items())[:12]))
+    _floor_results(tmp_path, "20260102-000002-new", "new", dict(list(new.items())[12:]))
+    _floor_results(tmp_path, "20260103-000001-new", "new", {"S000": 9}, abilities=True)
+    conf = CONF | {"protocol": {k: p | {"question": "?"} for k, p in CONF["protocol"].items()}}
+    store = evalq.Store(tmp_path / "q", tmp_path, conf)
+    client = TestClient(create_app(jobs.JobManager(tmp_path / "jobs", store), store))
+
+    got = client.get("/api/groups").json()
+    by = {(g["fighter"], g["layer"]): g for g in got["groups"]}
+    assert set(by) == {("old", False), ("new", False), ("new", True)}
+    assert by["new", False]["n"] == 20 and len(by["new", False]["paths"]) == 2
+    assert by["old", False]["main"] == 2 and by["old", False]["reached"]["2"] == 20
+    a, b = by["old", False]["id"], by["new", False]["id"]
+
+    c = client.get("/api/compare", params={"a": a, "b": b}).json()
+    assert c["verdict"]["call"] == "better" and len(c["pairs"]) == 20
+    assert client.get("/api/compare", params={"a": b, "b": a}).json()["verdict"]["call"] == "worse"
+
+    d = client.get("/api/group", params={"id": b}).json()
+    assert len(d["rows"]) == 20
+    assert client.get("/api/group", params={"id": "nope"}).status_code == 404
+
+    checks = client.get("/api/checks", params={"fighter": "new"}).json()
+    assert {p["id"] for p in checks["protocols"]} == set(CONF["protocol"])
+    labels = client.get("/api/options").json()["labels"]
+    assert labels["eval/results/20260102-000001-new"].startswith("new · endless")
+
+
+def test_analyses_offered_for_an_eval_fill_in_a_parameter_that_exists():
+    offered = [c for c in COMMANDS if c.about]
+    assert offered
+    for c in offered:
+        assert c.about["param"] in {p.name for p in c.params}, c.id
+        assert set(c.about["kinds"]) <= {"floors", "gauntlet", "rooms"}, c.id
+
+
 def test_unique_evals_counts_a_baselined_run_once():
     res = {"name": "20261218-125305", "group": "results"}
     base = {"name": "20261218-125305", "group": "baseline: rooms-scripted"}

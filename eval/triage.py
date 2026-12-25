@@ -499,10 +499,11 @@ def find_session(results_dir: Path, sessions_root: Path = ROOT / "data" / "eval"
     best = None
     for d in sessions_root.iterdir():
         mm = STAMP_RE.match(d.name)
-        if not mm or mm["port"] != m["port"] or not (d / "raw.jsonl.gz").exists():
+        if not mm or mm["port"] != m["port"]:
             continue
         dt = datetime.strptime(mm.group(1), "%Y%m%d-%H%M%S")
-        if dt <= t and (best is None or dt > best[0]):
+        # The file check last: it is the slow part, and most sessions are out by their time.
+        if dt <= t and (best is None or dt > best[0]) and (d / "raw.jsonl.gz").exists():
             best = (dt, d)
     return best[1] if best else None
 

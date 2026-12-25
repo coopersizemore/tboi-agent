@@ -260,29 +260,6 @@ def _actions(session: Path, combat: list[bool], players: list[str]) -> dict:
 
 # ---------------------------------------------------------------- across runs
 
-def action_distribution(analyses: list[dict]) -> dict:
-    """Pool per-player action counts over many sessions."""
-    pool: dict[str, dict] = {}
-    for a in analyses:
-        for who, d in (a.get("actions") or {}).items():
-            p = pool.setdefault(who, {"n": 0, "sessions": 0, "move": [0] * len(S.MOVE),
-                                      "shoot": [0] * len(S.SHOOT)})
-            p["n"] += d["n"]
-            p["sessions"] += 1
-            p["move"] = [x + y for x, y in zip(p["move"], d["move"], strict=True)]
-            p["shoot"] = [x + y for x, y in zip(p["shoot"], d["shoot"], strict=True)]
-    return {"move_labels": list(S.MOVE), "shoot_labels": list(S.SHOOT), "players": pool}
-
-
-def hits_by_mode(analyses: list[dict]) -> dict:
-    pool: dict[str, Counter] = {}
-    for a in analyses:
-        for h in a.get("hits", []):
-            if h["class"] == "hit":
-                pool.setdefault(h["player"], Counter())[h["mode"]] += 1
-    return {k: dict(v.most_common()) for k, v in pool.items()}
-
-
 def room_matrix(evals: list[dict], results: dict[str, list[dict]]) -> dict:
     """Room-eval challenges x fighters: clears / attempts and mean hits.
 
