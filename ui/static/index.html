@@ -28,6 +28,19 @@
   <section id="tab-replay" class="tab"></section>
 </main>
 <div id="toast" class="toast" hidden></div>
+<script>
+  // Say so when the scripts don't start, instead of leaving the page blank.
+  window.addEventListener("error", e => {
+    const main = document.querySelector("main");
+    if (main.dataset.failed || [...main.children].some(s => s.innerHTML)) return;
+    main.dataset.failed = "1";
+    const p = document.createElement("p");
+    p.className = "empty";
+    p.textContent = "The dashboard didn't start: " + (e.message || "a script failed to load")
+      + ". Reload with Ctrl+F5; if that doesn't help, restart python -m ui.";
+    main.prepend(p);
+  }, true);
+</script>
 <script type="module" src="/static/app.js"></script>
 </body>
 </html>

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import shlex
 import sys
 import time
@@ -209,7 +210,12 @@ def test_api_serves_commands_sessions_replay_and_refuses_outside_paths(tmp_path,
     client = TestClient(create_app(jobs.JobManager(tmp_path / "jobs")))
 
     assert "Isaac Agent" in client.get("/").text
-    assert client.get("/static/app.js").headers["cache-control"] == "no-cache"
+    # scripts sit under a versioned path, so a stored copy of an older one is never used
+    page = client.get("/")
+    assert page.headers["cache-control"] == "no-cache"
+    app_js = re.search(r'src="(/static/[0-9a-f]{10}/)app\.js"', page.text)
+    for name in ("app.js", "charts.js", "style.css"):
+        assert client.get(app_js[1] + name).status_code == 200
     cmds = client.get("/api/commands").json()
     assert {c["id"] for c in cmds["commands"]} >= {"bridge", "agent", "rooms", "bc"}
     r = client.post("/api/preview", json={"command": "rooms", "values": {"human": True}}).json()

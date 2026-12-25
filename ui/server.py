@@ -6,6 +6,7 @@ Bound to 127.0.0.1 only (see ui/__main__.py): it can start processes.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from contextlib import asynccontextmanager
 from functools import lru_cache
@@ -13,7 +14,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, PlainTextResponse, Response
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from bridge import schema as S
@@ -29,6 +30,15 @@ SESSION_ROOTS = tuple(f"data/{k}" for k in catalog.SESSION_KINDS)
 EVAL_ROOTS = ("eval/results", "eval/baselines")
 
 
+def static_version() -> str:
+    """Changes whenever a script or the stylesheet does."""
+    digest = hashlib.sha1()
+    for f in sorted(STATIC.iterdir()):
+        if f.is_file():
+            digest.update(f.name.encode() + f.read_bytes())
+    return digest.hexdigest()[:10]
+
+
 def create_app(jobs: JobManager | None = None, queue: evalq.Store | None = None) -> FastAPI:
     store = queue or evalq.Store()
     manager = jobs or JobManager(queue=store)
@@ -40,11 +50,13 @@ def create_app(jobs: JobManager | None = None, queue: evalq.Store | None = None)
 
     app = FastAPI(title="Isaac Agent dashboard", lifespan=lifespan)
     app.state.jobs = manager
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    # The version in the path carries over to the scripts' own imports ("./charts.js"), so a
+    # browser can't load a copy it stored before an update: one old script blanks the page.
+    app.mount("/static/{version}", StaticFiles(directory=STATIC), name="static")
 
     @app.middleware("http")
     async def check_for_newer(request, call_next):
-        """Without this a browser may run old scripts next to new ones after an update."""
+        """The page itself has no version in its address: the browser must ask for it."""
         response = await call_next(request)
         response.headers.setdefault("Cache-Control", "no-cache")
         return response
@@ -60,7 +72,8 @@ def create_app(jobs: JobManager | None = None, queue: evalq.Store | None = None)
 
     @app.get("/")
     def index():
-        return FileResponse(STATIC / "index.html")
+        html = (STATIC / "index.html").read_text(encoding="utf-8")
+        return HTMLResponse(html.replace('"/static/', f'"/static/{static_version()}/'))
 
     # ------------------------------------------------------------ commands, jobs
 
