@@ -98,6 +98,58 @@ def test_health_carries_over_and_a_death_ends_the_gauntlet(tmp_path):
     assert (p.cleared, p.ended) == (2, "death")
 
 
+def _cleared_with_no_health(tmp_path):
+    """Leg 1 is cleared by the hit that takes his last half heart (g29-6, logged 12-25)."""
+    suite = _suite(tmp_path)
+    ctl = RoomEvalController(suite, tmp_path, agent=StubAgent())
+    ctl.act(raw_obs(), 0)
+    c = suite.challenges[0]
+    _begin(ctl, c)
+    ctl.on_event(_ev("new_level", stage=c["stage"], stage_type=c["stage_type"]))
+    room = {"idx": ROOM_DEBUG_IDX, "variant": c["variant"], "clear": False}
+    ctl.act(raw_obs(room=room, player={"hearts": 1, "soul": 0}), 1)
+    clear = {**room, "clear": True}
+    for step in range(25):
+        ctl.act(raw_obs(room=clear, player={"hearts": 0, "soul": 0}), 2 + step)
+    ctl.take_commands()
+    return ctl, clear
+
+
+def test_dying_as_the_room_clears_is_a_death(tmp_path):
+    ctl, _ = _cleared_with_no_health(tmp_path)
+    assert not ctl.results
+    ctl.on_event(_ev("game_end", gameover=True))
+    assert [r["outcome"] for r in ctl.results] == ["death"]
+    assert ctl.challenge["id"] == "g02-1" and ctl.take_commands() == ["restart 0"]
+
+
+def test_revived_as_the_room_clears_goes_on(tmp_path):
+    ctl, clear = _cleared_with_no_health(tmp_path)
+    ctl.act(raw_obs(room=clear, player={"hearts": 2, "soul": 0}), 40)
+    assert ctl.results[-1]["outcome"] == "success" and ctl.challenge["id"] == "g01-2"
+
+
+def test_a_death_after_the_room_was_scored_ends_the_gauntlet_at_once(tmp_path):
+    suite = _suite(tmp_path)
+    c = suite.challenges[0]
+    for steps in (0, 20):                            # between the rooms, or already staging
+        ctl = RoomEvalController(suite, None, agent=StubAgent())
+        ctl.act(raw_obs(), 0)
+        _begin(ctl, c)
+        ctl.on_event(_ev("new_level", stage=c["stage"], stage_type=c["stage_type"]))
+        room = {"idx": ROOM_DEBUG_IDX, "variant": c["variant"], "clear": False}
+        ctl.act(raw_obs(room=room), 1)
+        ctl.act(raw_obs(room={**room, "clear": True}), 2)
+        for _ in range(steps):
+            if ctl.state == "next":
+                ctl.act(raw_obs(), 3)
+        assert ctl.state == ("staging" if steps else "next")
+        ctl.take_commands()
+        ctl.on_event(_ev("game_end", gameover=True))
+        assert [r["outcome"] for r in ctl.results] == ["success", "death"]
+        assert ctl.challenge["id"] == "g02-1" and ctl.take_commands() == ["restart 0"]
+
+
 def test_finish_waits_for_the_end_of_the_gauntlet(tmp_path):
     suite = _suite(tmp_path)
     cs = suite.challenges
@@ -124,6 +176,20 @@ def test_played_leaves_out_what_the_bot_did_not_end():
     assert set(p) == {"c", "d"}
     assert (p["c"][0].cleared, p["c"][0].ended, set(p["c"][0].lost)) == (1, "timeout", {1, 3})
     assert (p["d"][0].cleared, p["d"][0].ended) == (8, "success")
+
+
+def test_played_stops_at_a_death_the_eval_missed():
+    rows = _rows("a", ["success"] * 3 + ["death"]) + _rows("b", ["success"] * 8)
+    for r in rows:
+        r |= {"health_start": {"hearts": 5, "max_hearts": 8, "soul": 0},
+              "health_end": {"hearts": 5, "max_hearts": 8, "soul": 0}}
+    rows[1]["health_end"] = {"hearts": 0, "max_hearts": 8, "soul": 0}
+    alive = G.played(rows)["a"][0]                   # bone hearts: the run went on as it was
+    rows[2]["health_start"] = {"hearts": 6, "max_hearts": 6, "soul": 0}
+    p = G.played(rows)
+    assert (alive.cleared, len(alive.lost)) == (3, 4)
+    assert (p["a"][0].cleared, p["a"][0].ended, set(p["a"][0].lost)) == (1, "death", {1, 2})
+    assert p["b"][0].cleared == 8
 
 
 def test_compare_pairs_gauntlets_and_shared_legs(tmp_path):

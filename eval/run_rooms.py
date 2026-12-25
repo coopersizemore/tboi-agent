@@ -73,6 +73,9 @@ INIT_STALL_S = 2.0
 # "finished" is announced once it's live (a queue sends `quit` on it). Resent this often.
 FINISH_RETRY_S = 5.0
 FINISH_TRIES = 3
+# A gauntlet room cleared with no health left: he may be dying (the game reports it about 2 s
+# after the hit), or have been revived. Wait this long for one or the other.
+DYING_STEPS = 60
 STEER_DEADZONE = 6.0         # world units: walk straight on an axis once this close to it
 SEED_TRIES = 2
 
@@ -137,6 +140,7 @@ class RoomEvalController(Controller):
         self.seed_tries = 0
         self.run_steps = 0
         self.next_steps = 0
+        self.dying_steps = 0
         self.uncleared = False
         self.room_idx = ROOM_DEBUG_IDX   # the challenge's room; a trapdoor boss moves it
         self.foes_left = -1              # enemies with HP left in the last obs (-1: none seen)
@@ -215,6 +219,15 @@ class RoomEvalController(Controller):
                 self.commands.append(f"goto {c['goto']}")
         elif name == "game_end" and self.state in ("entering", "running"):
             self._finish("death" if msg.get("gameover", True) else "ended")
+        elif name == "game_end" and msg.get("gameover", True) and c and (
+                self.state == "next" or (self.state == "staging" and int(c.get("leg", 1)) > 1)):
+            # Died after the room was scored (logged: his last half heart went as it cleared).
+            # No obs come from the death screen, so move on now.
+            if self.gauntlet and c.get("gauntlet") == self.gauntlet:
+                self._reset_challenge()
+                self._finish("death")       # the run is over: the next leg can't be played
+            else:
+                self._start_next()
 
     def on_stall(self, seconds: float) -> None:
         if self.state == "init" and seconds >= INIT_STALL_S:
@@ -359,6 +372,10 @@ class RoomEvalController(Controller):
             if self.run_steps >= limit:
                 self._finish("timeout")
         elif self.uncleared:
+            if (self.gauntlet and self.dying_steps < DYING_STEPS
+                    and not any(p.get(k) for k in ("hearts", "soul", "bone"))):
+                self.dying_steps += 1
+                return
             self._finish("success")
         elif (c["boss"] and self.descended_at is None
               and (spot := self._trapdoor(room)) is not None):

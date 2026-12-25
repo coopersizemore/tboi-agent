@@ -56,6 +56,7 @@ Anything that drives the player implements:
 ## Git
 
 - Commit only when asked or told "commit as you go".
+- Other sessions share the main checkout: stage the files you changed by name, never `git add -A`, and wait if `.git/index.lock` exists. Task IDs collide between branches: check `main`'s TASKS.md and tasks-done.md before taking a new one.
 - Milestone work: branch (e.g. `m2-scripted-bot`), commit, then fast-forward `main` and push when asked. Requested follow-up fixes: commit to `main` and push.
 - Never commit `data/`, `runs/`, `eval/results/`, `.claude/settings.local.json`. `.claude/skills/` is committed on purpose.
 

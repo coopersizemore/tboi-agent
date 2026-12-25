@@ -112,11 +112,20 @@ class Played:
     lost: dict[int, float]       # half hearts lost per scored leg
 
 
+def _died_unseen(leg: dict, after: dict) -> bool:
+    """Scored a win with no health left, and the next leg began like a new run: he had died,
+    and the eval (before 12-25, V15) went on in the run a key press started."""
+    end, start = leg.get("health_end") or {}, after.get("health_start") or {}
+    return (leg["outcome"] == "success" and bool(end) and not end["hearts"] and not end["soul"]
+            and (start.get("hearts"), start.get("max_hearts"), start.get("soul")) == (6, 6, 0))
+
+
 def played(rows: list[dict], legs: int = len(LEGS)) -> dict[str, list[Played]]:
     """Every gauntlet played to its end, by id. One cut short by the setup or by the user is
     left out: it says nothing about the bot."""
     out: dict[str, list[Played]] = {}
     cur: list[dict] = []
+    dead = False
 
     def close() -> None:
         if not cur:
@@ -134,8 +143,11 @@ def played(rows: list[dict], legs: int = len(LEGS)) -> dict[str, list[Played]]:
             raise SystemExit("not a gauntlet eval: use eval.aggregate for room suites")
         if r["leg"] == 1:
             close()
-            cur = []
-        cur.append(r)
+            cur, dead = [], False
+        elif cur and not dead and _died_unseen(cur[-1], r):
+            cur[-1], dead = {**cur[-1], "outcome": "death"}, True
+        if not dead:
+            cur.append(r)
     close()
     return out
 
