@@ -65,6 +65,7 @@ An eval's size and stopping rule are fixed before it starts (`eval/protocols.tom
 
 | What | Since | Then |
 |---|---|---|
+| v28 training (`runs/ppo-v28-600m`) | 12-25 03:12, about 7 h | Sim comparison, then room check and gauntlet if not worse than v27 |
 | T18: v27's room check and gauntlet in the game (trained: `runs/ppo-v27b-194m/best.npz`) | Queued 12-24 22:00 | Compare with v25 and v22 on the same code; endless only if it isn't worse |
 | T14: v26 endless, 75 runs, game 1 | 12-24 06:16 | May stop at 50 if it isn't ahead |
 | Strategy layer on or off with v25, 75 runs, game 2 | 12-24 | About Friday morning. If it helps, it becomes the default for floor evals (user, 12-24) |
@@ -83,7 +84,7 @@ Next:
 
 **Caveat for the strategy verdict:** the v26 and strategy runs play `81cedb5`, older than `since`, so the queue judges both against v25's 12-23 runs (`4239959`), with bot fixes in between. For the layer alone, also compare the strategy run with v26's endless (same code, same seeds, layer off; v26 fights about like v25).
 
-1. **v28: approved by the user 12-25, to start once the sim tests on `mod-next` pass** (running since 01:25). The run: 600M steps on sim v1.19 from `runs/ppo-v27b-194m/best.npz`, lr 1e-4, about 5 h. Run it with `mod-next`'s code; `runs/` is relative to where it starts, so give the init as a full path and move the result to the main checkout's `runs/`.
+1. **v28 is training** since 12-25 03:12, done about 10:30: `runs/ppo-v28-600m/` (600M steps, sim v1.19 of `mod-next`, from `ppo-v27b-194m/best.npz`, lr 1e-4; 177 sim tests passed; started by `runs/ppo-v28-600m.sh`, detached, so it outlives the session). Then, by the standing rules: compare in the sim with v25, v27 and v22; not worse than v27, queue room check and gauntlet.
 2. When v27's room check and gauntlet are in: compare with v25 and v22. If neither is worse, its endless run is due (standing rules), but after step 4, on the new code: played before the merge, it couldn't be compared with later runs.
 3. When both long evals are done: decide on the strategy layer. If it helps, it becomes the default for endless (`abilities` in `eval/protocols.toml`; user, 12-24). Then V9 and V10, before any new long run.
 4. Then pause the queue (`give`), merge `mod-next` into `main`, `luamod isaac_agent` in every open game (`hello` must say 0.4.2), check in the game what the branch's rows ask for, `resume`. After that endless for v25, and for v27 if step 2 allows it, on the new code; set `since`, because the bot plays differently.
