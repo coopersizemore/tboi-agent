@@ -129,10 +129,13 @@ class Rooms:
         best, most, gain = 0, model.margin, 0.0
         for n, value in enumerate(c["uses"][used:], start=1):
             after = health_value.damage(s, c["use"] * n)
-            if not model.keeps(health_value.healed(s, around), health_value.healed(after, around)):
+            # More than he has now: made up from the hearts lying about, which are then gone.
+            used = max(0, c["use"] * n - health(s))
+            if used > around or not model.keeps(health_value.healed(s, around),
+                                                health_value.healed(after, around - used)):
                 break
             gain += value
-            net = gain - model.loss_cost(s, after, stage, around)
+            net = gain - model.loss_cost(s, after, stage, around, used)
             if net >= most:
                 best, most = n, net
         return best

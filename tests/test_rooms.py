@@ -147,6 +147,13 @@ def test_sacrifices_go_as_far_as_they_pay():
     assert Rooms().sacrifices({"hearts": 2, "max_hearts": 6}, 9, 5, 1) == 0     # his last heart
 
 
+def test_hearts_lying_about_pay_for_a_sacrifice_only_once():
+    """7 uses take 14 half hearts: he has 6, so the floor must give the other 8 and some more."""
+    s = {"hearts": 4, "max_hearts": 4, "soul": 2}
+    assert Rooms().sacrifices(s, 8, 0, 1) < 7
+    assert Rooms().sacrifices(s, 14, 0, 1) == 7
+
+
 def test_soul_hearts_are_dearer_on_the_spikes():
     soul = {"hearts": 6, "max_hearts": 6, "soul": 6}
     assert Rooms().sacrifices(soul, 0, 0, 3) == 0

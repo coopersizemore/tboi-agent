@@ -490,6 +490,8 @@ class ScriptedStrategy:
             args = {"type": mem.type, "wanted": v.wanted}
             if v.why:
                 args["for"] = v.why
+            if around and mem.type in (ROOM_CURSE, ROOM_SACRIFICE):
+                args["around"] = around              # red health lying about, for the log
             if room != here:
                 if self.trips["room", room] < ROOM_TRIPS.get(mem.type, 2):
                     out.append(self._errand(world, "room", room, first_hop, dist, args,

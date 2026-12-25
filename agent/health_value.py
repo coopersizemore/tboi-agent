@@ -82,13 +82,15 @@ class HealthValue:
         """The price of going from `before` to `after`; negative for a gain."""
         return self.value(before, stage) - self.value(after, stage)
 
-    def loss_cost(self, before: dict, after: dict, stage: int, around: int = 0) -> float:
+    def loss_cost(self, before: dict, after: dict, stage: int, around: int = 0,
+                  used: int = 0) -> float:
         """The same for health that hearts can give back: with `around` half hearts of red
-        health known to lie on the floor, much of the loss doesn't last."""
+        health known to lie on the floor, much of the loss doesn't last. `used`: how much of
+        that he needs on the way, to survive losing more than he has."""
         now = self.cost(before, after, stage)
         if around <= 0:
             return now
-        lasting = self.cost(healed(before, around), healed(after, around), stage)
+        lasting = self.cost(healed(before, around), healed(after, around - used), stage)
         return lasting + self.conf["hearts"]["transient"] * (now - lasting)
 
     def damage_cost(self, s: dict, n: int, stage: int, around: int = 0) -> float:
