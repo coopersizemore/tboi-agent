@@ -79,6 +79,10 @@ Both games were down from about 14:20 to 19:46 on 12-24. **The game updated itse
 **Sim v1.19, 1024 rooms** (cleared / hits per room / deaths; then rooms of 8 on one health bar): v27 81.4% / 1.60 / 9.3%, 3.24; v26 80.7 / 1.84 / 12.1, 2.95; v25 79.0 / 1.87 / 13.4, 2.69; v22 75.0 / 2.12 / 14.5, 2.27. The sim tests on the merged branch were still running at the handoff: run them again before training or merging.
 
 Next:
+**User, 12-25:** see the strategy layer verdict through, add the new evals (v27's included) as they fall due, and **merge `mod-next` when it is safe** (that is the yes for step 4). Safe = the sim tests passed and the strategy run is finished, so no game is playing when `mod/` changes (strategy run: about 12-25 15:00).
+
+**Caveat for the strategy verdict:** the v26 and strategy runs play `81cedb5`, older than `since`, so the queue judges both against v25's 12-23 runs (`4239959`), with bot fixes in between. For the layer alone, also compare the strategy run with v26's endless (same code, same seeds, layer off; v26 fights about like v25).
+
 1. **v28: approved by the user 12-25, to start once the sim tests on `mod-next` pass** (running since 01:25). The run: 600M steps on sim v1.19 from `runs/ppo-v27b-194m/best.npz`, lr 1e-4, about 5 h. Run it with `mod-next`'s code; `runs/` is relative to where it starts, so give the init as a full path and move the result to the main checkout's `runs/`.
 2. When v27's room check and gauntlet are in: compare with v25 and v22. If neither is worse, its endless run is due (standing rules), but after step 4, on the new code: played before the merge, it couldn't be compared with later runs.
 3. When both long evals are done: decide on the strategy layer. If it helps, it becomes the default for endless (`abilities` in `eval/protocols.toml`; user, 12-24). Then V9 and V10, before any new long run.
@@ -163,6 +167,7 @@ Needed before these can be built. Free a game first, then `uv run python -m brid
 | C19 | Grudges (type 877) run along their row once he is within 25 units of its line | A teleporter maze on stage 5 ends in the same death in all 3 room sessions of 12-24: 4 full hearts in `puzzle` mode, two from Grudges, two from spikes | Grudge hits in `puzzle` mode | todo, left for now (user, 12-24) until the endless runs show how often it comes up. Skipping the plate is no way out: in the logged maze (`d.74`, stage 5) the only door stays shut until it is pressed, so he would be stuck for good. Left: time the crossings of the Grudges' rows, or bomb the door | v25 session, 12-24 |
 | C26b | Keep off machines and beggars in fights, use them only in cleared rooms (user, 12-24; left over from C26) | The fighter still walks into them: 3 times in 14 sessions | Coins or health paid in fights | doing | v25 session, 12-24 |
 | C22 | Super troll bombs still catch him, mostly in corners: he plans only 24 updates ahead | Offline 34 of 200 chases (61 before `56c9f10`); 14 full-heart hits in about 130 runs | Super troll bomb hits | todo. Tried offline without success (34 of 200 chases hit): keeping to the middle 31-35, looking 36 or 48 updates ahead 35 and 39. Next idea: routes with several turns |  |
+| C30 | He stands still in a plate room when the plate nearest in a straight line is walled in, though pressing another would open the way | Gauntlet `g27-2` (`d.438`, v25, 12-25): all 1800 steps in `puzzle` mode, timed out | No timeouts in `puzzle` mode | doing | plate-room session, 12-25 |
 | C29 | Stuck in a stone turret room and shot from about step 470 on | Offline loop of C27, turret rooms 12/13/19/20 between doors 1 and 3, before and after C27 | Hits by stone shooters | todo, low | |
 
 ## 2. Strategy: health and resources (no training)
