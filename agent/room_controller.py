@@ -473,17 +473,28 @@ class RoomController:
         if (out.mode in ("puzzle", "approach", "stuck", "blocked")
                 or (out.tier == "mid" and world.room_clear)):
             self._dodge(world, goal, out)
-        if self.shopping is not None and (out.tier == "low" or out.mode in ("approach", "stuck")):
-            # Whatever has a price is a wall while he fights: touching it buys it. The fighter
-            # doesn't see prices (12-24: a deal nobody chose, and his D6 swapped for its item).
-            # Likewise a card or pill he would swap his own for.
+        if out.tier == "low" or out.mode in ("approach", "stuck"):
+            self._keep_off(world, goal, out)
+        return out
+
+    def _keep_off(self, world: World, goal: Goal, out: RoomOutput) -> None:
+        """While he fights, keep him off what costs something to touch, whoever fights."""
+        move, priced = out.move, []
+        if self.shopping is not None:
+            # Whatever has a price is a wall: touching it buys it. The fighter doesn't see
+            # prices (12-24: a deal nobody chose, and his D6 swapped for its item). Likewise
+            # a card or pill he would swap his own for.
             priced = [(pk.x, pk.y) for pk in world.pickups
                       if pk.price != 0 and pk.sub != 0 or _would_swap(pk, world.stats)]
-            move = self.dodger.keep_away(world, out.move, priced) if priced else out.move
-            if move != out.move:
-                out.wanted = out.move if out.wanted is None else out.wanted
-                out.move = move
-        return out
+            if priced:
+                move = self.dodger.keep_away(world, move, priced)
+        # Machines and beggars take their price too (3 logged hits in fights), but a touch is
+        # still better than a hit. In a cleared room he may be there to play one.
+        if world.slots and not (goal.kind == "play" and world.room_clear):
+            move = self.dodger.keep_off_machines(world, move, priced)
+        if move != out.move:
+            out.wanted = out.move if out.wanted is None else out.wanted
+            out.move = move
 
     def _dodge(self, world: World, goal: Goal, out: RoomOutput) -> None:
         """Steer around what would hit him: the fighter is off, and the modes only see tiles.
