@@ -1622,7 +1622,9 @@ class RoomController:
                 cost[r, c] = INF
         # Down a trapdoor only when that is the goal: he fell in while he was still collecting on
         # 68 of 621 floors, and lost a whole floor on the way to a shopkeeper (12-24).
-        holes = [GRID_STAIRS] if self.shopping is None else [GRID_STAIRS, GRID_TRAPDOOR]
+        holes = [GRID_STAIRS]           # beside the big chest a hole is the Void portal
+        if self.shopping is not None or world.big_chest is not None:
+            holes.append(GRID_TRAPDOOR)
         hatch = np.isin(grid.types, holes)
         for c, r in (grid.tile_of(*at) for at in world.lights):      # a beam takes him up
             if grid.inside(c, r):

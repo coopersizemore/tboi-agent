@@ -44,7 +44,9 @@ PICKUP_TRINKET, PICKUP_BED = 350, 380
 CHEST_BROWN, CHEST_STONE, CHEST_SPIKED, CHEST_ETERNAL, CHEST_MIMIC = 50, 51, 52, 53, 54
 CHEST_OLD, CHEST_WOODEN, CHEST_MEGA, CHEST_GOLDEN, CHEST_RED = 55, 56, 57, 60, 360
 CHESTS = frozenset({*range(50, 59), 60, 340, 360, 390})      # sub 0: opened
-BIG_CHEST = 340                # ends a won run; always sub 0
+BIG_CHEST = 340                # after a last boss: touching it ends the run or leads on. Sub 0
+CHEST_ONLY_STAGE = 10          # from here on there is no way down beside the big chest
+MEGA_SATAN_IDX = -7            # GridRooms.ROOM_MEGA_SATAN_IDX (enums.lua): that door is left alone
 TROLL_BOMBS = frozenset({3, 5, 6})                           # BombSubType, as a pickup
 UNLIMITED = 99                # keys or bombs with a golden one: free for the whole floor
 RED_HEART_SUBTYPES = frozenset({1, 2, 5, 9})   # full, half, double, scared
@@ -501,6 +503,18 @@ class World:
         return [(e["x"], e["y"]) for e in self.raw.get("lights") or ()]
 
     @property
+    def big_chest(self):
+        """The big chest, if it is the way on from this room; else None. From the Cathedral and
+        Sheol on it always is: a hole in the floor beside it is the Void portal (out of scope)."""
+        if not self.room_clear:
+            return None
+        chest = next((pk for pk in self.pickups if pk.var == BIG_CHEST), None)
+        if chest is None or self.stage >= CHEST_ONLY_STAGE:
+            return chest
+        leads_on = self.lights or self.grid.tiles_of_type(GRID_TRAPDOOR)
+        return None if leads_on else chest
+
+    @property
     def photo(self) -> str:
         """The photo he holds: "polaroid", "negative", or "" (none, or a mod before 0.4.1)."""
         p = self.raw.get("player", {})
@@ -523,7 +537,9 @@ class World:
                      target_clear=bool(d.get("target_clear")),
                      target_visited=int(d.get("target_visited", 0)),
                      target_idx=int(d.get("target_idx", -1)))
-                for d in self.room.get("doors", [])]
+                for d in self.room.get("doors", [])
+                # Mega Satan is out of scope, and his room must not pass for the floor's boss room.
+                if d.get("target_idx") != MEGA_SATAN_IDX]
 
     # ----------------------------------------------------------------- entities
 

@@ -8,7 +8,9 @@ import pytest
 
 from agent.controller import AgentController
 from eval.run_eval import (
+    CHEST_STEPS,
     FRESH_STEPS,
+    RETRY_S,
     Arm,
     EvalController,
     Suite,
@@ -119,27 +121,103 @@ def test_eval_room_timeout_counts_as_stuck(tmp_path):
     assert ec.results[0]["outcome"] == "stuck"
 
 
-def test_a_won_run_ends_at_the_big_chest(tmp_path):
-    """The first win ever (12-24, Satan): the chest reads as opened, no trapdoor, and he walked
-    in and out of the room for 6 minutes."""
+def _running(tmp_path, seeds='["AAAA BBBB"]', stop=99):
     path = tmp_path / "s.toml"
-    path.write_text(SUITE.replace("seeds = []", 'seeds = ["AAAA BBBB"]'), encoding="utf-8")
+    path.write_text(SUITE.replace("seeds = []", f"seeds = {seeds}")
+                    .replace("stop_stage = 3", f"stop_stage = {stop}"), encoding="utf-8")
     ec = EvalController(Suite.load(path), tmp_path)
     ec.act(raw_obs(), 1)
     ec.on_event(started("XXXX YYYY"))
     ec.on_event(started("AAAA BBBB"))
+    ec.take_commands()
+    return ec
+
+
+def _at_the_chest():
     chest = {"price": 0, "var": 340, "shop": False, "sub": 0, "x": 320.0, "y": 280.0,
              "options": 0, "wait": 0}
-    boss, side = raw_obs(mode="control", pickups=[chest]), raw_obs(mode="control", pickups=[])
+    boss = raw_obs(mode="control", pickups=[chest])
     boss["room"] |= {"type": 5, "clear": True, "stage": 10, "idx": 0, "list_idx": 0}
+    return boss
+
+
+def _rows(tmp_path):
+    return [json.loads(x) for x in (tmp_path / "results.jsonl").read_text().splitlines()]
+
+
+def test_the_big_chest_alone_is_not_a_win(tmp_path):
+    """The user's rule (12-24): a run is won when the game itself ends it."""
+    ec = _running(tmp_path)
+    for step in range(100):
+        ec.act(_at_the_chest(), step)
+    assert not ec.results and ec.state == "running"
+
+
+def test_an_ending_is_a_win_recorded_once(tmp_path):
+    ec = _running(tmp_path, seeds='["AAAA BBBB", "CCCC DDDD"]')
+    ec.act(_at_the_chest(), 2)
+    end = {"t": "event", "name": "game_end", "gameover": False}
+    ec.on_event(end)
+    assert [(r["outcome"], r["won"], r["win_rule"], r["stage_reached"]) for r in _rows(tmp_path)] \
+        == [("success", True, "ending", 10)]              # on disk before the game goes silent
+    assert ec.take_commands() == ["restart 0"]
+    ec.on_stall(120.0)                                    # the cutscene and its prompts
+    ec.on_event(end)
+    assert len(_rows(tmp_path)) == 1 and ec.take_commands() == []
+    ec.on_event(started("ZZZZ ZZZZ"))
+    assert ec.take_commands() == ["seed CCCC DDDD"]       # on to the next seed
+    ec.on_event(started("CCCC DDDD"))
+    assert ec.state == "running" and ec.chest_steps == 0
+
+
+def test_the_chest_that_leads_on_is_not_the_end(tmp_path):
+    """With the photo: on to the Chest or the Dark Room, and that floor is played."""
+    ec = _running(tmp_path)
+    for step in range(CHEST_STEPS - 1):
+        ec.act(_at_the_chest(), step)
+    ec.on_event({"t": "event", "name": "new_level", "stage": 11})
+    assert ec.state == "running" and ec.stage == 11 and ec.chest_steps == 0
+
+
+def test_a_chest_that_does_nothing_ends_the_run_as_not_won(tmp_path):
+    ec = _running(tmp_path)
+    side = raw_obs(mode="control", pickups=[])
     side["room"] |= {"type": 1, "clear": True, "stage": 10, "idx": 13, "list_idx": 20}
     step = 0
-    for _ in range(20):                       # 5 steps in, 5 steps out
-        for msg in (boss, side):
-            for _ in range(5):
+    for _ in range(100):                                  # in and out: it adds up
+        for msg in (_at_the_chest(), side):
+            for _ in range(20):
                 if not ec.results:
                     ec.act(msg, step := step + 1)
-    assert [(r["outcome"], r["stage_reached"]) for r in ec.results] == [("success", 10)]
+    assert [(r["outcome"], r["won"]) for r in ec.results] == [("chest_unopened", False)]
+
+
+def test_a_run_nobody_asked_for_ends_the_old_one(tmp_path):
+    """Back at the menu after an ending that sent no `game_end`, a key press can start a run:
+    it must not go on under the old seed."""
+    ec = _running(tmp_path)
+    ec.act(_at_the_chest(), 2)
+    ec.on_event(started("NEWW ONEE"))
+    assert [(r["seed"], r["outcome"], r["won"]) for r in ec.results] \
+        == [("AAAA BBBB", "restarted", False)]
+
+
+def test_asks_again_when_the_game_plays_on_instead_of_restarting(tmp_path):
+    ec = _running(tmp_path, seeds='["AAAA BBBB", "CCCC DDDD"]')
+    ec.on_event({"t": "event", "name": "game_end", "gameover": False})
+    assert ec.take_commands() == ["restart 0"]
+    ec.act(raw_obs(mode="control"), 3)
+    assert ec.take_commands() == []
+    ec.asked_t -= RETRY_S
+    ec.act(raw_obs(mode="control"), 4)
+    assert ec.take_commands() == ["restart 0"]
+
+
+def test_an_ending_before_the_stop_stage_is_still_a_win(tmp_path):
+    """A save without the Womb ends the run at Mom (seen 12-24)."""
+    ec = _running(tmp_path, stop=10)
+    ec.on_event({"t": "event", "name": "game_end", "gameover": False})
+    assert [(r["outcome"], r["won"]) for r in ec.results] == [("success", True)]
 
 
 def test_walking_between_two_rooms_forever_counts_as_stuck(tmp_path):
@@ -188,7 +266,9 @@ def test_aggregate_pools_runs_and_compares(tmp_path):
     assert "| S1 | 1/2 |" in text and "stage 1: 2, stage 2: 1" in text
     text = report(base, [load_run(str(tmp_path / "c"))])
     assert "1/4 vs. 2/2" in text and "| S2 | 0/2 | 1/1 |" in text
-    assert "mixed commits" not in text
+    assert "mixed commits" not in text and "mixed win rules" not in text
+    _write_run(tmp_path / "d", [{**_row("S1", "success"), "win_rule": "ending"}])
+    assert "mixed win rules" in report(base, [load_run(str(tmp_path / "d"))])
 
 
 def test_permutation_test_separates_clear_differences():

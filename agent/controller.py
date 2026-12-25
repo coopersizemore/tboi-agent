@@ -27,14 +27,12 @@ class AgentController(Controller):
     HOTKEYS = {"F6": "task walk", "F7": "task fight", "F8": "task play"}
 
     def __init__(self, task: str = "play", policy: ItemPolicy | None = None, seed: int = 0,
-                 combat=None, abilities: bool = True, chooser: Chooser | None = None,
-                 finish: bool = False):
+                 combat=None, abilities: bool = True, chooser: Chooser | None = None):
         """`combat`: the low level (default: the scripted BaselineCombat; a trained
         policy is `agent.policy_combat.PolicyCombat`).
         `abilities`: use bombs, active items, cards and pills, and run errands for hearts,
         tinted rocks and secret rooms. Off in room evals, which measure the fighter.
-        `chooser`: who makes the strategic choices (default: today's rules).
-        `finish`: walk into the big chest once the run is won (evals stop there instead)."""
+        `chooser`: who makes the strategic choices (default: today's rules)."""
         if task not in TASKS:
             raise ValueError(task)
         self.task = task
@@ -47,8 +45,7 @@ class AgentController(Controller):
         self.room = RoomController(self.policy, seed, combat=combat, use=use,
                                    decider=self.decider)
         self.strategy = ScriptedStrategy(self.policy.allowed_rooms,
-                                         self.policy if abilities else None, self.decider,
-                                         finish)
+                                         self.policy if abilities else None, self.decider)
         self.reset()
 
     def reset(self) -> None:
