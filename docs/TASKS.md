@@ -42,6 +42,25 @@ Last full review: 2026-12-24.
 - **The sim was too easy on bosses and too hard on lasers.** Fitted to the logs in v1.18, on which v27 was trained.
 - **About 30 fixes from the night of 12-24 have not been played in full runs yet.** Results from before them don't count for later code (`since` in `eval/protocols.toml`), so new baselines are needed.
 
+## Standing rules: what follows from a result
+
+They hold for every version and change, so nobody has to wait for an answer (asked for by the user, 12-25; drawn from how earlier decisions went). What the user says about a single case goes before them. "Worse" and "better" are the queue's verdicts, against v25 **and** v22 on the same code. No clear difference counts as "not worse", never as "better".
+
+| When | Then | Asks the user? |
+|---|---|---|
+| A training run is finished | Compare it in the sim with the default, the version before it and v22, on the sim it trained on. Not worse than the policy it started from: queue room check and gauntlet. Worse: no game time, find out why | no |
+| Room check and gauntlet are in, neither worse | Queue its endless run. Playing `candidate` does all three steps | no |
+| Either is worse | Stop there. Triage its hits before the next training (its own session) | no |
+| Better in the sim, no difference in the game | The sim is off somewhere: compare fights (`eval.fights --compare`) and fix the largest gap before training again. More steps on the same sim is not the answer | no, but training is |
+| Endless is in, and better than the default | Propose it as the new default, with the numbers | **yes** |
+| Endless is in, no clear difference | The default stays. It may still be what the next training starts from, if it is ahead in the sim | no |
+| A new training run | Propose one, with what changed in the sim, start policy, steps and hours. It needs that sim version's tests passed. Start it once the user said yes, also when the yes came in advance | **yes** |
+| A change to the bot, not the fighter (strategy, reflex, controller) | Judge it with the same fighter with and without it. Better: it becomes the default for evals, and the baselines are played again with it. No clear difference: leave it as it is and say what it would take to know | only if it isn't better |
+| A change that makes older results incomparable is about to be merged (`since`) | Start no long run before it. Merge between jobs, then play the baselines and the candidate on the same code | the merge: **yes**, unless "Next" has it |
+| Nothing is queued | First missing baselines, then waiting candidates, then built things that need confirming. Never a run only to fill time | no |
+
+An eval's size and stopping rule are fixed before it starts (`eval/protocols.toml`). Don't stop one early or make it longer because of how it looks.
+
 ## Running now
 
 | What | Since | Then |
@@ -61,9 +80,9 @@ Both games were down from about 14:20 to 19:46 on 12-24. **The game updated itse
 
 Next:
 1. **v28: needs the user's yes (asked 12-24, no answer yet).** Proposal: 600M steps on sim v1.19 from `runs/ppo-v27b-194m/best.npz`, lr 1e-4, about 5 h. Run it with `mod-next`'s code; `runs/` is relative to where it starts, so give the init as a full path and move the result to the main checkout's `runs/`.
-2. When v27's room check and gauntlet are in: compare with v25 and v22. Endless for v27 only if it isn't worse.
+2. When v27's room check and gauntlet are in: compare with v25 and v22. If neither is worse, its endless run is due (standing rules), but after step 4, on the new code: played before the merge, it couldn't be compared with later runs.
 3. When both long evals are done: decide on the strategy layer. If it helps, it becomes the default for endless (`abilities` in `eval/protocols.toml`; user, 12-24). Then V9 and V10, before any new long run.
-4. Then pause the queue (`give`), merge `mod-next` into `main`, `luamod isaac_agent` in every open game (`hello` must say 0.4.2), check in the game what the branch's rows ask for, `resume`. After that endless for v25 and v27 on the new code; set `since`, because the bot plays differently.
+4. Then pause the queue (`give`), merge `mod-next` into `main`, `luamod isaac_agent` in every open game (`hello` must say 0.4.2), check in the game what the branch's rows ask for, `resume`. After that endless for v25, and for v27 if step 2 allows it, on the new code; set `since`, because the bot plays differently.
 5. The user's review (V7) is ready: `reports/review-choices.html`. It gives a `review-answers.json`; adjust the values from it. Then V6.
 6. The user wants to go through this file afterwards: clean up, and decide the open tasks.
 

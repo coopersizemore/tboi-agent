@@ -12,7 +12,7 @@ Run everything from the main checkout. Python: `.venv/Scripts/python.exe` (`uv` 
 
 ## Start
 
-1. Read "Running now" in `docs/TASKS.md`, with the handoff and its "Next" list. Not the whole file.
+1. Read "Standing rules" and "Running now" in `docs/TASKS.md`, with the handoff and its "Next" list. Not the whole file.
 2. `python -m eval.evalq watch --once`: what happened since the last watch.
 3. `python -m eval.evalq`: status and verdicts. If it says NEEDS YOU, or the runner is down, see below.
 4. Act on what is decided, tell the user in a few lines, then wait.
@@ -29,7 +29,7 @@ Start `python -m eval.evalq watch` as a background command and end the turn. It 
 
 | News | Do |
 |---|---|
-| A job is done | Report the verdict: the numbers, the likely range, and whether it is clear. "No clear difference" is not "equal". Then the next step from "Next" |
+| A job is done | Report the verdict: the numbers, the likely range, and whether it is clear. "No clear difference" is not "equal". Then the next step from "Next", or else from the standing rules |
 | A job failed | Last 20 lines of `data/evalq/<job>.log`. Say why; re-add it only if the cause is gone |
 | A game needs a look | `tools/game_keys.ps1 -Game <n> -Out <png>` shows it. Usual causes: the prompt after a win (space, "no" is the default), the death screen (space), a pause menu, a game out of a run |
 | The runner isn't running | End of `data/evalq/runner.log`, then `python -m eval.evalq start`: it goes on where it stopped |
@@ -45,7 +45,8 @@ Say what got a game going again only if the log shows it. If it came back by its
 
 - **Do without asking:** unstick games, start the runner, put jobs in a better order, queue evals that "Next" or the user's goals call for, and start steps "Next" marks as approved.
 - **Ask first:** a new training run or a merge that isn't approved there, a new default policy, stopping or removing a job, anything that makes older baselines incomparable.
-- An answer from the user goes into "Next" at once, with the date and as a rule where possible ("if v27 isn't clearly worse, queue its endless run"), so the next session can act on it.
+- `docs/TASKS.md` "Standing rules" says what follows from which result, and which steps need the user. "Next" goes before them.
+- An answer from the user goes into "Next" at once, with the date, so the next session can act on it. If it holds beyond this one case, change the standing rule instead.
 - Not here: coding, triage of runs, sim changes. Write a row in `docs/TASKS.md` and suggest a separate session.
 
 ## Stay small
