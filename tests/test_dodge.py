@@ -9,7 +9,13 @@ import pytest
 
 from agent import dodge
 from agent.physics import VEL_TO_DISP, predict
-from agent.room_controller import DODGE_LIMIT, Goal, ItemPolicy, RoomController
+from agent.room_controller import (
+    DODGE_LIMIT,
+    Goal,
+    ItemPolicy,
+    RoomController,
+    RoomOutput,
+)
 from agent.use_items import ItemUser
 from agent.world import Pickup, World
 from bridge import schema as S
@@ -543,15 +549,6 @@ def test_aimed_shots_are_not_foreseen():
 
 def test_nothing_is_bought_by_accident_in_a_fight():
     """A red chest's devil room, 12-24: in the fight he walked onto a deal nobody chose."""
-    class East:
-        debug = {}
-
-        def reset(self):
-            pass
-
-        def act(self, world):
-            return EAST, 0
-
     deal = {"x": tile_center(8, 4)[0], "y": tile_center(8, 4)[1], "var": 100, "sub": 83,
             "price": -1, "wait": 0}
     for price, touched in ((-1, False), (15, False), (0, True)):
@@ -563,6 +560,63 @@ def test_nothing_is_bought_by_accident_in_a_fight():
             nearest = min(nearest, w.dist(deal))
         assert (nearest < 26) == touched
         assert w.x > deal["x"]                                # round it, not held up by it
+
+
+class East:
+    """A fighter that knows nothing of what things cost."""
+    debug = {}
+
+    def reset(self):
+        pass
+
+    def act(self, world):
+        return EAST, 0
+
+
+def machine_at(col, row, var=2):
+    x, y = tile_center(0, 0)
+    return {"x": x + 40 * col, "y": y + 40 * row, "vx": 0.0, "vy": 0.0, "size": 12.0, "var": var,
+            "sub": 0, "coll": 4}
+
+
+@pytest.mark.parametrize("use", (ItemUser, None))
+@pytest.mark.parametrize("row", (4.0, 4.45, 3.6))
+def test_keeps_off_machines_while_fighting(use, row):
+    """20261223-044117 (twice) and 20261224-060939: the policy walked him into a blood
+    donation machine in a fight."""
+    machine = machine_at(8, 4)
+    w = Walk(4, row, slots=[machine], npcs=[npc(12, 1, vx=0.0, vy=0.0)])
+    w.room["clear"] = False
+    w.rc = RoomController(combat=East(), use=use and use())
+    for _ in range(60):
+        assert w.step().mode == "combat"
+        assert w.dist(machine) > 26                           # contact is at 22
+    assert w.x > machine["x"] + 40                            # round it, not held up by it
+
+
+def test_a_touch_is_better_than_a_hit():
+    """In a passage with a shot coming from behind, the way on is past the machine."""
+    rocks = {(c, r): (GRID_ROCK, 1, COLL_SOLID) for c in range(1, 14) for r in (3, 5)}
+    machine, shot = machine_at(6.3, 4), projectile(4.1, 4, 4.0, 0.0, size=8)
+    for shots, held in (([], True), ([shot], False)):
+        world, rc = World(), RoomController(combat=East())
+        world.update(raw_obs(room={"clear": False, "list_idx": 5, "grid": grid_1x1(rocks)},
+                             slots=[machine], projectiles=shots, npcs=[npc(12, 1)],
+                             player={"x": tile_center(5.5, 4)[0], "y": tile_center(5.5, 4)[1],
+                                     "vx": 0.0, "vy": 0.0}))
+        assert (rc.act(world, Goal(), 0).move != EAST) == held
+
+
+def test_a_machine_being_played_in_a_cleared_room_is_not_kept_off():
+    world, rc = World(), RoomController(combat=East())
+    at = tile_center(5, 4)
+    world.update(raw_obs(room={"clear": True, "list_idx": 5, "grid": grid_1x1()},
+                         slots=[machine_at(6, 4)], player={"x": at[0], "y": at[1]}))
+    out = RoomOutput(EAST, 0, "approach", "mid")
+    rc._keep_off(world, Goal("play", tile=(6, 4)), out)
+    assert out.move == EAST
+    rc._keep_off(world, Goal("door", slot=2), out)
+    assert out.move != EAST
 
 
 def test_a_standoff_ends():

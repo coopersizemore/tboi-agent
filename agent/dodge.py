@@ -56,6 +56,9 @@ SPIKE_MARGINS = (4.0, 1.0)  # world units to stay off plain spikes: the first th
 ROCK_MARGINS = (31.0, 29.5) # world units from the center of one: touching it is at about 30
 HITBOX = 0.7                # of the player's radius: what counts as standing on spikes
 TOUCH = 18.0                # world units beyond his own radius: a deal was taken at 26 or less
+# Machines and beggars take their price at a touch: contact is at his radius plus theirs (hits
+# logged from 22 to 31 units between centers). The first margin that leaves a way is kept.
+MACHINE_MARGINS = (8.0, 2.0)
 MUZZLE = 45.0               # world units from a shooter that a new shot is taken for its own
 SAME_SHOT = 2               # times a shooter must have fired a shot the same way to foresee it
 FRIENDLY = 1 << 29          # EntityFlag.FLAG_FRIENDLY
@@ -230,6 +233,58 @@ class Dodger:
             clear = np.minimum(clear, dist(paths) - size)
         good = off & ~(clear < 0).any(-1)
         return _closest(np.flatnonzero((good if good.any() else off).any(1)), move)
+
+    def keep_off_machines(self, world: World, move: int,
+                          walls: list[tuple[float, float]] = ()) -> int:
+        """The move to play instead of the fighter's `move` so that he doesn't walk into a
+        machine or beggar. Unlike `keep_away`, a hit is worse than the touch: if every way
+        round the machine gets him hit and one through it doesn't, `move` stays. `walls`:
+        what he must not walk into either (`keep_away`'s things)."""
+        p = world.player
+        at = np.array([(m.x, m.y) for m in world.slots]).reshape(-1, 2)
+        dist = np.sqrt(((at - (p.x, p.y)) ** 2).sum(-1))
+        near = dist < SPIKE_NEAR
+        if not near.any():
+            return move
+        at, dist = at[near], dist[near]
+        contact = p.r + np.array([m.r for m in world.slots])[near]
+        paths, _ = _paths(world, None)
+        d = np.sqrt(((paths[..., None, :] - at) ** 2).sum(-1))      # (9, 9, H, machines)
+        keep = np.ones(paths.shape[:2], bool)                       # (9, 9) off the walls
+        if walls:
+            w = np.sqrt(((paths[..., None, :] - np.array(walls)) ** 2).sum(-1)).min(-1)
+            keep = ~(w < p.r + TOUCH).any(-1)
+        hit = None
+        for margin in MACHINE_MARGINS:
+            # Inside the margin already: no closer.
+            off = keep & ~(d < np.minimum(contact + margin, dist - 0.01)).any((-1, -2))
+            if off[move].all():
+                return move                                  # no machine in the way
+            if hit is None:
+                hit = self._hit(world, paths)                # (9, 9)
+            safe = off & ~hit
+            if safe[move].any():
+                return move
+            if safe.any():
+                return _closest(np.flatnonzero(safe.any(1)), move)
+        if not hit.all() or off[move].any() or not off.any():
+            return move              # a hit is worse; or he is hit whatever he does
+        return _closest(np.flatnonzero(off.any(1)), move)
+
+    def _hit(self, world: World, paths: np.ndarray) -> np.ndarray:
+        """(9, 9) whether each path gets him hit, as far as it can be told: by what moves,
+        what is about to be fired, and spikes."""
+        threats = self._threats(world, self._still(world), False)
+        coming, beams = self._coming(world), self._coming_beams(world)
+        if coming:
+            threats.append(_discs(coming))
+        if beams:
+            threats.append(_beams(beams))
+        clear = np.full(paths.shape[:3], np.inf)
+        for dist in threats:
+            clear = np.minimum(clear, dist(paths) - world.player.r)
+        immune = int(world.stats.get("iframes", 0)) / IFRAMES_PER_UPDATE
+        return (((clear < 0) & (_T > immune)) | _on_spikes(world, paths)).any(-1)
 
     @staticmethod
     def _still(world: World) -> list[tuple[float, float]]:
