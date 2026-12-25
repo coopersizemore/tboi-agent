@@ -299,6 +299,15 @@ def test_plate_comes_before_enemies_that_cannot_be_hurt():
     assert set(room.modes) == {"puzzle"}
 
 
+def test_a_walled_in_plate_waits_for_one_that_can_be_reached():
+    # `d.438` (12-25): the nearest plate in a straight line was boxed in, and he stood still.
+    box = [(9, 3), (10, 3), (11, 3), (9, 4), (11, 4), (9, 5), (10, 5), (11, 5)]
+    room = SpikeRoom(strip([6]), rocks=box, plate=(10, 4), start=(8, 2), clear=False,
+                     cells={(4, 4): (GRID_PLATE, 0, COLL_NONE)})
+    assert room.run(Goal(), until=(4, 4)) is not None
+    assert room.hits == []
+
+
 def test_enemies_that_can_be_hurt_still_come_before_the_plate():
     room = SpikeRoom({}, plate=(11, 6), clear=False, npcs=[_turret(), npc(10, 5)])
     room.run(Goal(), until=(11, 6), steps=1)

@@ -99,6 +99,7 @@ Done as work; the endless runs on today's code will show whether they hold. The 
 | Hits in cleared rooms, by cause: spikes, spiked rocks, poop, stone shooters, beams, machines | C3, C13, C17, C21, C25, C26, C27 |
 | Steps and hits in `approach` against Hosts | C5, C23 |
 | Stuck runs, loops, doors given up on while holding bombs | C8, C12, C14, C20 |
+| Plate rooms that time out in `puzzle` mode (gauntlet `g27-2`) | C30 |
 | Priced things taken during a fight; cards and pills swapped away | C18, S20 |
 | Health lost at curse doors; deals that leave him on soul hearts alone | S24, S25 |
 | Bombs, keys and coins left at the end; hearts, chests and items gained per floor | S2-S6, S9, S11, S14, S16 |
@@ -167,7 +168,7 @@ Needed before these can be built. Free a game first, then `uv run python -m brid
 | C19 | Grudges (type 877) run along their row once he is within 25 units of its line | A teleporter maze on stage 5 ends in the same death in all 3 room sessions of 12-24: 4 full hearts in `puzzle` mode, two from Grudges, two from spikes | Grudge hits in `puzzle` mode | todo, left for now (user, 12-24) until the endless runs show how often it comes up. Skipping the plate is no way out: in the logged maze (`d.74`, stage 5) the only door stays shut until it is pressed, so he would be stuck for good. Left: time the crossings of the Grudges' rows, or bomb the door | v25 session, 12-24 |
 | C26b | Keep off machines and beggars in fights, use them only in cleared rooms (user, 12-24; left over from C26) | The fighter still walks into them: 3 times in 14 sessions | Coins or health paid in fights | doing | v25 session, 12-24 |
 | C22 | Super troll bombs still catch him, mostly in corners: he plans only 24 updates ahead | Offline 34 of 200 chases (61 before `56c9f10`); 14 full-heart hits in about 130 runs | Super troll bomb hits | todo. Tried offline without success (34 of 200 chases hit): keeping to the middle 31-35, looking 36 or 48 updates ahead 35 and 39. Next idea: routes with several turns |  |
-| C30 | He stands still in a plate room when the plate nearest in a straight line is walled in, though pressing another would open the way | Gauntlet `g27-2` (`d.438`, v25, 12-25): all 1800 steps in `puzzle` mode, timed out | No timeouts in `puzzle` mode | doing | plate-room session, 12-25 |
+| C30 | He stands still in a plate room when the plate nearest in a straight line is walled in, though pressing another would open the way | Gauntlet `g27-2` (`d.438`, v25, 12-25): all 1800 steps in `puzzle` mode, timed out | No timeouts in `puzzle` mode | built: he takes the plate with the shortest walk (`_next_plate`); test in `test_spikes.py` fails on the old code. Not seen in the game: whether the other plates open the walled one | plate-room session, 12-25 |
 | C29 | Stuck in a stone turret room and shot from about step 470 on | Offline loop of C27, turret rooms 12/13/19/20 between doors 1 and 3, before and after C27 | Hits by stone shooters | todo, low | |
 
 ## 2. Strategy: health and resources (no training)
