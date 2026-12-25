@@ -1,0 +1,187 @@
+{
+ "normal": {
+  "fights": 507,
+  "hits": 519,
+  "hits_per_fight": 1.024,
+  "hits_per_minute": 2.74,
+  "seconds": [
+   2.97,
+   12.2,
+   48.49
+  ],
+  "over_60s": 0.0828,
+  "over_120s": 0.0611,
+  "damage": [
+   2.85,
+   4.8,
+   6.52
+  ],
+  "fire_delay": [
+   4.5,
+   9.41,
+   14.95
+  ],
+  "tears_room": [
+   6.0,
+   19.0,
+   40.0
+  ],
+  "tears_boss": null,
+  "enemies_start": [
+   1.0,
+   4.0,
+   9.0
+  ],
+  "enemies_on_screen": 3.61,
+  "late_enemies": 0.0,
+  "fights_with_late": 0.0,
+  "speed_over_6": 0.0212,
+  "speed_over_13": 0.005,
+  "boss_dash_speed": null,
+  "boss_dash_updates": null,
+  "boss_dashes_per_minute": 0.0,
+  "cause": {
+   "contact": 0.36,
+   "shot": 0.187,
+   "laser": 0.181,
+   "explosion": 0.227,
+   "creep": 0.027,
+   "spikes": 0.004,
+   "other": 0.013
+  },
+  "contact_over_6": 0.5668,
+  "contact_over_13": 0.3957,
+  "contact_late": 0.0,
+  "shots_per_minute": 106.1,
+  "shots_on_screen": 1.38,
+  "shot_speed": [
+   4.68,
+   7.52,
+   11.02
+  ],
+  "shots_over_10": 0.2222,
+  "hit_shot_speed": [
+   6.13,
+   9.82,
+   11.32
+  ],
+  "hit_shots_over_10": 0.3958,
+  "exploding_shots": 0.0328,
+  "short_warning": 0.3557,
+  "no_warning": 0.1983,
+  "volley_shots": [
+   1.0,
+   2.0,
+   7.0
+  ],
+  "volley_gap": [
+   32.0,
+   54.0,
+   124.0
+  ]
+ },
+ "boss": {
+  "fights": 261,
+  "hits": 1081,
+  "hits_per_fight": 4.142,
+  "hits_per_minute": 4.55,
+  "seconds": [
+   14.6,
+   42.4,
+   119.93
+  ],
+  "over_60s": 0.3563,
+  "over_120s": 0.1686,
+  "damage": [
+   2.9,
+   4.82,
+   6.46
+  ],
+  "fire_delay": [
+   4.52,
+   9.74,
+   14.8
+  ],
+  "tears_room": [
+   41.0,
+   89.0,
+   197.0
+  ],
+  "tears_boss": [
+   22.9,
+   57.0,
+   135.0
+  ],
+  "enemies_start": [
+   3.0,
+   6.0,
+   10.0
+  ],
+  "enemies_on_screen": 4.4,
+  "late_enemies": 0.3108,
+  "fights_with_late": 0.4789,
+  "speed_over_6": 0.0212,
+  "speed_over_13": 0.0055,
+  "boss_dash_speed": [
+   6.7,
+   12.27,
+   16.48
+  ],
+  "boss_dash_updates": [
+   2.0,
+   8.0,
+   24.0
+  ],
+  "boss_dashes_per_minute": 5.07,
+  "cause": {
+   "contact": 0.301,
+   "shot": 0.417,
+   "laser": 0.105,
+   "explosion": 0.14,
+   "creep": 0.02,
+   "spikes": 0.006,
+   "other": 0.01
+  },
+  "contact_over_6": 0.5908,
+  "contact_over_13": 0.3938,
+  "contact_late": 0.0738,
+  "shots_per_minute": 297.7,
+  "shots_on_screen": 4.38,
+  "shot_speed": [
+   4.87,
+   7.66,
+   11.03
+  ],
+  "shots_over_10": 0.1978,
+  "hit_shot_speed": [
+   5.92,
+   9.5,
+   12.72
+  ],
+  "hit_shots_over_10": 0.4133,
+  "exploding_shots": 0.0178,
+  "short_warning": 0.3091,
+  "no_warning": 0.1867,
+  "volley_shots": [
+   1.0,
+   4.0,
+   10.0
+  ],
+  "volley_gap": [
+   20.0,
+   54.0,
+   152.0
+  ]
+ },
+ "policy": "runs/ppo-v25-1200m/best.npz",
+ "rooms": 768,
+ "seed": 2026,
+ "max_steps": 1800,
+ "set": [],
+ "ended": {
+  "cleared": 574,
+  "dead": 119,
+  "timeout": 75,
+  "hits": 1600
+ }
+}
