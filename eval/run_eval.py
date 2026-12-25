@@ -13,7 +13,7 @@ Start the game (normal difficulty, any run in progress), then this. For each
 seed it runs `restart <character>` then `seed <seed>`, lets the scripted agent
 play, and stops at: success (reached `stop_stage`, or won: the big chest and no way
 further down), death, timeout, or stuck.
-Results go to eval/results/<timestamp>/: results.jsonl (one line per seed) and
+Results go to eval/results/<timestamp>-<fighter>-<suite>/: results.jsonl (one line per seed) and
 summary.md. A suite with `random_seeds = N` plays N fresh random seeds instead of
 its `seeds` list (needs mod >= 0.3.5 for `agent_seed`); results record each one.
 
@@ -46,6 +46,7 @@ from bridge import schema as S
 from bridge.games import CHOICES, game_port
 from bridge.server import Controller, serve
 from eval.suite_id import with_abilities
+from tools.names import folder, label, with_label
 from tools.provenance import git_rev
 
 SUITES = Path(__file__).parent / "suites"
@@ -109,7 +110,8 @@ def played_seeds(dirs: list[Path]) -> list[str]:
     return out
 
 
-def make_arms(specs: list[str], stamp: str, root: Path | None = None) -> list[Arm]:
+def make_arms(specs: list[str], stamp: str, root: Path | None = None,
+              suite: str = "") -> list[Arm]:
     """`NAME=POLICY[+beams][+shield][+sample][+no-abilities]`, or `NAME=scripted`."""
     arms: list[Arm] = []
     for spec in specs:
@@ -124,7 +126,7 @@ def make_arms(specs: list[str], stamp: str, root: Path | None = None) -> list[Ar
             raise SystemExit(f"--arm: two arms are called {name}")
         combat = None if policy == "scripted" else combat_from_args(argparse.Namespace(
             policy=policy, **{o: o in options for o in ("beams", "shield", "sample")}))
-        out_dir = (root or RESULTS) / f"{stamp}-{name}"
+        out_dir = (root or RESULTS) / with_label(stamp, label(name, suite))
         arms.append(Arm(name, AgentController("play", combat=combat,
                                               abilities="no-abilities" not in options), out_dir))
     return arms
@@ -459,9 +461,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--harvest", type=int, default=0,
                    help="instead of evaluating, collect N seeds into the suite file")
     p.add_argument("--seeds", type=int, default=0, help="evaluate only the first N seeds")
-    p.add_argument("--seeds-from", nargs="+", type=Path, default=[], metavar="RESULTS",
+    p.add_argument("--seeds-from", nargs="+", type=folder, default=[], metavar="RESULTS",
                    help="play the seeds of these earlier evals, in their order")
-    p.add_argument("--except", nargs="+", type=Path, default=[], dest="skip_played",
+    p.add_argument("--except", nargs="+", type=folder, default=[], dest="skip_played",
                    metavar="RESULTS", help="with --seeds-from: leave out the seeds played here "
                                            "(to go on after an interrupted eval)")
     p.add_argument("--arm", action="append", default=[], metavar="NAME=POLICY[+OPTION]",
@@ -497,20 +499,20 @@ def main(argv: list[str] | None = None) -> None:
             suite.random_seeds = min(suite.random_seeds, args.seeds)
     if not args.harvest and not suite.seeds and not suite.random_seeds:
         p.error(f"{suite.path} has no seeds: run with --harvest 10 first")
+    who = (combat.name if combat else "scripted") + (NO_ABILITIES if args.no_abilities else "")
     out_dir, stamp = None, time.strftime("%Y%m%d-%H%M%S") + S.port_tag(args.port)
-    arms = make_arms(args.arm, stamp)
+    arms = make_arms(args.arm, stamp, suite=suite.name)
     for arm in arms:
         arm.out_dir.mkdir(parents=True, exist_ok=True)
         print(f"results -> {arm.out_dir}")
     if not args.harvest and not arms:
-        out_dir = RESULTS / (stamp
-                             + (f"-{combat.name}" if combat else "")
-                             + (NO_ABILITIES if args.no_abilities else ""))
+        out_dir = RESULTS / with_label(stamp, label(who, suite.name))
         out_dir.mkdir(parents=True, exist_ok=True)
         print(f"results -> {out_dir}")
 
     args.mode, args.out, args.delay_ms = "control", "data/eval", 0.0
     args.no_log = args.no_log or bool(args.harvest)
+    args.session_label = label("-vs-".join(a.name for a in arms) or who, suite.name)
     agent = None if arms else AgentController("play", combat=combat,
                                               abilities=not args.no_abilities)
     serve(args, EvalController(suite, out_dir, harvest=args.harvest, agent=agent, arms=arms))

@@ -54,6 +54,41 @@ def suite_of(rows: list[dict]) -> str | None:
     return hits[0] if len(hits) == 1 else "unknown"
 
 
+@lru_cache(maxsize=1)
+def floor_suites(root: str = str(SUITES)) -> dict[str, frozenset]:
+    """name -> its fixed seeds, for the suites of full runs (none for random seeds)."""
+    out = {}
+    for p in sorted(Path(root).glob("*.toml")):
+        with open(p, "rb") as f:
+            s = tomllib.load(f)
+        if s.get("kind") != "rooms":
+            out[s.get("name", p.stem)] = frozenset(
+                str(x).replace(" ", "").upper() for x in s.get("seeds", []))
+    return out
+
+
+def eval_name(results_dir: Path, rows: list[dict]) -> str | None:
+    """What was played: the suite of rooms or full runs. Full runs don't say it in their rows:
+    the summary does, or the folder's name; else the seeds tell the fixed suites from the
+    random ones of `endless` ("unknown" if several fit). None without results."""
+    if not rows:
+        return None
+    if any("challenge" in r for r in rows):
+        return suite_of(rows)
+    summary = results_dir / "summary.md"
+    if summary.exists():
+        first = summary.read_text(encoding="utf-8").split("\n", 1)[0].strip()
+        if first.startswith("# Eval: "):
+            return first.removeprefix("# Eval: ")
+    suites = floor_suites()
+    for name in suites:
+        if results_dir.name.endswith(f"-{name}"):
+            return name
+    seeds = {str(r.get("seed", "")).replace(" ", "").upper() for r in rows}
+    fits = [n for n, fixed in suites.items() if fixed and seeds <= fixed]
+    return "endless" if not fits else fits[0] if len(fits) == 1 else "unknown"
+
+
 def with_abilities(results: list[dict]) -> bool | None:
     """Whether these full runs had the strategy layer (bombs, items, shops, special rooms).
     Results from before 2026-12-23 don't say: they never had it. None for a mix."""

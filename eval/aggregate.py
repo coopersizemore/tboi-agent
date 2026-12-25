@@ -26,6 +26,7 @@ from pathlib import Path
 
 from eval import paired
 from eval.run_eval import RESULTS, _p90
+from tools.names import find
 
 # Room-eval outcomes that say nothing about the player (no enemies in the room,
 # the setup failed, the human retried): left out of success and hit rates.
@@ -42,9 +43,9 @@ class Run:
 
 
 def load_run(arg: str) -> Run:
-    path = Path(arg)
+    path = find(arg)
     if not path.exists():
-        path = RESULTS / arg
+        path = find(RESULTS / arg)
     results = [json.loads(line) for line in
                (path / "results.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
     commit = "unknown"

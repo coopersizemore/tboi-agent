@@ -21,6 +21,7 @@ import numpy as np
 
 from eval import gauntlet
 from eval.verdict import stage_rows
+from tools.names import folder
 
 FACTOR = 1.96 + 0.84             # two-sided 5%, 80% power
 SIZES = (10, 20, 25, 30, 40, 50, 60, 75, 100, 150)
@@ -60,8 +61,8 @@ def _is_gauntlet(dirs: list[Path]) -> bool:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="The smallest difference an eval size can show")
-    ap.add_argument("results", nargs="+", type=Path)
-    ap.add_argument("--vs", nargs="+", type=Path, required=True)
+    ap.add_argument("results", nargs="+", type=folder)
+    ap.add_argument("--vs", nargs="+", type=folder, required=True)
     args = ap.parse_args(argv)
     sd, unit = spread(args.results, args.vs)
     rows = _rows(args.vs)

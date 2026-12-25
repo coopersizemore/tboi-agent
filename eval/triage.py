@@ -59,6 +59,7 @@ from agent.damage import DAMAGE_ACID, DAMAGE_SPIKES, classify
 from bridge import schema as S
 from bridge.logger import read_raw
 from bridge.schema import STAMP_RE
+from tools.names import folder
 from ui.analysis import src_name
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -684,8 +685,8 @@ def report_markdown(t: dict) -> str:
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Why did the policy get hit? Sim gap vs demo "
                                              "coverage vs policy, per hit and per failure")
-    ap.add_argument("results", nargs="+", type=Path, help="eval/results/<ts> dirs")
-    ap.add_argument("--session", type=Path, action="append", default=None,
+    ap.add_argument("results", nargs="+", type=folder, help="eval/results/<ts> dirs")
+    ap.add_argument("--session", type=folder, action="append", default=None,
                     help="the data/eval session(s); default: found from the results' timestamps")
     ap.add_argument("--demos", type=Path, nargs="*",
                     default=[ROOT / "data" / "demos", ROOT / "data" / "takeover"],

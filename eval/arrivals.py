@@ -24,6 +24,7 @@ import numpy as np
 from eval.run_eval import same_seed
 from eval.run_report import _low_priority, _run_lines
 from eval.triage import find_session, read_results
+from tools.names import folder
 
 PICKUP_COLLECTIBLE = 100
 CATALOG = Path(__file__).parent / "catalog" / "catalog.json"
@@ -147,7 +148,8 @@ def table(starts: list[dict], played: int, stage: int) -> list[str]:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="His state on first reaching a floor")
-    ap.add_argument("results", nargs="+", type=Path, help="floor or endless eval/results/<ts> dirs")
+    ap.add_argument("results", nargs="+", type=folder,
+                    help="floor or endless eval/results/<ts> dirs")
     ap.add_argument("--stage", type=int, default=4)
     ap.add_argument("--json", type=Path, help="also write every arrival to this file")
     args = ap.parse_args(argv)

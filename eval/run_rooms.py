@@ -55,6 +55,7 @@ from eval.aggregate import UNSCORED
 from eval.catalog import stage_command
 from eval.run_eval import RESULTS, count_summary, same_seed
 from eval.suite_id import fingerprint
+from tools.names import label
 from tools.provenance import git_rev
 
 SUITES = Path(__file__).parent / "suites"
@@ -610,9 +611,9 @@ def main(argv: list[str] | None = None) -> None:
                 "(eval/suites/rooms-train.toml).")
     if args.repeat < 1:
         p.error("--repeat must be at least 1")
-    suffix = "-human" if args.human else (f"-{combat.name}" if combat else "")
-    if args.takeover:
-        suffix += "-takeover"
+    who = "human" if args.human else combat.name if combat else "scripted"
+    args.session_label = label(who + ("-takeover" if args.takeover else ""), suite.name)
+    suffix = f"-{args.session_label}"
     out_dir = new_results_dir(suffix, port=args.port)
     runs = f" x {args.repeat} runs" if args.repeat > 1 else ""
     print(f"{len(suite.challenges)} challenges from {suite.path} ({player}){runs}; "

@@ -19,6 +19,7 @@ import numpy as np
 from bridge import schema as S
 from bridge.encode import parse_grid
 from bridge.logger import load_session, read_raw
+from tools.names import folder
 
 
 def build(session: Path, start: int, steps: int) -> dict:
@@ -114,7 +115,7 @@ def _r(x) -> float:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("session", type=Path)
+    ap.add_argument("session", type=folder)
     ap.add_argument("--start", type=int, default=0, help="first step")
     ap.add_argument("--steps", type=int, default=0,
                     help="max steps (default: all; about 0.8 MB per 1000 steps)")

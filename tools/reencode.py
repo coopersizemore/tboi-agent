@@ -23,6 +23,7 @@ from bridge import schema as S
 from bridge.encode import Encoder
 from bridge.logger import DemoLogger, read_raw
 from bridge.server import event_effects
+from tools.names import folder
 
 # Raw fields that newer encoders use and older mods may not have sent.
 EXPECTED_FIELDS = {
@@ -98,7 +99,7 @@ def reencode(session: Path, out: Path) -> dict:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Re-encode a session with the current schema")
-    ap.add_argument("session", type=Path)
+    ap.add_argument("session", type=folder)
     ap.add_argument("--out", type=Path, help="output session dir (default <session>-v<N>)")
     ap.add_argument("--force", action="store_true", help="overwrite an existing output dir")
     args = ap.parse_args(argv)

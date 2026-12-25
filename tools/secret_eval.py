@@ -14,6 +14,7 @@ from collections import Counter
 from agent.secrets import candidates
 from agent.world import ROOM_SECRET, World, door_cell
 from bridge.logger import read_raw
+from tools.names import folder
 
 
 def floors(session: str):
@@ -42,7 +43,7 @@ def floors(session: str):
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Hit rate of the secret room guesses on logs")
-    p.add_argument("sessions", nargs="+")
+    p.add_argument("sessions", nargs="+", type=folder)
     args = p.parse_args(argv)
     n = seen = 0
     tries, right, rank = Counter(), Counter(), Counter()

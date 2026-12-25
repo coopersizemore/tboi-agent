@@ -17,6 +17,7 @@ import statistics
 from pathlib import Path
 
 from bridge.logger import read_raw
+from tools.names import folder
 
 
 def obs_rows(session: Path) -> list[dict]:
@@ -67,7 +68,7 @@ def _f(v, fmt: str) -> str:
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Game speed per minute from session raw logs")
-    p.add_argument("sessions", nargs="+", type=Path)
+    p.add_argument("sessions", nargs="+", type=folder)
     p.add_argument("--bucket", type=float, default=60.0, help="seconds per row")
     a = p.parse_args(argv)
     for s in a.sessions:

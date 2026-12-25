@@ -27,6 +27,7 @@ from agent.controller import AgentController
 from agent.strategy.options import Chooser, Decision
 from agent.strategy.rules import ValueChooser
 from bridge.logger import read_raw
+from tools.names import folder
 
 
 def read(session: Path) -> list[dict]:
@@ -134,7 +135,7 @@ def review(lines: list[dict], n: int, seed: int = 0) -> tuple[str, str]:
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("session", type=Path)
+    p.add_argument("session", type=folder)
     p.add_argument("--check", action="store_true", help="compare with today's rules")
     p.add_argument("--review", type=int, default=0, metavar="N",
                    help="write N random decisions to review.md and the choices to review_key.md")

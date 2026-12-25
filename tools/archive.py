@@ -23,19 +23,18 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
 from bridge import schema as S
+from tools.names import copy_of
 from tools.provenance import git_info
 
 ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE = "_archive"
 SESSION_KINDS = ("demos", "agent", "eval", "takeover")
-COPY_RE = re.compile(r"^(?P<orig>\d{8}-\d{6}(?:-p\d{4,5})?)-v(?P<v>\d+)$")
 
 
 @dataclass
@@ -90,11 +89,12 @@ def plan(root: Path = ROOT, schema: int = S.SCHEMA_VERSION) -> list[Move]:
     for kind in SESSION_KINDS:
         sroot = root / "data" / kind
         for d in _live_dirs(sroot):
-            m = COPY_RE.match(d.name)
-            if m and int(m["v"]) != schema and (sroot / m["orig"]).is_dir():
+            orig = copy_of(d)
+            v = int(d.name.rsplit("-v", 1)[1]) if orig else schema
+            if v != schema:
                 moves.append(Move(d, sroot / ARCHIVE / d.name,
-                                  f"re-encoded copy on schema v{m['v']} (code v{schema}); "
-                                  f"the original {m['orig']} keeps the raw log"))
+                                  f"re-encoded copy on schema v{v} (code v{schema}); "
+                                  f"the original {orig} keeps the raw log"))
     return moves
 
 
