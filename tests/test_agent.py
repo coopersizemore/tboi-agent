@@ -586,19 +586,20 @@ def test_cleanup_skips_pickups_only_reachable_over_spikes():
     assert RoomController().act(w, Goal(), step=1).mode == "cleanup"
 
 
-@pytest.mark.parametrize("item, hearts, soul, crosses", [
-    (10, 6, 0, True),        # Halo of Flies, quality 2, three hearts
-    (10, 4, 2, True),        # soul hearts count
-    (10, 5, 0, False),       # under three hearts
-    (8, 12, 0, False),       # Brother Bobby, quality 1
-    (9999, 12, 0, False),    # unknown quality
+@pytest.mark.parametrize("item, hearts, soul, stage, crosses", [
+    (10, 6, 0, 1, True),        # Halo of Flies is worth a third heart on floor 1 ...
+    (10, 6, 0, 7, False),       # ... and not on floor 7
+    (10, 4, 2, 2, True),        # soul hearts count
+    (10, 3, 0, 1, False),       # would leave less than a heart
+    (10, 4, 0, 5, False),       # the second heart is dear
+    (30, 6, 0, 2, False),       # Mom's Heels are worth little
 ])
-def test_crosses_spikes_only_for_a_good_item_with_three_hearts(item, hearts, soul, crosses):
+def test_crosses_spikes_only_for_what_is_worth_the_heart(item, hearts, soul, stage, crosses):
     cx, cy = tile_center(10, 4)
     grid = grid_1x1(_cells(spikes=_spike_ring((10, 4))))
     pk = {"x": cx, "y": cy, "var": 100, "sub": item, "price": 0}
     w = world_of(**clear_room(player={**at(5, 4), "hearts": hearts, "soul": soul}, pickups=[pk],
-                              room={"clear": True, "grid": grid}))
+                              room={"clear": True, "grid": grid, "stage": stage}))
     mode = RoomController().act(w, Goal(), step=1).mode
     assert mode == ("cleanup" if crosses else "idle")
 
@@ -619,7 +620,7 @@ def test_does_not_turn_back_once_the_spikes_have_hurt_him():
     for step, col in enumerate((8.6, 9.0, 9.4), start=2):
         out = act(col, 4, step)
         assert (out.mode, out.move) == ("cleanup", MOVE["E"])
-    assert act(8, 4, 9).mode == "idle"      # hurt by something else before reaching them
+    assert act(8, 3, 9).mode == "idle"      # hurt by something else before reaching them
 
 
 def test_cleanup_does_not_cut_a_spike_corner_on_the_last_stretch():

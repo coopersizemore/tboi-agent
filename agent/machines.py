@@ -2,16 +2,17 @@
 
 `Machines.plays` lists the ones in a room worth playing now; `wrecks` those worth a spare bomb.
 The donation machine is agent/shopping.py's. The rules are the user's, the numbers are in
-config/rooms.toml. Left alone: slot machine, shell game, hell game, rotten beggar, and the crane
+config/rooms.toml; what health and coins are worth is agent/health_value.py's. Left
+alone: slot machine, shell game, hell game, rotten beggar, and the crane
 game, whose prize the mod can't see.
 """
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from agent import health_value
 from agent.shopping import _swap
 from agent.use_items import health
 from agent.world import PICKUP_COLLECTIBLE, ROOM_SHOP, World, bombs_held, keys_held
@@ -41,6 +42,7 @@ def held(s: dict, what: str) -> int:
 class Machines:
     def __init__(self, shopping, conf: dict) -> None:
         self.shopping, self.conf = shopping, conf
+        self.model = shopping.conf["health"]
 
     def plays(self, view: World, world: World, phase: str, around: int,
               given: Mapping[tuple[int, int], int] | None = None) -> list[Play]:
@@ -83,21 +85,46 @@ class Machines:
         return out
 
     def _red(self, var: int, world: World, around: int, given: int) -> tuple[int, int, str]:
-        """(half hearts to give, how many at a time, why)."""
-        c, s = self.conf["blood"], world.stats
-        each = c["cost_deep"] if world.stage >= self.conf["machines"]["deep"] else c["cost"]
-        red, now = int(s.get("hearts", 0)), health(s)
-        able = min(red - 1, now - c["left"])
-        # Hearts lying around that he has no room for would go to waste.
-        waste = around - max(0, int(s.get("max_hearts", 0)) + 2 * int(s.get("bone", 0)) - red)
-        if var == DEVIL_BEGGAR and given < c["first"] and min(able, waste) < c["first"] - given:
-            return 0, each, ""                       # it wouldn't pay out
-        n, why = min(able, waste), "to spare"
-        if var == BLOOD and n < each and now >= c["rich"]:
-            short = self.short(world)
-            if 0 < short <= c["short"]:
-                n, why = min(able, math.ceil(short / c["coins_each"] / each) * each), "to buy"
-        return max(0, n) // each * each, each, why
+        """(half hearts to give, how many at a time, why): as many as gain the most, after
+        what they cost."""
+        s, stage, model = world.stats, world.stage, self.model
+        each = self.conf["blood"]["cost_deep" if stage >= self.conf["machines"]["deep"]
+                                  else "cost"]
+        short = self.short(world) if var == BLOOD else 0
+        short = short if short <= model.conf["coins"]["save_within"] else 0
+        best, most, why = 0, model.margin, ""
+        for n in range(each, int(s.get("hearts", 0)) + 1, each):
+            after = health_value.pay_red(s, n)
+            if not model.keeps(s, after):
+                break
+            gain, reason = self._gain(var, world, n, given, short)
+            net = gain - model.loss_cost(s, after, stage, around)
+            if net >= most:
+                best, most, why = n, net, reason
+        return best, each, why
+
+    def _gain(self, var: int, world: World, n: int, given: int, short: int) -> tuple[float, str]:
+        """What `n` half hearts given to it get him, in points."""
+        s, model = world.stats, self.model
+        uses = n / self.conf["blood"]["cost_deep" if world.stage >= self.conf["machines"]["deep"]
+                                      else "cost"]
+        if var == DEVIL_BEGGAR:                      # nothing before the first payout
+            c = self.conf["devil_beggar"]
+            past = given + n - c["first"]
+            if past < 0:
+                return 0.0, ""
+            return c["value"] * (past - max(0, given - c["first"]) + (
+                c["first"] if given < c["first"] else 0)) / c["first"], "to spare"
+        if var == CONFESSIONAL:
+            c = self.conf["confessional"]
+            soul = -model.cost(s, {**health_value.state(s), "soul": int(s.get("soul", 0)) + 2},
+                               world.stage)
+            return uses * (c["soul"] * soul + c["other"]), "to spare"
+        coins, got = int(s.get("coins", 0)), n * self.conf["blood"]["coins_each"]
+        gain = model.coins(coins, coins + got)
+        if short and got >= short:                   # it gets him the item
+            return gain + model.saving(coins, coins + short, coins + short), "to buy"
+        return gain, "to spare"
 
     def short(self, world: World) -> int:
         """Coins missing for a good item seen in a shop; 0 if there is none or he can pay."""

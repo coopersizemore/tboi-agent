@@ -7,29 +7,14 @@ coins = 5               # user: worth it, and worth a key, with this many coins 
 coins_hurt = 3          # user: ... or this many when missing red health
 trip_from = 1.5         # going back to a seen shop or deal: only if it gains this many points
 
-[deal]                  # paying with health; half hearts, soul hearts included
-left = 4                # user: at least this much must be left
-left_deep = 6           # user: ... from stage `deep` (Depths) on
-deep = 5
-left_best = 2           # user: ... for an item worth `best` or more, before that
-best = 9
-red_left = 2            # user (12-24): a red heart always stays ...
-soul_plenty = 6         # ... unless this much of soul hearts is left and the item is worth
-very_good = 8           # this or more
-item_from = 5           # hearts are gone for good: never for an item worth less than this
+# Paying with health, and what health and coins are worth: health.toml.
 
 [first]                 # what comes before everything else
 item_from = 6           # user: the best item worth this, if he has more than `low` half hearts
 low = 4                 # user: at this or less, hearts first, until he is above it
 
 [points]
-coin = 0.15             # what a coin is worth kept: little, there is little else to spend it on
-coin_saving = 0.6       # ... while saving up for a good item he can nearly pay
-save_within = 5         # "nearly": this many coins short, and still exploring
-# The first full heart of health, the second, ...; the last number goes for all after it.
-hearts = [8.0, 4.0, 2.5, 2.0, 1.5, 1.0]
-soul_heart = 1.0        # on top: it needs no empty container, and leaves room for red ones
-container = 1.0         # on top for each container paid: it is gone for good
+save_within = 5         # saving up for a good item: this many coins short, still exploring
 # The value of one more, when he has 0, 1, 2 ... (the last number: that many or more).
 keys = [3.0, 1.5, 0.5]
 bombs = [2.5, 1.5, 1.0, 0.5]

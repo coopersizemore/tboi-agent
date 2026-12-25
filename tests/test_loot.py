@@ -284,7 +284,7 @@ def test_no_bridge_made_of_a_spiked_rock_for_loot():
 @pytest.mark.parametrize("state,crosses", [(2, True), (3, False)])
 def test_keeps_off_a_bridge_with_spikes(state, crosses):
     cells = {(3, r): PIT for r in range(1, 8)} | {(3, 4): (7, state, 0)}
-    sim, _, out = _visit({}, [pickup(1, 4, KEY, 1)], cells)
+    sim, _, out = _visit({}, [pickup(1, 4, KEY, 1)], cells, stage=7)  # a heart is dear here
     assert (sim.taken == [KEY]) == crosses and out
 
 

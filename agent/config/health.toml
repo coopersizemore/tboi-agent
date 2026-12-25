@@ -1,0 +1,39 @@
+# What a heart is worth, and so what paying with health costs (agent/health_value.py).
+# One model for every trade of health: devil deals and black markets, spikes under an item or on
+# the way to a pickup, curse rooms, sacrifice rooms, blood machines, devil beggars,
+# confessionals, and hearts bought with coins. Points are those of item_values.toml (0-10).
+# The user's decision of 2026-12-24: compare what a heart is worth with what it buys, and it is
+# worth more as the run goes on, above all from floor 7. The numbers are first guesses.
+# Health is in half hearts of every kind.
+
+margin = 0.2            # paying health: what it gets must beat the price by this much
+
+[hearts]
+# The price of one heart (2 half hearts) is by_stage[stage] * scarcity[which heart it is].
+# Stage 1, 2, ...; the last number goes for all after it.
+by_stage = [1.0, 1.2, 1.5, 1.9, 2.4, 3.0, 5.0, 5.5, 6.0, 6.5, 7.0]
+# His last heart, the second, the third, ...; the last number goes for all after it.
+scarcity = [4.0, 2.2, 1.5, 1.0, 0.85, 0.75, 0.65, 0.6]
+soul = 0.25             # on top for a soul or black heart, times the stage: hearts don't restore it
+container = 0.5         # on top for a heart container, times the stage: lost for good
+# Red health that hearts lying around will give back costs only this share of its price.
+transient = 0.1
+
+[limits]                # the only limits left: everything else is price against worth
+keep = 2                # never less than this in total after a trade
+red_left = 2            # user (12-24): a red heart always stays ...
+soul_plenty = 6         # ... unless this much of soul hearts is left and the item is worth
+very_good = 8           # this or more
+
+[spikes]
+crossing = 2            # walking over spikes to a pickup
+# A price paid with spikes (-10, -5) can hurt twice before the item comes (seen once, 12-24).
+# -5 is taken to work like -10 [VERIFY].
+price = 4
+
+[coins]
+# What one coin is worth kept: the 1st-10th he holds, the 11th-20th, ... With plenty there is
+# nothing left to buy, and no health is worth paying for more.
+worth = [0.15, 0.15, 0.08, 0.03, 0.01]
+saving = 0.6            # each of the coins that are missing for a good item seen in a shop ...
+save_within = 6         # ... at most this many

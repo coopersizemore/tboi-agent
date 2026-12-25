@@ -42,7 +42,8 @@ def gains(facts: Iterable[dict], held_value: float | None,
     (or buys), so losses don't count against the total.
 
     A fact: value, active, once, spun_value, spun_active, spun_once, group, and `can`,
-    `spun_can`: could he have it (pay for it) now, and after?"""
+    `spun_can`: could he have it (pay for it) now, and after? `cost`: what its price is worth
+    in points (0 if free): he only buys what is worth more."""
     units: dict[object, list] = {}
     keys = []
     for n, f in enumerate(facts):
@@ -55,7 +56,7 @@ def gains(facts: Iterable[dict], held_value: float | None,
         if f.get("spun_can", True):
             after = _to_him(f["spun_value"], f["spun_active"], f["spun_once"], held_value,
                             limits["swap_margin"], limits["take_from"])
-        best = units.setdefault(key, [0, 0])
-        best[0], best[1] = max(best[0], before), max(best[1], after)
+        cost, best = f.get("cost", 0), units.setdefault(key, [0, 0])
+        best[0], best[1] = max(best[0], before - cost), max(best[1], after - cost)
     each = {k: after - before for k, (before, after) in units.items()}
     return [each[k] for k in keys], sum(max(0, g) for g in each.values())

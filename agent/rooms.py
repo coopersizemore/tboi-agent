@@ -14,6 +14,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from agent import health_value
 from agent.secrets import Wall, wall_of
 from agent.shopping import is_locked
 from agent.use_items import UseRules, health, red_missing
@@ -55,8 +56,10 @@ class Visit:
 
 
 class Rooms:
-    def __init__(self, conf: dict | None = None, use: UseRules | None = None) -> None:
+    def __init__(self, conf: dict | None = None, use: UseRules | None = None,
+                 model: health_value.HealthValue | None = None) -> None:
         self.conf, self.use = conf or load_config(), use or UseRules.load()
+        self.model = model or health_value.default()
 
     # ------------------------------------------------------------------ going in
 
@@ -66,20 +69,17 @@ class Rooms:
         floor. `used`: times he used the spikes there. `by_wall`: the way in is through a
         secret room's wall."""
         mem, s, c = world.floor.rooms[room], world.stats, self.conf
-        kind, now, locked = mem.type, health(s), is_locked(world, room)
+        kind, locked = mem.type, is_locked(world, room)
         keys = KEYS.get(kind, 1) if locked and kind != ROOM_ARCADE else 0
         lock = {"keys": keys} if keys else {}
         if kind == ROOM_SACRIFICE:                   # the only one worth coming back to
-            n = self.sacrifices(s, around, used)
-            return Visit(keys <= spare and n > 0 and now - c["sacrifice"]["use"]
-                         >= c["sacrifice"]["left"], lock, f"{n} uses")
+            n = self.sacrifices(s, around, used, world.stage)
+            return Visit(keys <= spare and n > 0, lock, f"{n} uses")
         if mem.visited:
             return Visit(False, {})
         if kind == ROOM_CURSE:
             fee = 0 if by_wall else self.curse_fee(world)
-            low, end = after(s, fee, around)
-            return Visit(world.stage <= c["curse"]["until"] and low >= c["curse"]["left"]
-                         and end >= c["curse"]["left_healed"] or fee == 0,
+            return Visit(not fee or self._curse(world, fee, around),
                          {"health": fee} if fee else {})
         if kind == ROOM_CHALLENGE:
             return Visit(keys <= spare and self._challenge(world, by_wall), lock)
@@ -99,6 +99,13 @@ class Rooms:
         door = c["door_deep"] if world.stage >= c["deep"] else c["door"]
         return door if world.stats.get("can_fly") else 2 * door
 
+    def _curse(self, world: World, fee: int, around: int) -> bool:
+        """Is a visit worth what the doors take?"""
+        s, c = world.stats, self.conf["curse"]
+        value = c["value_deep" if world.stage >= c["deep"] else "value"]
+        return (self.model.keeps(s, health_value.damage(s, fee))
+                and self.model.pays(value, self.model.damage_cost(s, fee, world.stage, around)))
+
     def _challenge(self, world: World, by_wall: bool) -> bool:
         s, c = world.stats, self.conf["challenge"]
         now, out = health(s), self.use.can_escape(s)
@@ -113,18 +120,22 @@ class Rooms:
         """Would a bed do him good? Without red containers it gives three soul hearts."""
         return int(s.get("max_hearts", 0)) == 0 or red_missing(s) >= self.conf["bedroom"]["missing"]
 
-    def sacrifices(self, s: dict, around: int, used: int) -> int:
-        """Uses of the spikes still ahead, all in all, hearts picked up in between; 0 if that
-        doesn't make it worth it."""
-        c = self.conf["sacrifice"]
-        if s.get("soul", 0) and used + 1 < c["least"]:
-            return 0                                 # the spikes would take those first (12-24)
-        left = max(0, c["uses"] - used)
-        # What is lost of the soul hearts doesn't come back; what is lost of the red does.
-        n = 0
-        while n < left and after(s, c["use"] * (n + 1), around)[1] >= c["left"]:
-            n += 1
-        return n if used + n >= c["least"] else 0
+    def sacrifices(self, s: dict, around: int, used: int, stage: int) -> int:
+        """Uses of the spikes still worth it, hearts picked up in between: as many as gain the
+        most, after what they cost; 0 if none do."""
+        c, model = self.conf["sacrifice"], self.model
+        if not model.keeps(s, health_value.damage(s, c["use"])):
+            return 0
+        best, most, gain = 0, model.margin, 0.0
+        for n, value in enumerate(c["uses"][used:], start=1):
+            after = health_value.damage(s, c["use"] * n)
+            if not model.keeps(health_value.healed(s, around), health_value.healed(after, around)):
+                break
+            gain += value
+            net = gain - model.loss_cost(s, after, stage, around)
+            if net >= most:
+                best, most = n, net
+        return best
 
     # ------------------------------------------------------------------ bombs
 
@@ -146,14 +157,6 @@ class Rooms:
 
     def explore_all(self, s: dict) -> bool:
         return health(s) >= self.conf["floor"]["explore_from"]
-
-
-def after(s: dict, cost: int, around: int) -> tuple[int, int]:
-    """(health right after losing `cost`, health once the red hearts lying around are used).
-    Soul hearts go first, and don't come back."""
-    now = health(s) - cost
-    lost = max(0, cost - int(s.get("soul", 0)))
-    return now, now + min(around, red_missing(s) + lost)
 
 
 def boss_challenge(world: World) -> bool:

@@ -12,16 +12,20 @@ explore_from = 6
 door = 1               # what the door takes each way (logs, stages 1-4); flying, only the way out
 door_deep = 2          # ... from `deep` on [VERIFY]
 deep = 7
-until = 6              # user: no curse rooms after this stage, unless the way costs nothing
-left = 4               # health he must have after both doors
-left_healed = 6        # ... and once he has picked up the red hearts lying around
+# What a visit is worth on average, in points, against the health for the doors (health.toml).
+# Estimates from 37 logged visits (12-24, TASKS S24). On stages 1-6 a visit brought half a half
+# heart of soul, 0.7 coins, a key every fourth time, and now and then an item or a container:
+# about 1.2 points. Set a little higher, since he then often left without opening the red chests.
+value = 1.6
+value_deep = 0.9       # stages 7 on: coins, keys and a bomb; 6 visits only
 
 [sacrifice]
-# Red hearts only: with soul or black hearts he stays off, except for the last step to `least`.
 use = 2                # per step on the spikes, soul hearts first
-left = 4               # never below this
-uses = 7               # the 8th gives troll bombs
-least = 6              # not worth starting for fewer: the 6th gives a chest, or the angel room
+# What the 1st, 2nd, ... use is worth, in points; no 8th, it gives troll bombs. Estimates from
+# the wiki's rewards (references/special-rooms.md): 1-2 a coin or nothing; 3 a blessing (67%);
+# 4 a chest (50%); 5 three coins or a blessing; 6 a chest (67%) or the angel room (33%); 7 a soul
+# heart (67%) or an angel item (33%).
+uses = [0.3, 0.3, 0.8, 1.2, 1.0, 3.0, 2.5]
 
 [challenge]
 # The door only opens with health for all his heart containers. Three waves of enemies.
@@ -64,11 +68,15 @@ low = 4                # desperate for health: then all of it
 [blood]                # 2: red health for coins. 5 devil beggar, 17 confessional: likewise
 cost = 1
 cost_deep = 2          # from stage `deep` on
-left = 4               # health he must keep
-short = 6              # coins short of a good item seen in a shop: worth giving health for ...
-rich = 8               # ... with this much of it
-coins_each = 1.5       # per half heart
-first = 6              # devil beggar: half hearts until the first payout
+coins_each = 1.5       # per half heart [wiki: 1-2 a use]
+
+[devil_beggar]         # 5
+first = 6              # half hearts until the first payout [wiki: by the 8th at the latest]
+value = 4.0            # what a payout is worth, in points: an estimate (pills, cards, items)
+
+[confessional]         # 17. Pays 30%, about half of it soul hearts [wiki]
+soul = 0.15            # chance per use of a soul heart, valued by health.toml
+other = 0.15           # points per use for the rest: an estimate
 
 [restock]              # 10: rerolls the items here for a few coins
 first = 3

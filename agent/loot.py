@@ -132,7 +132,7 @@ class Loot:
         what he would really take counts."""
         stats, shop, limits = world.stats, self.shopping, self.shopping.values.limits
         purse = {**shop.purse(world, phase), "bombs": bombs, "keys": keys}
-        total, facts, slots = 0.0, [], set()
+        total, facts, slots, coins = 0.0, [], set(), 0
         for pk in sorted(pickups, key=lambda p: -shop.values.base(p.sub)
                          if p.var == PICKUP_COLLECTIBLE else 0):       # the best item first
             if pk.var in CHESTS:
@@ -141,7 +141,9 @@ class Loot:
             if pk.var != PICKUP_COLLECTIBLE and not shop.policy.wants(pk, stats, phase):
                 continue
             if pk.var == PICKUP_COIN:
-                total += COINS.get(pk.sub, 0) * self.prices["points"]["coin"]
+                have = int(stats.get("coins", 0)) + coins
+                coins += COINS.get(pk.sub, 0)
+                total += self.prices["health"].coins(have, int(stats.get("coins", 0)) + coins)
                 continue
             fact = shop.fact(pk, stats)
             if fact is None:

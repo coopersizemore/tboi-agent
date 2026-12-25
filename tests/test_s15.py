@@ -109,6 +109,14 @@ def test_a_shop_item_is_spun_before_it_is_bought():
     assert agent.mode == "cleanup"                              # now he buys it
 
 
+def test_a_spin_counts_the_hearts_the_new_item_would_cost():
+    """Magic Mushroom for two hearts is worth it on floor 1, not on floor 7: no spin there."""
+    deal = [pickup(5, 4, 100, VIRUS, price=-2)]
+    player = {**DICE, "hearts": 8, "max_hearts": 8, "soul": 0}
+    assert _agent(deal, player, room_={"type": 14, "stage": 1})[0].presses() == ["item"]
+    assert not _agent(deal, player, room_={"type": 14, "stage": 7})[0].presses()
+
+
 def test_no_spin_for_what_he_cannot_pay():
     priced = [pickup(5, 4, 100, VIRUS, price=15)]
     assert not _agent(priced, {**DICE, "coins": 3}, room_={"type": 2})[0].presses()

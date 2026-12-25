@@ -6,7 +6,7 @@ import pytest
 
 from agent.controller import AgentController
 from agent.damage import classify
-from agent.shopping import HEALTH_PRICES, best_buys, load_config
+from agent.shopping import HEALTH_PRICES, SPIKE_PRICES, best_buys, load_config
 from tests.fixtures import G0, tile_center
 from tests.test_abilities import Sim, agent_act, door, obs, pickup, play
 
@@ -48,7 +48,8 @@ R3, S5, K5, B5 = _heart(3, red=2), _heart(5, soul=2), _thing("key"), _thing("bom
     ({"coins": 6, "keys": 0, "want_key": True}, [R3, K5], [1]),
     ({"coins": 15, "hearts": 1}, [_item(6, 15), R3, R3], [1, 2]),
     ({}, [_item(9, -2)], [0]),
-    ({}, [_item(8, -2)], []),
+    ({}, [_item(8, -2)], [0]),                          # leaves one heart: cheap on stage 2
+    ({}, [_item(5, -2)], []),
     ({"hearts": 8, "max_hearts": 8}, [_item(9, -1)], [0]),
     # The user's rule: a good item before hearts, unless health is low.
     ({"coins": 15, "hearts": 5, "max_hearts": 10}, [_item(6, 15), R3, S5, S5], [0]),
@@ -56,8 +57,9 @@ R3, S5, K5, B5 = _heart(3, red=2), _heart(5, soul=2), _thing("key"), _thing("bom
     # Nothing for nothing: a red heart at full health, a bad item, no money.
     ({"coins": 9}, [R3, _item(1, 7)], []),
     ({"coins": 2, "hearts": 1}, [R3], []),
-    # From Depths on 3 hearts must be left, whatever the item.
-    ({"stage": 5, "hearts": 8, "max_hearts": 8}, [_item(9, -2)], []),
+    # Deeper down the same hearts are dearer.
+    ({"stage": 5, "hearts": 8, "max_hearts": 8}, [_item(9, -2)], [0]),
+    ({"stage": 7, "hearts": 8, "max_hearts": 8}, [_item(9, -2)], []),
     ({"stage": 5, "hearts": 8, "max_hearts": 8}, [_item(9, -1)], [0]),
     # A red heart stays, unless there are plenty of soul hearts and the item is very good.
     ({"hearts": 2, "max_hearts": 2, "soul": 6}, [_item(8, -1)], [0]),
@@ -65,7 +67,8 @@ R3, S5, K5, B5 = _heart(3, red=2), _heart(5, soul=2), _thing("key"), _thing("bom
     ({"hearts": 2, "max_hearts": 2, "soul": 5}, [_item(9, -1)], []),
     ({"hearts": 1, "max_hearts": 2, "soul": 10}, [_item(6, -3)], [0]),   # takes no red
     # Two deals that pass one by one, but not together; and one of a group.
-    ({"hearts": 8, "max_hearts": 8}, [_item(7, -1), _item(8, -2)], [1]),
+    ({"hearts": 8, "max_hearts": 8}, [_item(7, -1), _item(8, -2)], [1, 0]),   # one heart left
+    ({"hearts": 6, "max_hearts": 6}, [_item(7, -1), _item(8, -2)], [1]),       # not both
     ({"hearts": 12, "max_hearts": 12}, [_item(7, -1, 1), _item(8, -1, 1)], [1]),
     # The best item, not the best value for his health.
     ({}, [_item(6, -1), _item(9, -2)], [1]),
@@ -75,7 +78,10 @@ R3, S5, K5, B5 = _heart(3, red=2), _heart(5, soul=2), _thing("key"), _thing("bom
     # Soul hearts he doesn't have; health for an average item.
     ({"soul": 4}, [_item(8, -3)], []),
     ({"soul": 6}, [_item(8, -3)], [0]),
-    ({"hearts": 12, "max_hearts": 12}, [_item(4, -1)], []),
+    ({"hearts": 12, "max_hearts": 12}, [_item(4, -1)], [0]),     # hearts to spare on stage 2
+    ({"stage": 6, "hearts": 12, "max_hearts": 12}, [_item(3, -1)], []),
+    # A good buy doesn't carry a bad deal in with it.
+    ({"stage": 7, "coins": 5, "hearts": 4, "max_hearts": 4}, [_item(6, -1), S5], [1]),
     # An active counts for what it is better than the one he drops.
     ({"coins": 15, "held": 1, "held_value": 6}, [_item(7, 15, active=True)], []),
     ({"coins": 15, "held": 1, "held_value": 6}, [_item(8, 15, active=True, once=True)], [0]),
@@ -92,18 +98,37 @@ def test_what_he_buys(purse, offers, buys):
 
 
 @pytest.mark.parametrize("health", range(1, 13))
-@pytest.mark.parametrize("stage", (1, 5))
-@pytest.mark.parametrize("price", HEALTH_PRICES)
-def test_no_deal_leaves_him_below_the_limit(health, stage, price):
+@pytest.mark.parametrize("stage", (1, 7))
+@pytest.mark.parametrize("price", [*HEALTH_PRICES, *SPIKE_PRICES])
+def test_no_deal_takes_his_last_heart(health, stage, price):
     for soul in range(0, health + 1):
         red = health - soul
         s = _purse(stage=stage, hearts=red, max_hearts=red + red % 2, soul=soul)
         for value in (6, 10):
-            if best_buys(s, [_item(value, price)], CONF)[0]:
-                n, souls = HEALTH_PRICES[price]
-                left = min(red, s["max_hearts"] - 2 * n) + soul - 2 * souls
-                free = not (n or souls)
-                assert free or left >= (6 if stage == 5 else 2 if value == 10 else 4)
+            if price != -1000 and best_buys(s, [_item(value, price)], CONF)[0]:
+                if price in SPIKE_PRICES:
+                    hurt = CONF["health"].conf["spikes"]["price"]
+                    souls_left, red_left = max(0, soul - hurt), red - max(0, hurt - soul)
+                else:
+                    n, hearts = HEALTH_PRICES[price]
+                    souls_left, red_left = soul - 2 * hearts, min(red, s["max_hearts"] - 2 * n)
+                assert souls_left + red_left >= 2
+                assert red_left >= min(2, red) or souls_left >= 6 and value >= 8
+
+
+@pytest.mark.parametrize("price", (-1, -3, -10, -5))
+def test_the_same_deal_is_taken_on_floor_1_and_refused_on_floor_7(price):
+    player = {"hearts": 6, "max_hearts": 6, "soul": 6}
+    for stage, buys in ((1, [0]), (7, [])):
+        assert best_buys(_purse(stage=stage, **player), [_item(6, price)], CONF)[0] == buys
+
+
+def test_plenty_of_coins_are_worth_next_to_nothing():
+    key = _thing("key", 5)
+    assert best_buys(_purse(coins=6, keys=2), [key], CONF)[0] == []
+    assert best_buys(_purse(coins=45, keys=2), [key], CONF)[0] == [0]
+    model = CONF["health"]
+    assert model.coins(0, 5) > 4 * model.coins(40, 45)
 
 
 # ------------------------------------------------------------------ in the room
@@ -186,7 +211,7 @@ def test_gives_up_when_it_will_not_sell():
     assert agent.room.counts["buy_failed"] == 1 and left < 600
 
 
-@pytest.mark.parametrize("item", [dict(price=-5), dict(price=-6), dict(price=15, sub=BRIMSTONE),
+@pytest.mark.parametrize("item", [dict(price=-6), dict(price=15, sub=BRIMSTONE),
                                   dict(price=15, sub=0)])
 def test_what_is_never_on_the_menu(item):
     sim, agent, _ = _visit({"coins": 99}, [{**pickup(5, 4, ITEM, GOOD), **item}])
@@ -216,7 +241,7 @@ def test_a_reroll_must_leave_something_he_can_pay():
     """The new item comes at its own price: a sale is gone, one heart may become two."""
     d6 = {"active": D6, "active_charge": 6, "active_max": 6}
     for player, price, pressed in (({"coins": 8}, 7, False), ({"coins": 15}, 7, True),
-                                   ({"hearts": 6, "max_hearts": 6}, -1, False),
+                                   ({"hearts": 4, "max_hearts": 4}, -1, False),
                                    ({"hearts": 8, "max_hearts": 8}, -1, True)):
         agent = AgentController("play")
         agent.act(obs(player={**d6, "hearts": 6, "max_hearts": 6, **player}, room=9,

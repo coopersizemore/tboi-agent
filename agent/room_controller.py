@@ -37,6 +37,7 @@ from pathlib import Path
 
 import numpy as np
 
+from agent import health_value
 from agent.astar import COST_SHOOTABLE, INF, astar, distance_field, room_cost
 from agent.baseline_combat import BaselineCombat, walk_dist
 from agent.bombing import (
@@ -54,6 +55,8 @@ from agent.bombing import (
 from agent.dodge import HARMLESS, Dodger
 from agent.firing import aimed_shot, firing_spot
 from agent.item_values import ItemValues
+from agent.loot import COINS
+from agent.loot import load_config as loot_config
 from agent.machines import held as amount
 from agent.navigation import (
     Navigator,
@@ -67,7 +70,7 @@ from agent.navigation import (
     tnt_at,
 )
 from agent.rooms import Rooms
-from agent.shopping import HEALTH_PRICES, Shopping, allowed, keepers
+from agent.shopping import Shopping, allowed, keepers, payable, value_of
 from agent.shopping import cost as price_of
 from agent.spindown import CAR_BATTERY, gains, result
 from agent.strategy.options import Decider, Decision, Option
@@ -193,8 +196,6 @@ class ItemPolicy:
     blocklist: frozenset[int]
     trinket_blocklist: frozenset[int] = frozenset()
     skip_coins: frozenset[int] = frozenset()
-    spike_health: int = 6              # half hearts (red + soul) needed to cross spikes for an item
-    spike_quality: int = 2             # ... and the lowest item quality worth it
     quality: dict[int, int] = field(default_factory=dict)      # collectible id -> 0-4
     actives: frozenset[int] = frozenset()     # collectible ids that are active items
     quest: frozenset[int] = frozenset()       # never rerolled (key pieces and the like)
@@ -219,19 +220,12 @@ class ItemPolicy:
                    blocklist=frozenset(c["collectibles"]["blocklist"]),
                    trinket_blocklist=frozenset(c.get("trinkets", {}).get("blocklist", [])),
                    skip_coins=frozenset(c["pickups"].get("skip_coins", [])),
-                   spike_health=c["spikes"]["min_health"],
-                   spike_quality=c["spikes"]["min_quality"],
                    quality={i["id"]: i["quality"] for i in items},
                    actives=frozenset(i["id"] for i in items if i["type"] == 3),
                    quest=frozenset(i["id"] for i in items if i.get("quest")),
                    spindown_ids=frozenset(i["id"] for i in items if not i["hidden"]) - locked,
                    useful_pills=frozenset(e for kinds in pills.values() for e in kinds),
                    rock_cards=frozenset(use["cards"]["rocks"]))
-
-    def worth_spikes(self, pk: Pickup, player: dict) -> bool:
-        """Is it worth a full heart to walk over spikes for this? (The user's rule, 2026-12-22.)"""
-        return (pk.var == PICKUP_COLLECTIBLE and health(player) >= self.spike_health
-                and self.quality.get(pk.sub, 0) >= self.spike_quality)
 
     def red_heart(self, sub: int, player: dict, hearts: str) -> bool:
         """Take this red heart now? Not if most of it would be wasted and it can be fetched
@@ -435,6 +429,7 @@ class RoomController:
         self.dodger = Dodger()
         self.use = use
         self.values = ItemValues.load()
+        self.chests = {int(k): v for k, v in loot_config()["chests"].items()}
         self.shopping = None if use is None else Shopping(self.policy, self.values)
         self.rooms = None if use is None else Rooms(use=use.rules)
         self.beds: set[tuple[int, int]] = set()      # (stage, room) slept in this run
@@ -680,7 +675,7 @@ class RoomController:
         steps = 2 if CAR_BATTERY in self.touched_items else 1
         held = int(s.get("active", 0))
         held_value = self.values.worth(held, s)
-        purse = self.shopping.purse(world, phase)
+        purse, conf = self.shopping.purse(world, phase), self.shopping.conf
 
         def value(item: int) -> int:
             return 0 if item == 0 or item in policy.blocklist else self.values.worth(item, s)
@@ -689,15 +684,16 @@ class RoomController:
         for pk in items:
             # What a "?" becomes is as unknown as what it is.
             to = HIDDEN if pk.sub == HIDDEN else result(pk.sub, policy.spindown_ids, steps)
-            f = {"spins_to": None if to == HIDDEN else to, "group": pk.group}
+            f = {"spins_to": None if to == HIDDEN else to, "group": pk.group, "cost": 0}
             for key, item in (("", pk.sub), ("spun_", to)):
                 f[key + "value"] = value(item)
                 f[key + "active"] = item in policy.actives
                 f[key + "once"] = use.once(world, item)
                 if pk.price != 0:                        # the price stays [VERIFY]
                     offer = {"price": pk.price, "value": value(item), "what": "item"}
-                    f[key + "can"] = (pk.price > 0 or pk.price in HEALTH_PRICES) and allowed(
-                        purse, [offer], self.shopping.conf)
+                    f[key + "can"] = payable(pk.price) and allowed(purse, [offer], conf)
+                    f["cost"] = f["cost"] or f[key + "can"] and -value_of(purse, [
+                        {**offer, "value": 0, "group": 0, "active": False, "once": False}], conf)
             facts.append(f)
         each, total = gains(facts, held_value, self.values.limits)
         tiles = {world.grid.tile_of(pk.x, pk.y):
@@ -849,6 +845,25 @@ class RoomController:
             return None, reroller
         st.buying = chosen.plan if chosen.skill == "buy" else None
         return st.buying, None
+
+    def _worth_spikes(self, world: World, pk: Pickup, phase: str) -> bool:
+        """Is what lies there worth walking over spikes for? (agent/health_value.py)"""
+        stats, model = world.stats, health_value.default()
+        price = model.conf["spikes"]["crossing"]
+        if not model.keeps(stats, health_value.damage(stats, price)):
+            return False
+        value = 0.0
+        if pk.var == PICKUP_COLLECTIBLE:
+            value = self.values.worth(pk.sub, stats)
+        elif self.shopping is not None:              # without abilities: items only
+            if pk.var == PICKUP_COIN:
+                coins = int(stats.get("coins", 0))
+                value = model.coins(coins, coins + COINS.get(pk.sub, 0))
+            elif pk.var in self.chests:
+                value = self.chests[pk.var]
+            elif (fact := self.shopping.fact(pk, stats)) is not None:
+                value = value_of(self.shopping.purse(world, phase), [fact], self.shopping.conf)
+        return model.pays(value, model.damage_cost(stats, price, world.stage))
 
     # ------------------------------------------------------------------ modes
 
@@ -1023,7 +1038,7 @@ class RoomController:
                 on_foot = True
             # Already on the spikes for it: the heart is paid, so don't turn back.
             paid = st.crossing == (pk.var, col, row) and self._on_spikes(world)
-            if not on_foot and not paid and not self.policy.worth_spikes(pk, stats):
+            if not on_foot and not paid and not self._worth_spikes(world, pk, hearts):
                 continue                         # only reachable over spikes: not worth a heart
             wanted.append((p.dist(pk.x, pk.y), pk, (col, row), not on_foot))
         if len(wanted) > 1:
