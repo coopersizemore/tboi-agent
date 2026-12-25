@@ -1,0 +1,51 @@
+{
+  "rooms": 1024,
+  "seed": 2026,
+  "overrides": [],
+  "git": {
+    "commit": "unknown",
+    "dirty": false
+  },
+  "policies": [
+    {
+      "path": "/mnt/c/Users/coope/personal_projects/tboi-agent/runs/ppo-v27b-194m/best.npz",
+      "name": "ppo-v27b-194m",
+      "blocked_per_room": 5.931640625,
+      "clear_rate": 0.814453125,
+      "death_rate": 0.0927734375,
+      "hits_per_room": 1.595703125,
+      "standoff_steps_per_room": 92.9150390625,
+      "steps_per_room": 541.841796875
+    },
+    {
+      "path": "/mnt/c/Users/coope/personal_projects/tboi-agent/runs/ppo-v26-600m/best.npz",
+      "name": "ppo-v26-600m",
+      "blocked_per_room": 6.052734375,
+      "clear_rate": 0.806640625,
+      "death_rate": 0.12109375,
+      "hits_per_room": 1.8427734375,
+      "standoff_steps_per_room": 80.3173828125,
+      "steps_per_room": 478.62109375
+    },
+    {
+      "path": "/mnt/c/Users/coope/personal_projects/tboi-agent/runs/ppo-v25-1200m/best.npz",
+      "name": "ppo-v25-1200m",
+      "blocked_per_room": 6.42578125,
+      "clear_rate": 0.7900390625,
+      "death_rate": 0.1337890625,
+      "hits_per_room": 1.869140625,
+      "standoff_steps_per_room": 94.162109375,
+      "steps_per_room": 486.3994140625
+    },
+    {
+      "path": "/mnt/c/Users/coope/personal_projects/tboi-agent/runs/ppo-v22-200m/best.npz",
+      "name": "ppo-v22-200m",
+      "blocked_per_room": 6.7138671875,
+      "clear_rate": 0.75,
+      "death_rate": 0.14453125,
+      "hits_per_room": 2.119140625,
+      "standoff_steps_per_room": 129.732421875,
+      "steps_per_room": 527.03125
+    }
+  ]
+}
