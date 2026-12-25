@@ -14,10 +14,14 @@ An AI agent that plays The Binding of Isaac: Repentance+ through a Lua mod. **Re
 - **The Windows side never imports JAX.** Inference uses `agent/policy_numpy.py`. JAX code (`sim/`, `train/`) runs in WSL2 or on Linux VMs.
 - **Sim code must be jit/vmap-safe:** fixed-size padded arrays plus masks, no data-dependent shapes, no Python per-entity objects.
 - **Real-game eval is the source of truth** for policy quality; sim metrics are a proxy.
+- **The main checkout's `mod/` is what running games load.** Don't edit it, or merge mod changes into `main`, while the eval queue plays: keep them on a branch until the queue is paused (`give`).
+- **Train on generic mechanics, not on one boss's pattern** (user's decision): attacks in the sim are procedural.
+- **Evals are played on hard**, all logged ones so far. Set a new game or save to hard too, or its results don't compare.
 
 ## Environment
 - Windows: game, mod, bridge, agent (`uv` group `windows`).
 - WSL2 / Linux (L40S VMs): `sim/`, `train/` (`uv` group `train`, JAX with CUDA).
+- WSL from Git Bash: put the commands in a script file and run `MSYS_NO_PATHCONV=1 wsl -d Ubuntu -- bash /mnt/c/<full path>.sh`. Without the variable Git Bash rewrites the path, and `cygpath` gives a `/tmp` path that doesn't exist in WSL.
 - Game settings on this laptop: Windows power mode "Best performance" while plugged in (the likely fix), and the game windowed. Fullscreen on the 4K panel ran the game at 15–20 fps instead of 30 (docs/spikes.md). Check a session with `python -m tools.perf`.
 - Game launched with `--luadebug`. Only this project's mod (and optionally REPENTOGON) is enabled while it's on.
 
