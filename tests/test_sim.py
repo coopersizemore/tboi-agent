@@ -111,6 +111,8 @@ def scene(enemies=(), player=(7, 4), tiles=None, **player_over):
         en_hold=jnp.zeros(C.E_MAX), en_tdir=jnp.zeros((C.E_MAX, 2)),
         en_beams=col("beams", 0.0).astype(jnp.int32),
         en_cling=col("cling", -1.0).astype(jnp.int32), en_crawl=col("crawl", 0.0) > 0,
+        en_split=col("split", 0.0).astype(jnp.int32), en_child_hp=col("child_hp", 5.0),
+        en_spawn_gap=col("spawn_gap", 0.0), en_spawn_t=col("spawn_t", 0.0),
         pl_soul=jnp.int32(0), pl_radius=jnp.float32(C.PLAYER_RADIUS),
         room_hp=jnp.float32(hp[:n].sum()) if n else jnp.float32(1.0),
     )
@@ -1618,3 +1620,97 @@ def test_lobbers_are_drawn_from_those_that_shoot():
     assert (np.asarray(s.en_n_shots)[lob] == 1).all()
     speed = np.asarray(s.en_proj_speed)[lob]
     assert speed.min() >= cfg.lob_speed[0] and speed.max() <= cfg.lob_speed[1]
+
+
+# --------------------------------------------------------------------------- v1.19
+
+def _many(n=256, seed=0, **over):
+    cfg = C.SimConfig(**over)
+    s, _ = jax.vmap(lambda k: reset(k, cfg))(jax.random.split(jax.random.PRNGKey(seed), n))
+    return s, cfg
+
+
+def test_a_boss_room_holds_one_or_two_bosses_and_few_others():
+    s, cfg = _many(512, boss_prob=0.3, worm_prob=0.0, orbit_prob=0.0)
+    alive = np.asarray(s.en_alive)
+    boss = np.asarray(s.en_boss) & alive
+    rooms = boss.any(1)
+    nb, rest = boss.sum(1)[rooms], (alive & ~boss).sum(1)[rooms]
+    assert set(nb) == {1, 2} and (nb == 1).mean() > 0.75
+    assert rest.max() <= len(cfg.boss_companion_probs) - 1 and (nb + rest).max() <= 7
+    assert abs((rest == 0).mean() - cfg.boss_companion_probs[0]) < 0.08
+    assert not (boss & (np.asarray(s.en_guard) == C.GUARD_NEVER)).any()
+    old, _ = _many(512, boss_prob=0.3, worm_prob=0.0, orbit_prob=0.0,
+                   boss_count_probs=(), boss_companion_probs=())
+    was = np.asarray(old.en_alive)
+    b = np.asarray(old.en_boss) & was
+    assert (b.any(1) == rooms).all()                       # the same rooms are boss rooms,
+    assert (was[~rooms] == alive[~rooms]).all()            # and the others are untouched
+    assert b.sum(1).max() > 2 and np.asarray(old.en_alive).sum(1)[b.any(1)].mean() > 4.0
+
+
+def test_bosses_have_a_shot_speed_range_of_their_own():
+    over = dict(proj_speed=(5.0, 6.0), boss_proj_speed=(11.0, 12.0), boss_prob=0.3,
+                lob_prob=0.0, boss_lob_prob=0.0, worm_prob=0.0, orbit_prob=0.0)
+    s, _ = _many(**over)
+    alive, boss = np.asarray(s.en_alive), np.asarray(s.en_boss)
+    speed = np.asarray(s.en_proj_speed)
+    assert speed[alive & boss].min() >= 11.0 and speed[alive & ~boss].max() <= 6.0
+    s, _ = _many(**(over | {"boss_proj_speed": ()}))
+    assert np.asarray(s.en_proj_speed)[np.asarray(s.en_alive)].max() <= 6.0
+
+
+def test_splitters_and_spawners_are_plain_enemies():
+    s, cfg = _many(512, split_room_prob=1.0, split_prob=0.5, spawner_prob=0.5,
+                   cling_prob=0.3, worm_prob=0.3, orbit_prob=0.2)
+    alive = np.asarray(s.en_alive)
+    split, spawner = np.asarray(s.en_split) > 0, np.asarray(s.en_spawn_gap) > 0
+    plain = (alive & ~np.asarray(s.en_boss) & (np.asarray(s.en_link) == C.LINK_NONE)
+             & (np.asarray(s.en_cling) < 0))
+    assert split.sum() > 200 and spawner.sum() > 200
+    assert not ((split | spawner) & ~plain).any() and not (split & spawner).any()
+    assert not (split & (np.asarray(s.en_guard) == C.GUARD_NEVER)).any()
+    off, _ = _many(64, split_room_prob=0.0, spawner_prob=0.0)
+    assert not np.asarray(off.en_split).any() and not np.asarray(off.en_spawn_gap).any()
+
+
+def _split_room(enemies, **over):
+    """A tear about to hit (and kill) the enemy at tile (10, 4); -> the state after a step."""
+    s = scene(enemies, player=(3, 4))
+    s = s._replace(te_alive=s.te_alive.at[0].set(True), te_pos=s.te_pos.at[0].set(at(10, 4)),
+                   te_life=s.te_life.at[0].set(10.0), te_damage=s.te_damage.at[0].set(100.0))
+    return run(s, [(0, 0)], cfg=dataclasses.replace(OPEN, **over))
+
+
+def test_a_splitter_leaves_its_children_and_the_room_is_not_cleared_until_they_die():
+    s, out = _split_room([dict(col=10, row=4, speed=0.0, split=3, child_hp=4.0)])
+    alive = np.asarray(s.en_alive)
+    assert alive.sum() == 3 and not out[-1][3]["cleared"]
+    assert np.allclose(np.asarray(s.en_hp)[alive], 4.0)
+    assert np.linalg.norm(np.asarray(s.en_pos)[alive] - np.asarray(at(10, 4)), axis=-1).max() < 30
+    assert not np.asarray(s.en_split)[alive].any()          # children don't split again
+    s = s._replace(en_hp=jnp.zeros(C.E_MAX), en_alive=jnp.zeros(C.E_MAX, bool))
+    _, out = run(s, [(0, 0)])
+    assert out[-1][3]["cleared"]
+
+
+def test_children_that_do_not_fit_are_skipped():
+    # Sixteen enemies: the one that dies frees one slot for its three children.
+    others = [dict(col=1 + i % 13, row=1 + 6 * (i // 13), speed=0.0) for i in range(C.E_MAX - 1)]
+    s, _ = _split_room([dict(col=10, row=4, speed=0.0, split=3, child_hp=4.0), *others])
+    assert int(s.en_alive.sum()) == C.E_MAX
+    assert int((s.en_hp[s.en_alive] == 4.0).sum()) == 1
+
+
+def test_a_spawner_puts_out_children_up_to_its_total():
+    s = scene([dict(col=11, row=4, speed=0.0, spawn_gap=6.0, spawn_t=6.0, summons=3,
+                    child_hp=4.0, arch=C.ARCH_CHASER)], player=(2, 4))
+    s, out = run(s, [(0, 0)] * 2)
+    assert int(s.en_alive.sum()) == 1
+    s, out = run(s, [(0, 0)] * 2)
+    assert int(s.en_alive.sum()) == 2
+    s, out = run(s, [(0, 0)] * 15)
+    assert int(s.en_alive.sum()) == 4 and int(s.en_summons[0]) == 0
+    s = s._replace(en_alive=s.en_alive.at[0].set(False))      # the spawner dies
+    _, out = run(s, [(0, 0)])
+    assert not out[-1][3]["cleared"]
