@@ -8,12 +8,24 @@ The simple ones the user named are built (S11). These need more than a line in `
 
 | Active | Idea (user) | What it takes | First rule |
 |---|---|---|---|
-| Spindown Dice (723) | Keep a list of items worth spinning down | Each pedestal becomes the item with the next lower id; hidden and locked ones are skipped [VERIFY which are locked on this save]. So the result is known beforehand: compare the two values, no list to write by hand. All pedestals in the room change at once, so add up the gains, after taking what should be kept | Spin when the total gain is 3 or more. In the 100-run log 71 of 554 pedestals would gain that much, for example The Virus to Magic Mushroom, Blue Map to 20/20, Leo to Cancer |
-| Glowing Hourglass (422) | Undo rooms that cost a lot | Works 3 times a floor. It takes back everything since he came into the room (health, pickups, items) and puts him in the room before. Needs health on entry, and a check that the room gave nothing worth keeping | In the fight, before he dies: 3+ half hearts lost here and 2 or fewer left. Never twice in the same room in a row. 98 of 1,605 logged fights cost 3+ half hearts |
+| Spindown Dice (723) | Keep a list of items worth spinning down | **Built**, not seen in the game (below) | |
+| Glowing Hourglass (422) | Undo rooms that cost a lot | **Built**, not seen in the game (below) | |
 | Dad's Key (175) | Treat it as a key | Opens every door in the room he is in, secret rooms too; 2 rooms to recharge. The route has to count a locked door as open when it is charged, and press inside the door | Treasure room, planetarium or vault first, then shop. Then secret rooms: no bomb needed, but his guess must be right |
 | Mr. Boom (37) | Treat it as a bomb | A big bomb every 2 rooms (185 damage). The bombing plan has to count it as one more bomb that comes back, press the active button, and keep further away [VERIFY fuse and blast size] | Use it before real bombs for tinted rocks, blocked ways and secret walls. Not in fights |
 | We Need To Go Deeper! (84) | A sure crawl space | On a floor tile with decoration (grass, paper) it opens a crawl space, once per floor; elsewhere a trapdoor down. The mod must report those tiles [VERIFY whether the API shows them], and he must be able to walk through a crawl space and out (S14) | After S14's crawl space part |
 | Red Key (580) | Strong, maybe not worth it now | Needs the door outlines, which cells are free, and routes through rooms that didn't exist before. About 10% of red rooms are special [wiki]. A room off the map's edge leads to the error room | Last. `agent/secrets.py` already scores empty cells |
+
+**Spindown Dice, as built** (`agent/spindown.py`; value 5)
+- What a pedestal becomes: the next lower id, skipping ids with no item (43, 61, ...), hidden items and `[spindown] locked` in `use.toml` (empty). Dad's Note stays; two steps with Car Battery. Taken from External Item Descriptions' preview code [VERIFY, H15].
+- Gain per pedestal: what he would get from the new item less what he would get now. Nothing below value 1; 0 for blocklisted; an active counts only above the held one (by `swap_margin`); a priced one only if he could pay for it (the price stays [VERIFY]); a "?" gains 0; of a choose-one group the best.
+- Pressed when the gains add up to `spin_gain` = 3 (losses not counted: those pedestals he takes or buys first). Never with a quest item on a pedestal in the room. Asked again after every spin.
+- Menus: `spin` on the `pedestal` and `offer` menus. What came of it goes to `decisions.jsonl` as `{"t": "spin", "event": "spin_as_predicted" | "spin_mismatch", "was", "predicted", "got"}` and into the room counts.
+- Logged pedestals (21 sessions, 863): 196 gain 3 or more. Best: Curse of the Tower to Mr. Dolly, Mom's Bottle of Pills to The Halo, The Virus to Magic Mushroom. To watch: 28 are a D6 lying on a pedestal, spun to The Parasite instead of swapped back; Experimental Treatment to Key Piece 2 (a quest item as a result).
+
+**Glowing Hourglass, as built** (`use.toml` `[rewind]`; value 6)
+- In a fight: 3+ half hearts lost in this room and 2 or fewer left, no item, container or golden key or bomb gained in it, fewer than 3 uses this floor, and not the room of the last use.
+- When he lands in the room before, the floor map, what he touched and the strategy's per-room counts are put back to how they were on entry. Trips to rooms stay counted.
+- [VERIFY, H16]: where he ends up, what comes back, the 3 uses.
 
 ### C11 and T11 in detail: items that charge
 

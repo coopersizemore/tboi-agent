@@ -72,6 +72,10 @@ class AgentController(Controller):
         w = self.world
         w.update(msg)
         self._press = None
+        left = self.room.rewound(w, step)
+        if left is not None:                       # Glowing Hourglass
+            w.rewind(left)
+            self.strategy.rewound(left)
         if not w.grid_ok:
             return 0, 0
         self.goal = self._goal(step)

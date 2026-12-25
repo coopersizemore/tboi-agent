@@ -288,6 +288,19 @@ class ScriptedStrategy:
             out.append(Option("beam", plan=Goal("beam", target_room=here)))
         return [*out, Option("wait", plan=Goal("idle", target_room=here))]
 
+    def rewound(self, room: int) -> None:
+        """Glowing Hourglass took back what happened in `room`. Trips made stay counted, so he
+        can't go to and fro for ever."""
+        self.bombing = self.trip = self._cache = self.nowhere = None
+        if self.no_trapdoor is not None and self.no_trapdoor[0] == room:
+            self.no_trapdoor = None
+        self.dry.discard(room)
+        self.taps.pop(room, None)
+        self._walks.pop(room, None)
+        for counts, at in ((self.rocks, 0), (self.given, 0), (self.plays, 0), (self.opened, 1)):
+            for key in [k for k in counts if k[at] == room]:
+                del counts[key]
+
     def report(self, event: str, world: World, goal: Goal) -> None:
         here = world.room_id
         done, failed = event.endswith("_done"), event.endswith("_failed")

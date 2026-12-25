@@ -134,6 +134,13 @@ class ValueChooser(RulesChooser):
         buys, _ = best_buys(d.state, offers, self.shop)
         by = {o.args["offer"]: i for i, o in enumerate(d.options) if o.skill == "buy"}
         items = [o["value"] for o in offers if o["what"] == "item"]
+        spin = next((i for i, o in enumerate(d.options) if o.skill == "spin"), None)
+        if spin is not None and d.state["spin_total"] >= self.limits["spin_gain"]:
+            # What a spin makes better is bought after it: the price stays.
+            buys = [b for b in buys
+                    if offers[b]["what"] != "item" or offers[b].get("gain", 0) <= 0]
+            if not buys:
+                return spin, "worth more spun down"
         reroll = next((i for i, o in enumerate(d.options) if o.skill == "reroll"), None)
         if reroll is not None and max(items) < self.limits["reroll_below"]:
             # A poor item is rerolled, not bought. Hearts and the like come first.
@@ -166,6 +173,9 @@ class ValueChooser(RulesChooser):
             return by["take"], "a book towards Bookworm"
         if any(it.get("book") for it in s["items"]) and "take" in by and not me["quest"]:
             return by["leave"], "the other books first"
+        if ("spin" in by and s["spin_total"] >= limit["spin_gain"]
+                and (me["gain"] > 0 or not good(me))):      # what only gets worse is taken first
+            return by["spin"], "worth more spun down"
         low = best is None or not best["quest"] and best["value"] < limit["reroll_below"]
         if low and "reroll" in by and not any(it["quest"] for it in s["items"]):
             return by["reroll"], "nothing good here"
