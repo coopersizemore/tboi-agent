@@ -467,7 +467,8 @@ def test_armed_hopper_fires_a_ring_when_it_lands():
 
 
 def test_reset_rolls_armed_movers_and_big_armed_bosses():
-    cfg = C.SimConfig(n_enemies=(16, 16), boss_prob=0.5, creep_enemy_prob=0.0)
+    cfg = C.SimConfig(n_enemies=(16, 16), boss_prob=0.5, creep_enemy_prob=0.0,
+                      boss_count_probs=(), boss_companion_probs=())   # rooms full of both
     states, _ = jax.vmap(lambda k: reset(k, cfg))(jax.random.split(jax.random.PRNGKey(4), 32))
     alive, arch = np.asarray(states.en_alive), np.asarray(states.en_arch)
     armed, boss = np.asarray(states.en_armed) & alive, np.asarray(states.en_boss) & alive
@@ -697,7 +698,7 @@ def test_wanderers_spawn_far_and_big_rooms_get_more_enemies():
     from sim import room as R
     cfg = C.SimConfig(shape_probs=only(8), arch_probs=(0, 0, 0, 0, 0, 1.0),
                       n_enemies=(2, 2), extra_enemies_big=(3, 3), worm_prob=0.0,
-                      orbit_prob=0.0)
+                      orbit_prob=0.0, boss_prob=0.0)   # a boss room has fewer
     for i in range(6):
         s, _ = reset(jax.random.PRNGKey(i), cfg)
         assert int(s.en_alive.sum()) == 5
@@ -859,7 +860,8 @@ def test_boss_summons_minions_that_must_die_for_the_clear():
 
 
 def test_reset_gives_every_boss_a_move_and_bursts_only_to_armed_ones():
-    cfg = C.SimConfig(boss_prob=1.0, n_enemies=(16, 16), boss_armed_prob=0.5)
+    cfg = C.SimConfig(boss_prob=1.0, n_enemies=(16, 16), boss_armed_prob=0.5,
+                      boss_count_probs=(), boss_companion_probs=())   # every enemy a boss
     ss, _ = jax.vmap(lambda k: reset(k, cfg))(jax.random.split(jax.random.PRNGKey(0), 16))
     moves, armed = np.asarray(ss.en_moves), np.asarray(ss.en_armed)
     shooter = np.asarray(ss.en_arch) == C.ARCH_SHOOTER
