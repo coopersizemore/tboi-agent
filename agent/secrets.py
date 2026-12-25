@@ -11,13 +11,14 @@ in front of the wall where its door would be.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from agent.world import (
     DOOR_DIRS,
     LEVEL_W,
     ROOM_ANGEL,
     ROOM_BOSS,
+    ROOM_DEFAULT,
     ROOM_DEVIL,
     SECRET_TYPES,
     FloorMap,
@@ -41,6 +42,7 @@ class Candidate:
     cell: tuple[int, int]
     touching: int               # known rooms' cells next to it
     walls: tuple[Wall, ...]     # where it can be bombed from
+    boss: int = -1              # `supers`: map cells to the boss room
 
 
 def wall_of(mem: RoomMemory, cell: tuple[int, int], direction: int) -> Wall | None:
@@ -84,6 +86,21 @@ def candidates(floor: FloorMap) -> list[Candidate]:
             if cand is not None:
                 out.append(cand)
     return sorted(out, key=lambda c: (-c.touching, -len(c.walls), c.cell))
+
+
+def supers(floor: FloorMap) -> list[Candidate]:
+    """Cells a super secret room could be in, likeliest first.
+
+    In 265 logged floors it always touched one room only, an ordinary one, and mostly lay near
+    the boss room: the first guess was right 49% of the time, the second 26%, the third 13%
+    (the same on both halves of the floors). Empty until the boss room is known."""
+    boss = [c for m in floor.rooms.values() if m.type == ROOM_BOSS for c in m.cells]
+    if not boss:
+        return []
+    out = [replace(c, boss=min(abs(c.cell[0] - x) + abs(c.cell[1] - y) for x, y in boss))
+           for c in candidates(floor)
+           if c.touching == 1 and floor.rooms[c.walls[0].room].type == ROOM_DEFAULT]
+    return sorted(out, key=lambda c: (c.boss, c.cell))
 
 
 def _candidate(owner: dict, cell: tuple[int, int]) -> Candidate | None:

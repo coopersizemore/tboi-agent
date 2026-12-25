@@ -32,6 +32,9 @@ URGENT_HEALTH = 3       # half hearts: fetch a known heart before anything else
 SECRET_TOUCHING = 3     # known rooms next to a cell worth a bomb: the first guess was right 62%
                         # of the time in 186 logged floors, 25% with fewer (tools/secret_eval.py)
 SECRET_TRIES = 2        # wrong walls bombed per floor
+SUPER_BOSS = 4          # map cells from the boss room to a cell worth a bomb for the super secret
+                        # room: 43% of such first and second guesses were right, 20% further off
+SUPER_TRIES = 2
 KEEPER_BOMBS = 10       # a shopkeeper gives a few coins: only with plenty (a golden one is)
 SECRET_RESERVE = 1      # bombs kept back for blocked ways and tinted rocks
 LAST_BOMB = 3.0         # points a pickup must gain him to spend that one on it (a good item)
@@ -91,6 +94,8 @@ class RulesChooser:
             elif s["bombs"] > SECRET_RESERVE and s["secret_tries"] < SECRET_TRIES:
                 picks.append(first("secret", lambda a: a["touching"] >= SECRET_TOUCHING))
             to_spare = s["bombs"] > SECRET_RESERVE + rocks
+            if to_spare and s["bombs"] < UNLIMITED and s.get("super_tries", 0) < SUPER_TRIES:
+                picks.append(first("secret", lambda a: 0 <= a.get("boss", -1) <= SUPER_BOSS))
             picks += [hearts, shop,
                       first("wall", lambda a: to_spare or a["type"] in (ROOM_TREASURE,
                                                                         ROOM_PLANETARIUM)),

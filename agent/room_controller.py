@@ -84,6 +84,7 @@ from agent.world import (
     CHEST_WOODEN,
     CHESTS,
     GRID_PRESSURE_PLATE,
+    GRID_ROCK_SPIKED,
     GRID_STAIRS,
     GRID_TRAPDOOR,
     HIDDEN,
@@ -518,13 +519,33 @@ class RoomController:
                       if pk.price != 0 and pk.sub != 0 or _would_swap(pk, world.stats)]
             if priced:
                 move = self.dodger.keep_away(world, move, priced)
+        # Nor does the fighter see pedestals and the way down. What to take is decided once the
+        # fight is over: until then no swapping of actives (12-24: D6 and book, 20 times), and no
+        # falling down the hole with leftovers still about (21 of 230 floors ended like that,
+        # one with an item on the boss room's pedestal).
+        later = [(pk.x, pk.y) for pk in world.pickups if self._decide_later(world, pk)]
+        if world.room_clear and out.tier == "low":
+            later += [world.grid.center(*t) for t in world.grid.tiles_of_type(GRID_TRAPDOOR)]
+            later += world.lights
+        if later:
+            move = self.dodger.keep_away(world, move, priced + later)
         # Machines and beggars take their price too (3 logged hits in fights), but a touch is
-        # still better than a hit. In a cleared room he may be there to play one.
-        if world.slots and not (goal.kind == "play" and world.room_clear):
-            move = self.dodger.keep_off_machines(world, move, priced)
+        # still better than a hit. In a cleared room he may be there to play one. Spiked rocks
+        # look like any other rock to the fighter.
+        slots = bool(world.slots) and not (goal.kind == "play" and world.room_clear)
+        if slots or (world.grid.types == GRID_ROCK_SPIKED).any():
+            move = self.dodger.keep_off_machines(world, move, priced + later, slots)
         if move != out.move:
             out.wanted = out.move if out.wanted is None else out.wanted
             out.move = move
+
+    def _decide_later(self, world: World, pk: Pickup) -> bool:
+        """A free pedestal that a touch in passing could spoil: an active that swaps his own out,
+        one of a choice, or a blocklisted item."""
+        if pk.var != PICKUP_COLLECTIBLE or pk.price != 0 or pk.sub == COLLECTIBLE_NULL:
+            return False
+        return (pk.group != 0 or self.policy.harmful(pk)
+                or pk.sub in self.policy.actives and bool(world.stats.get("active")))
 
     def _dodge(self, world: World, goal: Goal, out: RoomOutput) -> None:
         """Steer around what would hit him: the fighter is off, and the modes only see tiles.

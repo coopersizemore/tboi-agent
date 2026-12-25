@@ -244,6 +244,7 @@ def test_no_bomb_for_a_heart_once_another_has_healed_him():
                           pickups=[dict(h) for h in halves], doors=[door(2, 3, type_=5)]),
                       POCKET, (9, 5))
         agent = AgentController("play")
+        agent.strategy._secret = lambda *a: []       # nothing else to bomb
         act, seen = agent_act(agent), set()
         for step in range(1, 300):
             sim.step(*act(sim.obs(), step))

@@ -12,7 +12,7 @@ from agent.astar import room_cost
 from agent.controller import AgentController
 from agent.physics import FRICTION, MAX_VEL_PER_SPEED, VEL_TO_DISP, move_dir
 from agent.room_controller import Goal, ItemPolicy, RoomController, _BombJob
-from agent.secrets import candidates
+from agent.secrets import candidates, supers
 from agent.use_items import ItemUser
 from agent.world import World
 from bridge import schema as S
@@ -675,6 +675,29 @@ def test_guesses_the_cell_touching_most_rooms():
     assert (6, 6) not in {c.cell for c in candidates(agent.world.floor)}
 
 
+def test_super_secret_rooms_touch_one_ordinary_room_near_the_boss():
+    agent, _ = plus_shape()
+    got = supers(agent.world.floor)
+    assert got and all(c.touching == 1 for c in got)
+    assert [c.boss for c in got] == sorted(c.boss for c in got)
+    assert all(agent.world.floor.rooms[c.walls[0].room].type == 1 for c in got)
+    for m in agent.world.floor.rooms.values():
+        m.type = 1 if m.type == 5 else m.type
+    assert not supers(agent.world.floor)                    # where the boss is isn't known yet
+
+
+@pytest.mark.parametrize("bombs, tries", [(5, 0), (1, 0), (5, 2)])
+def test_a_spare_bomb_goes_on_the_super_secret_room(bombs, tries):
+    """12-24: 145 floors, bombs to spare on 110 of them, two walls tried."""
+    agent, m = plus_shape(bombs=bombs)
+    old = agent.world.floor.rooms[8]
+    agent.world.floor.rooms[50] = replace(old, list_idx=50, type=7, origin=(1, 1))
+    agent.strategy.super_walls = {(0, i) for i in range(tries)}
+    agent.strategy.walls = set(agent.strategy.super_walls)
+    agent.act(m, 1)
+    assert (agent.goal.why == "secret") == (bombs > 1 and tries < 2)
+
+
 def test_no_way_back_into_a_curse_room_for_a_guess_at_a_wall():
     """12-24, stage 7: 4 half hearts at its door, for a wall with nothing behind it."""
     agent, _ = plus_shape()
@@ -716,6 +739,7 @@ def test_no_more_guesses_once_the_secret_room_is_found(player):
 
 def test_a_wrong_wall_is_not_bombed_twice_and_one_bomb_is_kept():
     agent, m = plus_shape(bombs=5)
+    agent.strategy.super_walls = {(0, 0), (0, 1)}          # done with those
     sim = Sim(m, {}, (7, 4))
     play(sim, agent_act(agent), 500)
     assert len(sim.blast_dist) == 1 and (6, 6) in agent.strategy.walls
@@ -858,11 +882,11 @@ def test_goes_back_for_tinted_rocks_with_hagalaz_but_not_forever():
 
 def test_no_bomb_goes_where_hagalaz_already_broke_the_rock():
     agent = AgentController("play")
-    p = {"card": 32, "bombs": 3}
+    p = {"card": 32, "bombs": 1}
     doors = [door(2, 9, 5)]
     agent.act(obs(player=p, cells={(5, 4): TINTED}, doors=doors), 1)
     assert agent.presses() == ["pillcard"]
-    agent.act(obs(player={"bombs": 3}, doors=doors), 2)
+    agent.act(obs(player={"bombs": 1}, doors=doors), 2)
     assert agent.goal.kind == "door" and agent.presses() == []
 
 

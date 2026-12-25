@@ -705,6 +705,8 @@ class Runner:
             out += ["--seeds-from", *map(str, base)]
             if job["results"]:
                 out += ["--except", *(str(self.store.root / d) for d in job["results"])]
+        if job["done"] and knows(code, "--played"):
+            out += ["--played", str(job["done"])]        # so that the screen says 21/75
         return [*out, "--seeds", str(job["units"] - job["done"])]
 
     def play(self, job: dict) -> None:

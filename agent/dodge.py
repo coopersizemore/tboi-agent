@@ -29,7 +29,7 @@ import numpy as np
 
 from agent import physics
 from agent.bombing import blasts
-from agent.world import PLAYER_TYPE, World
+from agent.world import GRID_ROCK_SPIKED, PLAYER_TYPE, World
 from bridge import schema as S
 from bridge.encode import CH, ENTITY_FIREPLACE, GRID_DOOR
 
@@ -53,6 +53,7 @@ DOOR_JAM = 60.0             # world units: a bomb this close to a door's center 
 IFRAMES_PER_UPDATE = 2      # GetDamageCooldown falls by 2 per game update
 SPIKE_NEAR = 80.0           # world units to a spike tile's center: he slides about 29
 SPIKE_MARGINS = (4.0, 1.0)  # world units to stay off plain spikes: the first that leaves a way
+ROCK_TOUCH = 30.0           # world units from a spiked rock's center: he touches it
 ROCK_MARGINS = (31.0, 29.5) # world units from the center of one: touching it is at about 30
 HITBOX = 0.7                # of the player's radius: what counts as standing on spikes
 TOUCH = 18.0                # world units beyond his own radius: a deal was taken at 26 or less
@@ -235,21 +236,29 @@ class Dodger:
         return _closest(np.flatnonzero((good if good.any() else off).any(1)), move)
 
     def keep_off_machines(self, world: World, move: int,
-                          walls: list[tuple[float, float]] = ()) -> int:
+                          walls: list[tuple[float, float]] = (), slots: bool = True) -> int:
         """The move to play instead of the fighter's `move` so that he doesn't walk into a
-        machine or beggar. Unlike `keep_away`, a hit is worse than the touch: if every way
-        round the machine gets him hit and one through it doesn't, `move` stays. `walls`:
-        what he must not walk into either (`keep_away`'s things)."""
+        machine or beggar (`slots`) or a spiked rock. Unlike `keep_away`, a hit is worse than
+        the touch: if every way round the machine gets him hit and one through it doesn't,
+        `move` stays. `walls`: what he must not walk into either (`keep_away`'s things)."""
         p = world.player
-        at = np.array([(m.x, m.y) for m in world.slots]).reshape(-1, 2)
-        dist = np.sqrt(((at - (p.x, p.y)) ** 2).sum(-1))
+        machines = world.slots if slots else []
+        rocks = np.empty((0, 2)) if world.stats.get("can_fly") else _spiked_rocks(world)
+        at = np.vstack([np.array([(m.x, m.y) for m in machines]).reshape(-1, 2), rocks])
+        contact = np.array([p.r + m.r for m in machines] + [ROCK_TOUCH] * len(rocks))
+        square = np.arange(len(at)) >= len(machines)                # a rock fills its tile
+
+        def off_by(xy: np.ndarray) -> np.ndarray:
+            v = xy[..., None, :] - at
+            return np.where(square, np.abs(v).max(-1), np.sqrt((v ** 2).sum(-1)))
+
+        dist = off_by(np.array([p.x, p.y]))
         near = dist < SPIKE_NEAR
         if not near.any():
             return move
-        at, dist = at[near], dist[near]
-        contact = p.r + np.array([m.r for m in world.slots])[near]
+        at, dist, contact, square = at[near], dist[near], contact[near], square[near]
         paths, _ = _paths(world, None)
-        d = np.sqrt(((paths[..., None, :] - at) ** 2).sum(-1))      # (9, 9, H, machines)
+        d = off_by(paths)                                           # (9, 9, H, things)
         keep = np.ones(paths.shape[:2], bool)                       # (9, 9) off the walls
         if walls:
             w = np.sqrt(((paths[..., None, :] - np.array(walls)) ** 2).sum(-1)).min(-1)
@@ -570,6 +579,13 @@ def _prickly(world: World, machines: bool) -> np.ndarray:
     if machines and world.slots:
         at = np.vstack([at, [(m.x, m.y) for m in world.slots]])
     return at[np.abs(at - (p.x, p.y)).max(-1) < SPIKE_NEAR]
+
+
+def _spiked_rocks(world: World) -> np.ndarray:
+    """(N, 2) centers of the spiked rocks still standing."""
+    g = world.grid
+    r, c = np.nonzero((g.types == GRID_ROCK_SPIKED) & (g.classes[..., CH["rock"]] > 0))
+    return np.stack([g.g0_x + c * S.TILE, g.g0_y + r * S.TILE], -1).astype(np.float64)
 
 
 def _off(at: np.ndarray, tiles: np.ndarray) -> np.ndarray:

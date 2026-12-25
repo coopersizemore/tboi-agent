@@ -126,6 +126,9 @@ class Words:
             return "Step on the sacrifice spikes", ""
         room = ROOMS.get(a.get("type"), "a room")
         if errand == "secret":
+            if "boss" in a:
+                return f"Bomb a wall to look for the super secret room{far}", \
+                    f"map cells from there to the boss room: {a['boss']}"
             return f"Bomb a wall to look for a secret room{far}", \
                 f"known rooms touching that spot: {a['touching']}"
         if errand == "hearts":

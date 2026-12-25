@@ -50,6 +50,18 @@ def test_harvest_writes_seeds(tmp_path):
     assert "# comment kept" in path.read_text(encoding="utf-8")
 
 
+def test_an_interrupted_eval_counts_on(tmp_path):
+    path = tmp_path / "s.toml"
+    path.write_text(SUITE.replace("seeds = []", 'seeds = ["AAAA BBBB", "CCCC DDDD"]'),
+                    encoding="utf-8")
+    for played, count in ((0, "1/2"), (19, "20/21")):
+        ec = EvalController(Suite.load(path), None, played=played)
+        ec.act(raw_obs(), 1)
+        ec.on_event(started("XXXX YYYY"))
+        ec.on_event(started("AAAABBBB"))
+        assert ec.status().startswith(f"seed {count} AAAA")
+
+
 def test_eval_flow_scores_each_seed(tmp_path):
     path = tmp_path / "s.toml"
     path.write_text(SUITE.replace("seeds = []", 'seeds = ["AAAA BBBB", "CCCC DDDD"]'),

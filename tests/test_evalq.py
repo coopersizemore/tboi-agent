@@ -605,6 +605,10 @@ def test_results_from_before_a_change_do_not_count_after_it(store, monkeypatch):
     assert store.seeds(own) and not store.seeds({**own, "commit": "old"})
 
 
+def _knows(root, flag):
+    (root / "eval" / "run_eval.py").write_text(f'p.add_argument("{flag}")', encoding="utf-8")
+
+
 def test_real_command_lines(store, tmp_path):
     suite = tmp_path / "eval" / "suites" / "s.toml"
     suite.parent.mkdir(parents=True)
@@ -625,7 +629,10 @@ def test_real_command_lines(store, tmp_path):
     argv = r.argv(e, tmp_path)
     assert argv[argv.index("--seeds-from") + 1] == str(tmp_path / "base" / "endless")
     assert argv[argv.index("--except") + 1] == str(tmp_path / "part")
-    assert argv[argv.index("--seeds") + 1] == "18"
+    assert argv[argv.index("--seeds") + 1] == "18" and "--played" not in argv
+    _knows(tmp_path, "--played")                           # code that can count on
+    argv = r.argv(e, tmp_path)
+    assert argv[argv.index("--played") + 1] == "12"
 
 
 def test_full_runs_match_the_baselines_strategy_layer(store, tmp_path):

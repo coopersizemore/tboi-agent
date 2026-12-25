@@ -160,8 +160,10 @@ class EvalController(Controller):
     HOTKEYS = {"F8": "skip"}       # give up on the current seed
 
     def __init__(self, suite: Suite, out_dir: Path | None, harvest: int = 0,
-                 agent: AgentController | None = None, arms: list[Arm] | None = None) -> None:
+                 agent: AgentController | None = None, arms: list[Arm] | None = None,
+                 played: int = 0) -> None:
         self.suite = suite
+        self.played = played         # runs of the same eval before this one, to count on from
         self.arms = arms or [Arm("", agent or AgentController("play"), out_dir)]
         self.order: list[int] = []   # the arms of this seed, in the order they play it
         self.pos = 0
@@ -205,6 +207,11 @@ class EvalController(Controller):
     @property
     def seed(self) -> str | None:
         return self.suite.seeds[self.index] if self.index < len(self.suite.seeds) else None
+
+    @property
+    def count(self) -> str:
+        """Which run this is, of how many: "21/75" also when an interrupted eval goes on."""
+        return f"{self.played + self.index + 1}/{self.played + len(self.suite.seeds)}"
 
     # ------------------------------------------------------------------ Controller
 
@@ -305,7 +312,7 @@ class EvalController(Controller):
     def status(self) -> str:
         if self.state == "running":
             arm = f"{self.arm.name} " if self.arm.name else ""
-            return f"{arm}seed {self.index + 1}/{len(self.suite.seeds)} {self.seed} | " \
+            return f"{arm}seed {self.count} {self.seed} | " \
                    + self.agent.status()
         if self.state == "done":
             return (f"EVAL FINISHED ({len(self.results)} seeds): the agent is idle. "
@@ -357,7 +364,7 @@ class EvalController(Controller):
                 self.state = "running"
                 self.agent.reset()
                 self._new_run_counters()
-                print(f"=== seed {self.index + 1}/{len(self.suite.seeds)}: {self.seed}")
+                print(f"=== seed {self.count}: {self.seed}")
             elif self.seed_tries < 2:
                 self.seed_tries += 1
                 print(f"got seed {seed!r}, wanted {self.seed!r}; retrying")
@@ -485,6 +492,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--except", nargs="+", type=Path, default=[], dest="skip_played",
                    metavar="RESULTS", help="with --seeds-from: leave out the seeds played here "
                                            "(to go on after an interrupted eval)")
+    p.add_argument("--played", type=int, default=0, metavar="N",
+                   help="N runs of this eval were played before it was interrupted: only for the "
+                        "count on the screen (21/75)")
     p.add_argument("--arm", action="append", default=[], metavar="NAME=POLICY[+OPTION]",
                    help="repeat it: every arm plays every seed, in random order, each into its "
                         "own results dir. POLICY can be `scripted`; options: beams, "
@@ -534,7 +544,8 @@ def main(argv: list[str] | None = None) -> None:
     args.no_log = args.no_log or bool(args.harvest)
     agent = None if arms else AgentController("play", combat=combat,
                                               abilities=not args.no_abilities)
-    serve(args, EvalController(suite, out_dir, harvest=args.harvest, agent=agent, arms=arms))
+    serve(args, EvalController(suite, out_dir, harvest=args.harvest, agent=agent, arms=arms,
+                               played=args.played))
 
 
 if __name__ == "__main__":

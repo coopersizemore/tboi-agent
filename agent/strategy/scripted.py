@@ -50,7 +50,7 @@ from agent.loot import Loot
 from agent.machines import Machines
 from agent.room_controller import RED_VALUE, Goal, ItemPolicy
 from agent.rooms import SPECIAL, Rooms, can_pay_door, walls_to
-from agent.secrets import candidates
+from agent.secrets import candidates, supers
 from agent.shopping import (
     OFFER_ROOMS,
     Shopping,
@@ -140,6 +140,7 @@ class ScriptedStrategy:
         self.rocks: Counter = Counter()              # (room, tile) -> bombs spent on it
         #                                              (rocks, shopkeepers, donation machines)
         self.walls: set[tuple[int, int]] = set()     # map cells with no secret room
+        self.super_walls: set[tuple[int, int]] = set()    # those bombed for the super secret one
         self.opened: Counter = Counter()             # (errand, room, tile) -> tries at a chest,
         #                                              block or way; (errand, room) -> failures
         if self.loot is not None:
@@ -187,7 +188,8 @@ class ScriptedStrategy:
             "beam_due": "lights" in world.raw and (
                 world.stage in (8, 9) or world.stage == 7
                 and bool(int(world.room.get("curses", 0)) & CURSE_OF_LABYRINTH)),
-            "secret_tries": len(self.walls),
+            "secret_tries": len(self.walls - self.super_walls),
+            "super_tries": len(self.super_walls),
             "explore_all": (self.rooms is not None and world.stage <= LAST_TREASURE_STAGE
                             and self.rooms.explore_all(stats))}
         way = options[way_through(state, options)[0]]
@@ -310,6 +312,8 @@ class ScriptedStrategy:
         elif goal.kind == "bomb" and event in ("bombed", "bomb_failed"):
             self._cache = self.bombing = None
             if goal.why == "secret":
+                if goal.aim in {c.cell for c in supers(world.floor)}:
+                    self.super_walls.add(goal.aim)
                 self.walls.add(goal.aim)             # if it did open, the cell is a room now
             else:
                 self.rocks[(here, goal.aim)] += 1 if event == "bombed" else ROCK_TRIES
@@ -419,18 +423,29 @@ class ScriptedStrategy:
         return out
 
     def _secret(self, world: World, first_hop, dist) -> list[Option]:
-        dist, out = {world.room_id: 0, **dist}, []
+        dist = {world.room_id: 0, **dist}
         # A floor has one secret room. What may be left is the super secret one, which touches
         # a single room.
         types = {m.type for m in world.floor.rooms.values()}
         found = ROOM_SECRET in types
         if found and ROOM_SUPERSECRET in types:
             return []                                # never more than one of each (61 floors)
-        for cand in candidates(world.floor):         # sorted: most rooms touching first
+        # Both lists have the likeliest first.
+        guesses = [] if found else [
+            (c, {}) for c in candidates(world.floor) if c.cell not in self.walls]
+        likely = [] if ROOM_SUPERSECRET in types else [
+            (c, {"boss": c.boss}) for c in supers(world.floor) if c.cell not in self.walls]
+        near = {c.cell for c, _ in likely}
+        guesses = [g for g in guesses if g[0].cell not in near]
+        return [*self._walls(world, guesses, first_hop, dist),
+                *self._walls(world, likely, first_hop, dist)]
+
+    def _walls(self, world: World, guesses, first_hop, dist) -> list[Option]:
+        """The first few of these map cells that he can bomb his way into."""
+        out = []
+        for cand, about in guesses:
             if len(out) >= SECRETS_LISTED:
                 break
-            if cand.cell in self.walls or found and cand.touching > 1:
-                continue
             for wall in sorted(cand.walls, key=lambda w: dist.get(w.room, INF)):
                 if (wall.room != world.room_id
                         and world.floor.rooms[wall.room].type == ROOM_CURSE):
@@ -439,7 +454,7 @@ class ScriptedStrategy:
                 if view is not None and self._can_bomb(view, wall.stand):
                     out.append(self._errand(
                         world, "secret", wall.room, first_hop, dist,
-                        {"cell": list(cand.cell), "touching": cand.touching},
+                        {"cell": list(cand.cell), "touching": cand.touching, **about},
                         wall.stand, cand.cell, cost={"bombs": 1}))
                     break
         return out

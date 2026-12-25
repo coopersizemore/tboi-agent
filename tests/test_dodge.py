@@ -50,7 +50,7 @@ class Walk:
         self.x, self.y = tile_center(0, 0)
         self.x, self.y = self.x + 40 * col, self.y + 40 * row
         self.vx = self.vy = 0.0
-        self.speed = 1.0
+        self.speed, self.player = 1.0, {}
         self.room = {"clear": True, "list_idx": 5, "doors": [EAST_DOOR],
                      "grid": grid_1x1(cells, [EAST_DOOR])}
         # An open door can be walked into (GridCollisionClass 0 as logged).
@@ -64,7 +64,7 @@ class Walk:
     def step(self, **raw):
         obs = raw_obs(frame=100 + 2 * self.t, room=self.room,
                       player={"x": self.x, "y": self.y, "vx": self.vx, "vy": self.vy,
-                              "speed": self.speed},
+                              "speed": self.speed, **self.player},
                       **{**self.raw, **raw})
         self.world.update(obs)
         out = self.rc.act(self.world, self.goal, self.t)
@@ -605,6 +605,52 @@ def test_a_touch_is_better_than_a_hit():
                              player={"x": tile_center(5.5, 4)[0], "y": tile_center(5.5, 4)[1],
                                      "vx": 0.0, "vy": 0.0}))
         assert (rc.act(world, Goal(), 0).move != EAST) == held
+
+
+TRAPDOOR, SPIKED = (17, 1, 0), (25, 1, COLL_SOLID)
+PONY = {"x": 0.0, "y": 0.0, "var": 100, "sub": 130, "price": 0, "wait": 0, "options": 0}
+
+
+def fighting_past(cells=None, pickups=(), clear=True, active=0, row=4.3, steps=60):
+    """The fighter runs right along the row of what lies at (8, 4)."""
+    at = tile_center(8, 4)
+    w = Walk(4, row, cells or {}, npcs=[npc(12, 1, vx=0.0, vy=0.0)],
+             pickups=[{**p, "x": at[0], "y": at[1]} for p in pickups])
+    w.room["clear"] = clear
+    w.player = {"active": active}
+    w.rc = RoomController(combat=East())
+    near = []
+    for _ in range(steps):
+        assert w.step().mode == "combat"
+        near.append(math.dist((w.x, w.y), at))
+    return min(near)
+
+
+def test_leftovers_dont_drive_him_down_the_trapdoor():
+    """12-24, 30QQ 6HWF: the boss was dead, two fires and a fly were not. The fighter walked
+    into the hole, and the item on the pedestal was never looked at."""
+    assert fighting_past({(8, 4): TRAPDOOR}) > 26
+    assert fighting_past({(8, 4): TRAPDOOR}, clear=False) < 20     # Mother's: it is the way on
+
+
+def test_no_active_is_swapped_in_a_fight():
+    """The same run: his D6 and the book on the pedestal changed places 20 times."""
+    assert fighting_past(pickups=[PONY], active=105) > 26
+    assert fighting_past(pickups=[PONY]) < 20                      # nothing to lose: take it
+    assert fighting_past(pickups=[{**PONY, "options": 1}]) > 26    # one of a choice
+    assert fighting_past(pickups=[{**PONY, "sub": 1}], active=105) < 20        # not an active
+
+
+@pytest.mark.parametrize("row", (4.0, 4.6, 3.4))
+def test_keeps_off_spiked_rocks_while_fighting(row):
+    """They look like any other rock to the policy."""
+    at = tile_center(8, 4)
+    w = Walk(4, row, {(8, 4): SPIKED}, npcs=[npc(12, 1, vx=0.0, vy=0.0)])
+    w.room["clear"] = False
+    w.rc = RoomController(combat=East())
+    for _ in range(60):
+        w.step()
+        assert max(abs(w.x - at[0]), abs(w.y - at[1])) > 30.0
 
 
 def test_a_machine_being_played_in_a_cleared_room_is_not_kept_off():
