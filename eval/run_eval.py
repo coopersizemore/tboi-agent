@@ -16,7 +16,7 @@ A run is won only when the game itself ends it by an ending (the `game_end` even
 game over). After a last boss he walks into the big chest, which ends the run or, with the
 matching photo, leads on to the Chest or the Dark Room. A chest that does nothing ends the
 run as `chest_unopened`; a new run nobody asked for, as `restarted`. Neither counts as won.
-Results go to eval/results/<timestamp>/: results.jsonl (one line per seed) and
+Results go to eval/results/<timestamp>-<fighter>-<suite>/: results.jsonl (one line per seed) and
 summary.md. A suite with `random_seeds = N` plays N fresh random seeds instead of
 its `seeds` list (needs mod >= 0.3.5 for `agent_seed`); results record each one.
 
@@ -48,6 +48,7 @@ from bridge import schema as S
 from bridge.games import CHOICES, game_port
 from bridge.server import Controller, serve
 from eval.suite_id import with_abilities
+from tools.names import folder, label, with_label
 from tools.provenance import git_rev
 
 SUITES = Path(__file__).parent / "suites"
@@ -117,7 +118,8 @@ def played_seeds(dirs: list[Path]) -> list[str]:
     return out
 
 
-def make_arms(specs: list[str], stamp: str, root: Path | None = None) -> list[Arm]:
+def make_arms(specs: list[str], stamp: str, root: Path | None = None,
+              suite: str = "") -> list[Arm]:
     """`NAME=POLICY[+beams][+shield][+sample][+no-abilities][+weigh-explore]`, or
     `NAME=scripted`."""
     arms: list[Arm] = []
@@ -134,7 +136,7 @@ def make_arms(specs: list[str], stamp: str, root: Path | None = None) -> list[Ar
             raise SystemExit(f"--arm: two arms are called {name}")
         combat = None if policy == "scripted" else combat_from_args(argparse.Namespace(
             policy=policy, **{o: o in options for o in ("beams", "shield", "sample")}))
-        out_dir = (root or RESULTS) / f"{stamp}-{name}"
+        out_dir = (root or RESULTS) / with_label(stamp, label(name, suite))
         arms.append(Arm(name, AgentController("play", combat=combat,
                                               abilities="no-abilities" not in options,
                                               weigh_explore="weigh-explore" in options), out_dir))
@@ -494,9 +496,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--harvest", type=int, default=0,
                    help="instead of evaluating, collect N seeds into the suite file")
     p.add_argument("--seeds", type=int, default=0, help="evaluate only the first N seeds")
-    p.add_argument("--seeds-from", nargs="+", type=Path, default=[], metavar="RESULTS",
+    p.add_argument("--seeds-from", nargs="+", type=folder, default=[], metavar="RESULTS",
                    help="play the seeds of these earlier evals, in their order")
-    p.add_argument("--except", nargs="+", type=Path, default=[], dest="skip_played",
+    p.add_argument("--except", nargs="+", type=folder, default=[], dest="skip_played",
                    metavar="RESULTS", help="with --seeds-from: leave out the seeds played here "
                                            "(to go on after an interrupted eval)")
     p.add_argument("--played", type=int, default=0, metavar="N",
@@ -541,21 +543,21 @@ def main(argv: list[str] | None = None) -> None:
             suite.random_seeds = min(suite.random_seeds, args.seeds)
     if not args.harvest and not suite.seeds and not suite.random_seeds:
         p.error(f"{suite.path} has no seeds: run with --harvest 10 first")
+    who = ((combat.name if combat else "scripted") + (NO_ABILITIES if args.no_abilities else "")
+           + (WEIGH_EXPLORE if args.weigh_explore else ""))
     out_dir, stamp = None, time.strftime("%Y%m%d-%H%M%S") + S.port_tag(args.port)
-    arms = make_arms(args.arm, stamp)
+    arms = make_arms(args.arm, stamp, suite=suite.name)
     for arm in arms:
         arm.out_dir.mkdir(parents=True, exist_ok=True)
         print(f"results -> {arm.out_dir}")
     if not args.harvest and not arms:
-        out_dir = RESULTS / (stamp
-                             + (f"-{combat.name}" if combat else "")
-                             + (NO_ABILITIES if args.no_abilities else "")
-                             + (WEIGH_EXPLORE if args.weigh_explore else ""))
+        out_dir = RESULTS / with_label(stamp, label(who, suite.name))
         out_dir.mkdir(parents=True, exist_ok=True)
         print(f"results -> {out_dir}")
 
     args.mode, args.out, args.delay_ms = "control", "data/eval", 0.0
     args.no_log = args.no_log or bool(args.harvest)
+    args.session_label = label("-vs-".join(a.name for a in arms) or who, suite.name)
     agent = None if arms else AgentController("play", combat=combat,
                                               abilities=not args.no_abilities,
                                               weigh_explore=args.weigh_explore)

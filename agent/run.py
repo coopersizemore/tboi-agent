@@ -16,7 +16,7 @@ Or type into the terminal while it runs:
     quit
     <anything else>          a game console command (e.g. `spawn 10.0.0`)
 
-Sessions are logged to data/agent/<timestamp>/ like recorded demos; with
+Sessions are logged to data/agent/<timestamp>-<fighter>-<task>/ like recorded demos; with
 --takeover to data/takeover/<timestamp>/ (corrections for train.dataset).
 Never take over on eval seeds: the bridge warns when a run starts on one.
 """
@@ -30,6 +30,7 @@ from agent.policy_combat import add_policy_args, combat_from_args
 from bridge import schema as S
 from bridge.games import CHOICES, game_port
 from bridge.server import eval_seeds, serve
+from tools.names import label
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -58,10 +59,13 @@ def main(argv: list[str] | None = None) -> None:
     args.delay_ms = 0.0
     if args.out is None:
         args.out = "data/takeover" if args.takeover else "data/agent"
-    serve(args, AgentController(args.task, seed=args.seed,
-                                combat=combat_from_args(args, args.seed),
-                                abilities=not args.no_abilities,
-                                weigh_explore=args.weigh_explore),
+    agent = AgentController(args.task, seed=args.seed, combat=combat_from_args(args, args.seed),
+                            abilities=not args.no_abilities, weigh_explore=args.weigh_explore,
+                            finish=True)
+    args.session_label = label(
+        agent.low_level + ("-no-abilities" if args.no_abilities else "")
+        + ("-weigh-explore" if args.weigh_explore else ""), args.task)
+    serve(args, agent,
           guard_seeds=eval_seeds() if args.takeover else None)
 
 

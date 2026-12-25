@@ -53,6 +53,7 @@ from bridge.encode import ENTITY_FIREPLACE, GRID_SPIKES_ONOFF
 from eval.aggregate import fisher_p, perm_p, wilson
 from eval.run_eval import same_seed
 from eval.triage import _hit, find_session, read_results
+from tools.names import folder
 from ui.analysis import ROOM_NAMES, src_name
 
 CACHE = ".run_report.json"
@@ -736,9 +737,11 @@ def report(a: Group, b: Group | None = None) -> str:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="What hurt, killed and stalled the bot in full runs")
-    ap.add_argument("results", nargs="+", type=Path, help="floor or endless eval/results/<ts> dirs")
-    ap.add_argument("--vs", nargs="+", type=Path, help="later runs to compare with the first group")
-    ap.add_argument("--session", type=Path, action="append", default=None,
+    ap.add_argument("results", nargs="+", type=folder,
+                    help="floor or endless eval/results/<ts> dirs")
+    ap.add_argument("--vs", nargs="+", type=folder,
+                    help="later runs to compare with the first group")
+    ap.add_argument("--session", type=folder, action="append", default=None,
                     help="the data/eval session(s) of the first group; default: found from the "
                          "results' timestamps")
     ap.add_argument("--out", type=Path, default=None,

@@ -21,6 +21,7 @@ from pathlib import Path
 
 from agent.world import ROOM_ANGEL, ROOM_DEVIL
 from eval import run_report as RR
+from tools.names import folder
 
 NOT_EXTRA = RR.GOALS | {ROOM_DEVIL, ROOM_ANGEL}
 
@@ -120,7 +121,7 @@ def load(path: Path) -> list[RR.RunLog]:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="What exploring a floor to the end costs him")
-    ap.add_argument("sources", nargs="+", type=Path,
+    ap.add_argument("sources", nargs="+", type=folder,
                     help="eval/results/<ts> dirs of full runs, or data/agent/<ts> sessions")
     args = ap.parse_args(argv)
     print("\n".join(section([r for p in args.sources for r in load(p)])))

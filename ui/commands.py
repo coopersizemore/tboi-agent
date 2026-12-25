@@ -53,6 +53,9 @@ class Command:
     quick: list[list[str]] = field(default_factory=list)   # [label, stdin line]
     stdin: bool = False             # reads terminal commands (show the input box)
     outputs: str = ""               # where results land, shown in the form
+    # An analysis of an eval, offered on its page: {"kinds": floors | gauntlet | rooms, "param":
+    # the form field, "takes": evals (results folders) | sessions (logs) | session (one log)}.
+    about: dict | None = None
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -218,6 +221,15 @@ COMMANDS: list[Command] = [
         params=[Param("apply", "--apply", "flag", False, help="move them (else: list)")],
         outputs="runs/_archive/, data/<kind>/_archive/"),
     Command(
+        "rename_data", "Name old data folders", "Data",
+        "Add fighter and eval to the names of session and results folders from before they got "
+        "them by themselves. Leaves alone what the eval queue still needs: run it again when the "
+        "queue is done. Old names keep working. Without apply: a dry run.",
+        module="tools.rename_data",
+        params=[Param("apply", "--apply", "flag", False, help="rename them (else: list)"),
+                Param("undo", "--undo", "flag", False, help="take every rename back")],
+        outputs="data/RENAMES.jsonl"),
+    Command(
         "replay_html", "Export replay HTML", "Data",
         "Write a standalone replay.html into the session folder (the Replay tab shows "
         "the same thing without a file).",
@@ -228,11 +240,13 @@ COMMANDS: list[Command] = [
             Param("steps", "--steps", "int", 0, help="max steps (0 = all)"),
         ],
         outputs="<session>/replay.html"),
+    # ---------------------------------------------------------------- analysis
     Command(
-        "decisions", "Strategic decisions", "Data",
+        "decisions", "Strategic decisions", "Analysis",
         "What the agent decided (route, pedestals, item use), how often and why. Older "
         "sessions have no decision log: tick 'replay' to run today's agent over them.",
         module="tools.decisions",
+        about={"kinds": ["floors"], "param": "session", "takes": "session"},
         params=[
             Param("session", None, "str", None, source="sessions", required=True),
             Param("check", "--check", "flag", False,
@@ -244,42 +258,47 @@ COMMANDS: list[Command] = [
         ],
         outputs="printed (review: <session>/review.md, review_key.md)"),
     Command(
-        "danger", "Learn what enemies cost", "Data",
+        "danger", "Learn what enemies cost", "Analysis",
         "How well logged fights predict damage per enemy type. 'write' updates "
         "agent/config/danger.toml, which decides when a fight is tough enough for an item.",
         module="tools.danger",
+        about={"kinds": ["floors", "gauntlet", "rooms"], "param": "sessions", "takes": "sessions"},
         params=[Param("sessions", None, "multi", [], source="sessions", required=True),
                 Param("write", "--write", "flag", False)],
         outputs="printed (agent/config/danger.toml with write)"),
     Command(
-        "secret_eval", "Score secret-room guesses", "Data",
+        "secret_eval", "Score secret-room guesses", "Analysis",
         "How often the agent's guesses at secret rooms are right, on logged floors.",
         module="tools.secret_eval",
+        about={"kinds": ["floors"], "param": "sessions", "takes": "sessions"},
         params=[Param("sessions", None, "multi", [], source="sessions", required=True)],
         outputs="printed"),
     Command(
-        "perf", "Game speed (perf)", "Data",
+        "perf", "Game speed (perf)", "Analysis",
         "fps per minute, render frame times and mod Lua cost for sessions.",
         module="tools.perf",
+        about={"kinds": ["floors", "gauntlet", "rooms"], "param": "sessions", "takes": "sessions"},
         params=[Param("sessions", None, "multi", [], source="sessions", required=True),
                 Param("bucket", "--bucket", "float", 60.0, help="seconds per row")],
         outputs="printed"),
     Command(
-        "aggregate", "Pool / compare evals", "Data",
+        "aggregate", "Pool / compare evals", "Analysis",
         "Pool eval runs, and compare against another group: room suites room by room, "
         "floor evals with Fisher / permutation tests. Use 3 runs per side.",
         module="eval.aggregate",
+        about={"kinds": ["floors", "rooms"], "param": "runs", "takes": "evals"},
         params=[
             Param("runs", None, "multi", [], source="evals", required=True),
             Param("vs", "--vs", "multi", [], source="evals"),
         ],
-        outputs="printed (the Evals tab can do this too)"),
+        outputs="printed (the Compare tab draws it)"),
     Command(
-        "triage", "Failure triage", "Data",
+        "triage", "Failure triage", "Analysis",
         "Why the policy got hit: each bot hit bucketed as a missing/partial sim mechanic, "
         "low human demo coverage, or a policy problem; failed challenges listed. Finds "
         "the eval session from the results' timestamp.",
         module="eval.triage",
+        about={"kinds": ["rooms", "gauntlet"], "param": "results", "takes": "evals"},
         params=[
             Param("results", None, "multi", [], source="evals", required=True),
             Param("demos", "--demos", "multi", ["data/demos", "data/takeover"],
@@ -287,60 +306,66 @@ COMMANDS: list[Command] = [
         ],
         outputs="<first results dir>/triage.md"),
     Command(
-        "run_report", "Full-run report", "Data",
+        "run_report", "Full-run report", "Analysis",
         "What hurt, killed and stalled the bot in floor and endless evals: damage by area "
         "(plate rooms, cleared rooms, approach, bosses, ...) and controller mode, bosses, stuck "
         "runs, and the numbers docs/TASKS.md judges fixes by. Pick later runs under vs to "
         "compare. Finds the eval session from the results' timestamp.",
         module="eval.run_report",
+        about={"kinds": ["floors"], "param": "results", "takes": "evals"},
         params=[
             Param("results", None, "multi", [], source="evals", required=True),
             Param("vs", "--vs", "multi", [], source="evals", help="later runs to compare"),
         ],
         outputs="<first results dir, of vs if given>/run_report.md"),
     Command(
-        "full_clear", "Cost of full clears", "Data",
+        "full_clear", "Cost of full clears", "Analysis",
         "Health lost, won back and items found in the rooms he still explored once he knew "
         "the boss room, the treasure room and the shop. Takes evals and played sessions.",
         module="eval.full_clear",
+        about={"kinds": ["floors"], "param": "sources", "takes": "evals"},
         params=[Param("sources", None, "multi", [], source="evals", required=True)]),
     Command(
-        "arrivals", "State on reaching a floor", "Data",
+        "arrivals", "State on reaching a floor", "Analysis",
         "Health, coins, bombs, keys and items of full runs when they first got to a stage.",
         module="eval.arrivals",
+        about={"kinds": ["floors"], "param": "results", "takes": "evals"},
         params=[
             Param("results", None, "multi", [], source="evals", required=True),
             Param("stage", "--stage", "int", 4),
         ]),
     Command(
-        "fights", "What fights are made of", "Data",
+        "fights", "What fights are made of", "Analysis",
         "Enemy toughness and speed, shots, warnings and causes of hits in logged fights, normal "
         "and boss rooms apart. The sim's side: Fights in the sim.",
         module="eval.fights",
+        about={"kinds": ["floors", "gauntlet", "rooms"], "param": "sessions", "takes": "sessions"},
         params=[
             Param("sessions", None, "multi", [], source="sessions", required=True),
             Param("json", "--json", "str", None, help="also write the measures to this file"),
         ]),
     Command(
-        "budget", "Health budget", "Data",
+        "budget", "Health budget", "Analysis",
         "Full runs split by who is responsible: health lost in fights (fighter), outside them "
         "(controller), found (planner). With vs: what changed, pair by pair on shared seeds.",
         module="eval.budget",
+        about={"kinds": ["floors"], "param": "results", "takes": "evals"},
         params=[
             Param("results", None, "multi", [], source="evals", required=True),
             Param("vs", "--vs", "multi", [], source="evals", help="later runs to compare"),
         ]),
     Command(
-        "gauntlet", "Gauntlet score", "Data",
+        "gauntlet", "Gauntlet score", "Analysis",
         "Runs of 8 rooms on one health bar: rooms cleared and health lost. Play it with Room "
         "eval on eval/suites/gauntlet.toml (tick 'human' to set the mark yourself).",
         module="eval.gauntlet",
+        about={"kinds": ["gauntlet"], "param": "results", "takes": "evals"},
         params=[
             Param("results", None, "multi", [], source="evals", required=True),
             Param("vs", "--vs", "multi", [], source="evals", help="later evals to compare"),
         ]),
     Command(
-        "power", "How much to play", "Data",
+        "power", "How much to play", "Analysis",
         "The smallest difference an eval of each size can show, and its cost. For sizing a new "
         "protocol in eval/protocols.toml.",
         module="eval.power",
@@ -349,7 +374,7 @@ COMMANDS: list[Command] = [
             Param("vs", "--vs", "multi", [], source="evals", required=True),
         ]),
     Command(
-        "ledger", "Checkpoint ledger", "Data",
+        "ledger", "Checkpoint ledger", "Analysis",
         "Every policy (parent, data, sim eval) and its pooled real-game results per "
         "challenge set, with the sim/real ranking from the latest train.sim_eval.",
         module="eval.ledger", params=[], outputs="eval/ledger.md"),

@@ -59,6 +59,7 @@ from agent.damage import DAMAGE_ACID, DAMAGE_SPIKES, classify
 from bridge import schema as S
 from bridge.logger import read_raw
 from bridge.schema import STAMP_RE
+from tools.names import folder
 from ui.analysis import src_name
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -498,10 +499,11 @@ def find_session(results_dir: Path, sessions_root: Path = ROOT / "data" / "eval"
     best = None
     for d in sessions_root.iterdir():
         mm = STAMP_RE.match(d.name)
-        if not mm or mm["port"] != m["port"] or not (d / "raw.jsonl.gz").exists():
+        if not mm or mm["port"] != m["port"]:
             continue
         dt = datetime.strptime(mm.group(1), "%Y%m%d-%H%M%S")
-        if dt <= t and (best is None or dt > best[0]):
+        # The file check last: it is the slow part, and most sessions are out by their time.
+        if dt <= t and (best is None or dt > best[0]) and (d / "raw.jsonl.gz").exists():
             best = (dt, d)
     return best[1] if best else None
 
@@ -684,8 +686,8 @@ def report_markdown(t: dict) -> str:
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Why did the policy get hit? Sim gap vs demo "
                                              "coverage vs policy, per hit and per failure")
-    ap.add_argument("results", nargs="+", type=Path, help="eval/results/<ts> dirs")
-    ap.add_argument("--session", type=Path, action="append", default=None,
+    ap.add_argument("results", nargs="+", type=folder, help="eval/results/<ts> dirs")
+    ap.add_argument("--session", type=folder, action="append", default=None,
                     help="the data/eval session(s); default: found from the results' timestamps")
     ap.add_argument("--demos", type=Path, nargs="*",
                     default=[ROOT / "data" / "demos", ROOT / "data" / "takeover"],

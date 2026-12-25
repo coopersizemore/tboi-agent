@@ -2,6 +2,11 @@
 # skipped on Windows: sim dynamics, sim/encoder parity, PPO. CPU-only JAX: the
 # tests use tiny configs and check correctness, not speed. The fake-game Lua
 # test skips here (it needs the installed game's enums.lua).
+#
+# The sim and PPO tests spend nearly all their time compiling (each sim config
+# compiles its own step): about 60 min on one runner on 2026-12-25. So they run
+# with XLA's optimizations off (half the time) and split over parallel jobs. When
+# those jobs get slow again, raise the number of shards.
 name: CI
 
 on:
@@ -14,6 +19,7 @@ concurrency:
 
 jobs:
   test:
+    name: ${{ matrix.shard && format('sim {0}', matrix.shard) || format('test {0}', matrix.python) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -21,6 +27,14 @@ jobs:
       matrix:
         # 3.12: the Windows side's Python. 3.15: the WSL training venv's.
         python: ["3.12", "3.15"]
+        shard: [""]     # everything but the sim and PPO tests
+        include:        # sim and PPO tests, on the training venv's Python only
+          - {python: "3.15", shard: "1/6"}
+          - {python: "3.15", shard: "2/6"}
+          - {python: "3.15", shard: "3/6"}
+          - {python: "3.15", shard: "4/6"}
+          - {python: "3.15", shard: "5/6"}
+          - {python: "3.15", shard: "6/6"}
     env:
       JAX_PLATFORMS: cpu
     steps:
@@ -39,7 +53,19 @@ jobs:
           uv pip install "jax==0.12.1" "optax==0.2.9"
 
       - name: Lint
+        if: ${{ !matrix.shard }}
         run: uv run --no-sync ruff check .
 
       - name: Tests
-        run: uv run --no-sync pytest -q -rs
+        if: ${{ !matrix.shard }}
+        run: >
+          uv run --no-sync pytest -q -rs --durations=10
+          --ignore-glob='tests/test_sim*.py' --ignore=tests/test_ppo.py
+
+      - name: Sim and PPO tests
+        if: ${{ matrix.shard }}
+        env:
+          JAX_DISABLE_MOST_OPTIMIZATIONS: "true"
+        run: >
+          uv run --no-sync pytest -q -rs --durations=10
+          --shard ${{ matrix.shard }} tests/test_sim*.py tests/test_ppo.py

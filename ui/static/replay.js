@@ -39,9 +39,10 @@ export function createReplay(host, { api, toast, onReencode }) {
   const world = $("rp-world"), ego = $("rp-ego"), wc = world.getContext("2d"), ec = ego.getContext("2d");
   let D = null, A = null, path = null, i = 0, playing = false, speed = 1, last = 0, active = false;
 
-  function setSessions(list, current) {
+  $("rp-session").innerHTML = "<option>Loading the sessions…</option>";
+  function setSessions(list, current, labels) {
     const sel = $("rp-session");
-    sel.innerHTML = list.map(s => `<option value="${esc(s.path)}">${esc(s.path)}${s.summary ? ` · ${s.summary.steps} steps` : ""}${s.stale ? " · old schema" : ""}</option>`).join("");
+    sel.innerHTML = list.map(s => `<option value="${esc(s.path)}">${esc(labels[s.path] || s.path)}${labels[s.path] ? ` · ${esc(s.kind)}` : ""}${s.summary ? ` · ${s.summary.steps} steps` : ""}${s.stale ? " · old schema" : ""}</option>`).join("");
     if (current) sel.value = current;
   }
 

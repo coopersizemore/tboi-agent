@@ -31,6 +31,7 @@ import numpy as np
 from agent.damage import classify
 from agent.danger import CONFIG, Danger
 from bridge.logger import read_raw
+from tools.names import folder
 
 WORKERS = 4
 PRIOR = 1.0             # half hearts' worth of evidence behind the guess from health
@@ -178,7 +179,7 @@ def to_toml(d: Danger, some: list[Fight], sessions: list[Path]) -> str:
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("sessions", nargs="+", type=Path)
+    p.add_argument("sessions", nargs="+", type=folder)
     p.add_argument("--write", action="store_true", help=f"write {CONFIG.name}")
     args = p.parse_args(argv)
     with ProcessPoolExecutor(min(WORKERS, len(args.sessions))) as pool:

@@ -12,8 +12,9 @@ from pathlib import Path
 
 import numpy as np
 
-from bridge.schema import STAMP_RE
-from eval.suite_id import suite_of
+from eval.suite_id import eval_name, suite_of
+from eval.triage import find_session
+from tools.names import copy_of, find, same_folder, stamp_of
 from ui.commands import ROOT
 
 SESSION_KINDS = ("demos", "agent", "eval", "takeover", "human")
@@ -34,7 +35,7 @@ def _when(name: str) -> str:
 
 def resolve(relpath: str, roots: tuple[str, ...]) -> Path:
     """A path from the browser, checked to lie under one of `roots`."""
-    p = (ROOT / relpath).resolve()
+    p = find(ROOT / relpath).resolve()          # links and old jobs use the shorter names
     for r in roots:
         base = (ROOT / r).resolve()
         if p == base or base in p.parents:
@@ -70,17 +71,18 @@ def session_entry(d: Path) -> dict:
     raw = d / "raw.jsonl.gz"
     chunks = list(d.glob("chunk_*.npz"))
     size = sum(f.stat().st_size for f in chunks) + (raw.stat().st_size if raw.exists() else 0)
-    m = re.search(r"-v(\d+)$", d.name)
     return {
         "kind": d.parent.name, "name": d.name, "path": rel(d), "when": _when(d.name),
         "size_mb": round(size / 1e6, 1), "chunks": len(chunks), "schema": schema_of(d),
-        "reencoded": bool(m), "has_raw": raw.exists(),
+        "reencoded": copy_of(d) is not None, "has_raw": raw.exists(),
         "summary": analysis.cached_summary(d),
     }
 
 
 def sessions() -> list[dict]:
-    return [session_entry(d) for d in session_dirs()]
+    logged = {find_session(d, ROOT / "data" / kind) for kind in ("eval", "demos")
+              for d in eval_dirs() if (kind == "demos") == ("-human" in d.name)}
+    return [{**session_entry(d), "has_results": d in logged} for d in session_dirs()]
 
 
 # ---------------------------------------------------------------- evals
@@ -124,20 +126,14 @@ def eval_entry(d: Path) -> dict:
     players = {r.get("player", "bot") for r in rs} or {"bot"}
     fighter = next((r.get("low_level") for r in rs if r.get("low_level")), None)
     is_base = d.parent.parent.name == "baselines"
-    session = None
-    if not is_base:
-        ts = STAMP_RE.match(d.name)
-        if ts:
-            stamp = ts.group(0)
-            for kind in ("eval", "demos"):
-                if (ROOT / "data" / kind / stamp).exists():
-                    session = f"data/{kind}/{stamp}"
-                    break
+    found = find_session(d, ROOT / "data" / ("demos" if players == {"human"} else "eval"))
+    session = rel(found) if found and not is_base else None
     return {
         "name": d.name, "path": rel(d), "when": _when(d.name),
         "group": f"baseline: {d.parent.name}" if is_base else "results",
         "kind": "rooms" if room else "floors",
         "suite": suite_of(rs),   # room suite name; None for floor evals
+        "eval": eval_name(d, rs),
         "title": title.group(1) if title else "",
         "player": "/".join(sorted(players)),
         # Human runs also record the (idle) bot's low level: the player wins.
@@ -160,7 +156,7 @@ def unique_evals(entries: list[dict] | None = None) -> list[dict]:
     out, seen = [], set()
     for e in sorted(entries if entries is not None else evals(),
                     key=lambda e: e["group"] == "results"):
-        if e["name"] not in seen:
+        if not any(same_folder(n, e["name"]) for n in seen):
             seen.add(e["name"])
             out.append(e)
     return out
@@ -309,7 +305,38 @@ def options() -> dict[str, list[str]]:
         "demo_paths": demos,
         "evals": [rel(d) for d in sorted(eval_dirs(), key=lambda d: d.name, reverse=True)],
         "datasets": [d["path"] for d in datasets()],
+        "labels": labels(),
     }
+
+
+def labels() -> dict[str, str]:
+    """What people call a session or results folder, for the lists of command forms: fighter and
+    eval, when, and how much is in it. From results.jsonl, so old short names are explained too."""
+    from ui.groups import rows_of, split_fighter
+    out: dict[str, str] = {}
+    of: dict[str, list[str]] = {}
+    for d in eval_dirs():
+        rs = rows_of(d)
+        if not rs:
+            continue
+        human = rs[0].get("player") == "human"
+        who = "human" if human else split_fighter(rs[0].get("low_level"))
+        what = eval_name(d, rs) or "?"
+        room = "challenge" in rs[0]
+        layer = "" if room else ", strategy layer on" if rs[0].get("abilities") else ""
+        text = f"{who} · {what}{layer} · {_when(d.name)} · {len(rs)} {'rooms' if room else 'runs'}"
+        out[rel(d)] = text + (" · baseline" if d.parent.parent.name == "baselines" else "")
+        s = find_session(d, ROOT / "data" / ("demos" if human else "eval"))
+        if s and d.parent.parent.name != "baselines":
+            of.setdefault(rel(s), []).append(text)
+    for s in session_dirs():
+        texts = of.get(rel(s))
+        if texts:
+            out[rel(s)] = texts[0] + (f" (+{len(texts) - 1} more)" if len(texts) > 1 else "")
+        else:
+            rest = s.name[len(stamp_of(s.name)):].strip("-").replace("-", " ")
+            out[rel(s)] = " · ".join(x for x in (rest or s.parent.name, _when(s.name)) if x)
+    return out
 
 
 # ---------------------------------------------------------------- job outputs

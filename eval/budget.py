@@ -20,11 +20,11 @@ import argparse
 import json
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from pathlib import Path
 
 import numpy as np
 
 from eval import run_report as RR
+from tools.names import folder
 
 N_BOOT = 4000
 MIN_PAIRS = 10
@@ -233,8 +233,10 @@ def table(b: Budget) -> list[str]:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Health budget of full runs, and what changed")
-    ap.add_argument("results", nargs="+", type=Path, help="floor or endless eval/results/<ts> dirs")
-    ap.add_argument("--vs", nargs="+", type=Path, help="later runs to compare with the first group")
+    ap.add_argument("results", nargs="+", type=folder,
+                    help="floor or endless eval/results/<ts> dirs")
+    ap.add_argument("--vs", nargs="+", type=folder,
+                    help="later runs to compare with the first group")
     ap.add_argument("--json", action="store_true", help="print JSON instead of a table")
     args = ap.parse_args(argv)
     a = RR.load_group(args.results).runs

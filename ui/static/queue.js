@@ -47,7 +47,7 @@ export function createQueue(el, { api, post, toast, policies }) {
     const needs = off ? [] : shown.map(g => g.runner.needs_you).filter(Boolean);
     $("#q-now").classList.toggle("q-need", needs.length > 0);
     $("#q-now").innerHTML = shown.map(g => one(g, shown.length > 1)).join('<hr class="q-line">')
-      + (off || shown.length > 1 ? "" : `<p class="muted small" style="margin:12px 0 0">Two evals at once: run "Open the game" on the Control page while game 1 is open, choose save slot ${data.games[1].slot} and start a run. It takes the next job by itself (docs/several-games.md).</p>`);
+      + (off || shown.length > 1 ? "" : `<p class="muted small" style="margin:12px 0 0">Two evals at once: run "Open the game" on the Run page while game 1 is open, choose save slot ${data.games[1].slot} and start a run. It takes the next job by itself (docs/several-games.md).</p>`);
     document.title = (needs.length ? "(!) " : "") + "Isaac Agent dashboard";
     const need = needs.join(" ");
     if (need && need !== warned && window.Notification?.permission === "granted") new Notification("The eval queue needs you", { body: need });

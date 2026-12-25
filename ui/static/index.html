@@ -10,26 +10,37 @@
 <header class="top">
   <span class="brand">Isaac Agent</span>
   <nav id="tabs">
-    <a href="#control" data-tab="control">Control</a>
-    <a href="#queue" data-tab="queue">Queue</a>
-    <a href="#sessions" data-tab="sessions">Sessions</a>
-    <a href="#replay" data-tab="replay">Replay</a>
     <a href="#evals" data-tab="evals">Evals</a>
+    <a href="#compare" data-tab="compare">Compare</a>
+    <a href="#queue" data-tab="queue">Queue</a>
     <a href="#training" data-tab="training">Training</a>
-    <a href="#insights" data-tab="insights">Insights</a>
+    <a href="#run" data-tab="run">Run a command</a>
+    <a href="#replay" data-tab="replay">Replay</a>
   </nav>
   <span id="gamebadge" class="gamebadge" hidden></span>
 </header>
 <main>
-  <section id="tab-control" class="tab"></section>
-  <section id="tab-queue" class="tab"></section>
-  <section id="tab-sessions" class="tab"></section>
-  <section id="tab-replay" class="tab"></section>
   <section id="tab-evals" class="tab"></section>
+  <section id="tab-compare" class="tab"></section>
+  <section id="tab-queue" class="tab"></section>
   <section id="tab-training" class="tab"></section>
-  <section id="tab-insights" class="tab"></section>
+  <section id="tab-run" class="tab"></section>
+  <section id="tab-replay" class="tab"></section>
 </main>
 <div id="toast" class="toast" hidden></div>
+<script>
+  // Say so when the scripts don't start, instead of leaving the page blank.
+  window.addEventListener("error", e => {
+    const main = document.querySelector("main");
+    if (main.dataset.failed || [...main.children].some(s => s.innerHTML)) return;
+    main.dataset.failed = "1";
+    const p = document.createElement("p");
+    p.className = "empty";
+    p.textContent = "The dashboard didn't start: " + (e.message || "a script failed to load")
+      + ". Reload with Ctrl+F5; if that doesn't help, restart python -m ui.";
+    main.prepend(p);
+  }, true);
+</script>
 <script type="module" src="/static/app.js"></script>
 </body>
 </html>

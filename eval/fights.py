@@ -25,6 +25,7 @@ from agent.damage import classify
 from agent.world import ROOM_BOSS
 from bridge import schema as S
 from bridge.encode import ENTITY_FIREPLACE
+from tools.names import folder
 
 ATTACK_STATES = range(7, 13)    # NpcState STOMP, ATTACK..ATTACK5: the encoder's `attacking`
 HARMLESS = 1 << 31              # ProjectileFlags CANT_HIT_PLAYER
@@ -347,7 +348,7 @@ def table(sides: dict[str, dict]) -> list[str]:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="What fights are made of")
-    ap.add_argument("sessions", nargs="*", type=Path, help="data/eval/<ts> folders")
+    ap.add_argument("sessions", nargs="*", type=folder, help="data/eval/<ts> folders")
     ap.add_argument("--json", type=Path, help="also write the measures to this file")
     ap.add_argument("--compare", nargs="+", type=Path, default=[], metavar="JSON",
                     help="show measures written before side by side")

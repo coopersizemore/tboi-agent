@@ -45,6 +45,7 @@ from bridge.encode import Encoder
 from bridge.games import CHOICES, game_port
 from bridge.logger import DemoLogger
 from bridge.wire import LineConn
+from tools.names import with_label
 
 PATTERNS = ("still", "square", "spin", "random")
 STALL_SECONDS = 2.0
@@ -574,10 +575,12 @@ def serve(args: argparse.Namespace, controller: Controller | None = None,
 
     `args` needs: port, mode, out, no_log, delay_ms (and pattern if no controller);
     optional `takeover` arms takeover from the start.
+    `session_label`: who plays what, for the session folder's name (tools/names.py).
     `guard_seeds`: eval seeds to warn about (human demo recording).
     """
     logger = None if args.no_log else DemoLogger(
-        args.out, session=time.strftime("%Y%m%d-%H%M%S") + S.port_tag(args.port))
+        args.out, session=with_label(time.strftime("%Y%m%d-%H%M%S") + S.port_tag(args.port),
+                                     getattr(args, "session_label", "")))
     if logger:
         print(f"logging to {logger.dir}")
     takeover = bool(getattr(args, "takeover", False))

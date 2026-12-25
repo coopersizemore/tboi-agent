@@ -30,6 +30,7 @@ from pathlib import Path
 from eval import paired
 from eval.catalog import CATALOG, Catalog, chapter
 from eval.room_suite import SUITES, draw_items, load_holdout, room_key, write_suite
+from tools.names import folder
 
 COUNT = 40
 RNG_SEED = 0
@@ -268,8 +269,8 @@ def table(r: Result) -> list[str]:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Runs of 8 rooms on one health bar")
-    ap.add_argument("results", nargs="*", type=Path, help="gauntlet eval/results/<ts> dirs")
-    ap.add_argument("--vs", nargs="+", type=Path, help="later evals to compare with these")
+    ap.add_argument("results", nargs="*", type=folder, help="gauntlet eval/results/<ts> dirs")
+    ap.add_argument("--vs", nargs="+", type=folder, help="later evals to compare with these")
     ap.add_argument("--make", action="store_true", help="write the suite instead")
     ap.add_argument("--count", type=int, default=COUNT, help="with --make: number of gauntlets")
     ap.add_argument("--rng", type=int, default=RNG_SEED, help="with --make: generator seed")

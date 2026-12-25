@@ -20,7 +20,7 @@ Steam must be running. The same command opens the first game, then the next one:
 powershell -ExecutionPolicy Bypass -File scripts/launch_game.ps1
 ```
 
-On the dashboard: Control page, "Open the game". In each copy, choose the save slot the script names and start a run. The status line at the bottom says `port 8125`, `port 8126` and so on; game 1's names no port.
+On the dashboard: Run a command, "Open the game". In each copy, choose the save slot the script names and start a run. The status line at the bottom says `port 8125`, `port 8126` and so on; game 1's names no port.
 
 Always open games 2 to 4 this way. Steam won't open another copy itself. Game 1 may also be opened from Steam.
 
