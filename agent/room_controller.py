@@ -1008,14 +1008,29 @@ class RoomController:
         plates = self._unpressed_plates(world)
         if not plates:
             return None
-        p = world.player
-        tile = min(plates, key=lambda t: math.dist(world.grid.center(*t), (p.x, p.y)))
+        tile = self._next_plate(world, cost, plates)
         out = self._navigate(world, cost, tile, step, "puzzle", arrive=8.0)
         if out.event == "no_path":
             self.state.puzzle_fails = PUZZLE_TRIES
         elif out.event == "stuck":
             self.state.puzzle_fails += 1
         return out
+
+    @staticmethod
+    def _next_plate(world: World, cost: np.ndarray,
+                    plates: list[tuple[int, int]]) -> tuple[int, int]:
+        """The plate with the shortest walk. One walled in by rocks or pits is left until
+        pressing another has opened the way to it: going for the nearest in a straight line,
+        he stood still for 2 minutes (12-25, `d.438`)."""
+        p, grid = world.player, world.grid
+        start = grid.tile_of(p.x, p.y)
+        # Around spikes that stay up if there is such a way, over any of them if not.
+        for c in (over_cycling(world, cost), cost):
+            field = distance_field(c, start)
+            walk = {t: field[t[1], t[0]] for t in plates}
+            if any(math.isfinite(d) for d in walk.values()):
+                break
+        return min(plates, key=lambda t: (walk[t], math.dist(grid.center(*t), (p.x, p.y))))
 
     def _cleanup(self, world: World, cost: np.ndarray, step: int, hearts: str,
                  take: dict[tuple[int, int], Option], buy: Pickup | None = None,
