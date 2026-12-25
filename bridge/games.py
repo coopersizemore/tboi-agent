@@ -23,6 +23,7 @@ SLOTS = {1: 2, 2: 3, 3: 2, 4: 3}            # game -> save slot
 OWN_SAVES = (3, 4)                          # not Steam's slots: files in Documents
 CHOICES = "|".join(map(str, PORTS))         # of `--game`, for the help
 EXE = "isaac-ng.exe"
+NOTE_S = 300.0      # the launcher writes its note within this of the start (it waits up to 2 min)
 
 
 def game_port(text: str) -> int:
@@ -70,6 +71,45 @@ def is_open(game: int, home: Path | None = None) -> bool:
     except (OSError, ValueError, KeyError, TypeError):
         return False
     return process_exe(pid) == EXE
+
+
+def noted_process(game: int, procs: dict[int, dict], home: Path | None = None) -> int | None:
+    """The open copy the launcher noted as this game. None without a note, or if its process id
+    has since gone to another copy (the noted one started just before the note was written)."""
+    path = (home or ROOT / "data" / "games") / f"{game}.json"
+    try:
+        note = json.loads(path.read_text(encoding="utf-8-sig"))
+        pid, port, written = int(note["pid"]), int(note["port"]), path.stat().st_mtime
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if pid not in procs or port != PORTS[game]:
+        return None
+    return pid if -5.0 <= written - procs[pid]["start"] <= NOTE_S else None
+
+
+def find_process(game: int, procs: dict[int, dict],
+                 home: Path | None = None) -> tuple[int | None, str]:
+    """(process id of this game, ""), or (None, why not): no key must go to another copy.
+
+    `procs`: the running copies, {pid: {"start": time, "ports": local ports it is connected
+    to}}. A live connection says which is which. Without one: the launcher's note; and game 1,
+    which may have been started from Steam, is the only copy that is neither noted as another
+    game nor connected as one.
+    """
+    port = PORTS[game]
+    unsure = f"couldn't tell which game is on port {port}: no key pressed"
+    mine = [pid for pid, p in procs.items() if port in p["ports"]]
+    if mine:
+        return (mine[0], "") if len(mine) == 1 else (None, unsure)
+    noted = {n: noted_process(n, procs, home) for n in PORTS}
+    others = {pid for n, pid in noted.items() if n != game and pid}
+    others |= {pid for pid, p in procs.items() if set(p["ports"]) & set(PORTS.values())}
+    if noted[game]:
+        return (None, unsure) if noted[game] in others else (noted[game], "")
+    free = [pid for pid in procs if pid not in others] if game == 1 else []
+    if not free:
+        return None, f"no isaac window of game {game}"
+    return (free[0], "") if len(free) == 1 else (None, unsure)
 
 
 def in_a_run(port: int, wait: float = 6.0) -> bool:

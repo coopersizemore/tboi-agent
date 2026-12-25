@@ -2,6 +2,7 @@
 
 import copy
 import json
+import os
 import socket
 import sys
 import time
@@ -9,6 +10,7 @@ import tomllib
 
 import pytest
 
+from bridge import games
 from eval import evalq as Q
 from eval import power
 from eval import verdict as V
@@ -224,6 +226,132 @@ def test_the_runner_waits_for_the_game_and_presses_space_when_it_stalls(store, m
     _run(r)
     assert len(pressed) == Q.PRESSES                       # then it leaves the keyboard alone
     assert any("didn't help" in n for n in needed) and r.needs_you == ""
+
+
+def _impatient(monkeypatch):
+    for name, value in (("CONNECT_S", 0.1), ("STALL_S", 0.2), ("PRESS_EVERY_S", 0.05)):
+        monkeypatch.setattr(Q, name, value)
+
+
+def _mute(store, pressed, had_a_run, seconds=1.5):
+    """A runner whose eval never hears from the game."""
+    r = Fake(store, [], press=lambda: pressed.append(1) or "pressed space",
+             had_a_run=had_a_run)
+    r.argv = lambda job, code: [sys.executable, "-c", f"import time; time.sleep({seconds})"]
+    return r
+
+
+def test_a_game_never_heard_from_is_pressed_if_it_was_in_a_run(store, monkeypatch):
+    """12-24: the game died while the runner was restarting and never called in again."""
+    _impatient(monkeypatch)
+    for in_a_run, presses in ((True, Q.PRESSES), (False, 0)):
+        [job] = store.add("smoke", "runs/new")
+        pressed, needed = [], []
+        r = _mute(store, pressed, lambda was=in_a_run: was)
+        beat = r.beat
+        r.beat = lambda *a, r=r, beat=beat, needed=needed, **kw: (needed.append(r.needs_you)
+                                                             or beat(*a, **kw))
+        _run(r)
+        assert len(pressed) == presses
+        assert any("didn't help" in n for n in needed) == in_a_run
+        assert any("isn't connected" in n for n in needed)
+        store.remove(job["id"])
+
+
+def test_a_game_taken_back_is_never_pressed(store, monkeypatch):
+    _impatient(monkeypatch)
+    store.add("smoke", "runs/new")
+    pressed = []
+    r = _mute(store, pressed, lambda: True)
+    r.busy = lambda: store.give() or False             # taken back as the job starts
+    _run(r)
+    assert not pressed
+    assert not r.turn() and not pressed
+
+
+def test_a_second_game_not_in_a_run_is_pressed_only_if_it_was(store, monkeypatch):
+    monkeypatch.setattr(Q, "STALL_S", 0.0)
+    monkeypatch.setattr(Q, "PRESS_EVERY_S", 0.0)
+    store.add("smoke", "runs/new")
+    for was, presses in ((False, 0), (True, Q.PRESSES)):
+        pressed = []
+        _, b = _two(store, [], in_a_run=lambda: False, had_a_run=lambda was=was: was,
+                    press=lambda pressed=pressed: pressed.append(1) or "pressed space")
+        for _ in range(Q.PRESSES + 3):
+            assert not b.turn()
+            time.sleep(0.02)
+        assert len(pressed) == presses
+    assert "didn't help" in store.runner(2)["needs_you"]
+    store.give(game=2)
+    _, b = _two(store, [], in_a_run=lambda: False, had_a_run=lambda: True,
+                press=lambda: pytest.fail("the user has the game"))
+    assert not b.turn()
+
+
+def _games(tmp_path, notes=()):
+    home = tmp_path / "games"
+    home.mkdir(exist_ok=True)
+    for old in home.glob("*.json"):
+        old.unlink()
+    for game, pid in notes:
+        (home / f"{game}.json").write_text(f'{{"pid": {pid}, "port": {games.PORTS[game]}}}')
+    return home
+
+
+def _proc(*ports, age=60.0):
+    return {"start": time.time() - age, "ports": list(ports)}
+
+
+def test_which_window_is_a_game(tmp_path):
+    def find(game, procs, *notes):
+        return games.find_process(game, procs, _games(tmp_path, notes))[0]
+
+    # A live connection says which is which.
+    assert find(2, {10: _proc(8125), 11: _proc(8123)}) == 10
+    # No connection: the launcher's note.
+    assert find(2, {10: _proc(), 11: _proc(8123)}, (2, 10)) == 10
+    # Its process is gone: no other window will do.
+    assert find(2, {11: _proc()}, (2, 10)) is None
+    assert find(2, {11: _proc()}) is None
+    # A note whose process id now belongs to a copy started another time.
+    assert find(2, {10: _proc(age=4000.0)}, (2, 10)) is None
+    # Connected as another game: not this one, whatever the note says.
+    assert find(2, {10: _proc(8126)}, (2, 10)) is None
+    # Game 1 without a note: the one copy that is no other game's.
+    assert find(1, {10: _proc(), 11: _proc(8125), 12: _proc()}, (3, 12)) == 10
+    assert find(1, {11: _proc(8125)}) is None
+    pid, why = games.find_process(1, {10: _proc(), 11: _proc()}, _games(tmp_path))
+    assert pid is None and "couldn't tell" in why
+    # A connection to something else (Steam) tells nothing.
+    assert find(1, {10: _proc(27060)}) == 10
+
+
+def test_a_run_is_shown_by_a_log_since_the_game_started(tmp_path):
+    home = _games(tmp_path)
+
+    def log(name, size=5000, age=0.0, kind="eval"):
+        d = tmp_path / "data" / kind / name
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "raw.jsonl.gz").write_bytes(b"x" * size)
+        os.utime(d / "raw.jsonl.gz", (time.time() - age,) * 2)
+
+    def was(game=2, age=600.0):
+        procs = {10: _proc(age=age)}
+        if game != 1:
+            _games(tmp_path, [(game, 10)])
+            os.utime(home / f"{game}.json", (procs[10]["start"],) * 2)
+        return Q.was_in_a_run(game, tmp_path, procs, home)
+
+    assert not was()                                    # never heard: maybe at its menus
+    log("20261224-134900-p8125", size=40)               # the new eval's log, still empty
+    log("20261224-120000")                              # another game's
+    assert not was()
+    log("20261224-130000-p8125", age=300.0)
+    assert was()
+    assert not was(age=100.0)                           # from before this process
+    log("20261224-130000-p8125", age=Q.RECENT_S + 60)
+    assert not was(age=10000.0)                         # too long ago
+    assert Q.last_heard(8123, tmp_path) > Q.last_heard(8125, tmp_path)
 
 
 def test_recover_requeues_what_a_dead_runner_left(store):

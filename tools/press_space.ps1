@@ -1,8 +1,21 @@
 # Focus the Isaac window and press space (as a scan code, which is how the game reads keys):
 # closes a prompt that has paused the game, and the mod with it. The eval queue runs this when
 # the game has gone silent. Prints "no isaac window" if the game isn't running. With several
-# games open, -Port says which: the one connected to that bridge.
-param([int]$Port = 8123)
+# games open, -Port says which: the one connected to that bridge. -ProcessId names the game
+# outright (the eval queue works it out itself, bridge/games.py): no other window is touched.
+# -List presses nothing: it prints the open games as JSON.
+param([int]$Port = 8123, [int]$ProcessId = 0, [switch]$List)
+if ($List) {
+  $links = @(Get-NetTCPConnection -RemoteAddress 127.0.0.1 -State Established -ErrorAction SilentlyContinue)
+  $rows = @(Get-Process isaac-ng -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object {
+    $id = $_.Id
+    @{ pid = $id
+       start = ([DateTimeOffset]$_.StartTime).ToUnixTimeMilliseconds() / 1000
+       ports = @($links | Where-Object { $_.OwningProcess -eq $id } | ForEach-Object { [int]$_.RemotePort }) }
+  })
+  ConvertTo-Json -InputObject $rows -Depth 3 -Compress
+  exit 0
+}
 Add-Type @"
 using System; using System.Runtime.InteropServices;
 public class KW {
@@ -13,7 +26,9 @@ public class KW {
 }
 "@
 $all = @(Get-Process isaac-ng -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })
-if ($all.Count -gt 1) {
+if ($ProcessId) {
+  $all = @($all | Where-Object { $_.Id -eq $ProcessId })
+} elseif ($all.Count -gt 1) {
   $mine = @(Get-NetTCPConnection -RemotePort $Port -State Established -ErrorAction SilentlyContinue | ForEach-Object { $_.OwningProcess })
   $all = @($all | Where-Object { $mine -contains $_.Id })
   if (-not $all) { Write-Output "couldn't tell which game is on port ${Port}: no key pressed"; exit 3 }

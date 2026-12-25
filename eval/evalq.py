@@ -21,7 +21,8 @@ scripts/launch_game.ps1 has opened one and it's in a run, it takes the next job 
 - waits while another program uses the game, and leaves it alone while the queue is paused;
 - goes on after an interruption where the job stopped;
 - presses space when the game goes silent (an ending's prompt), and says so on the page when
-  that doesn't help;
+  that doesn't help. A game it never heard from (it died while the runner was restarting) is
+  found by its process id, and only pressed if a session log shows it was in a run lately;
 - stops full runs early at the protocol's looks, and skips a plan's later steps when a policy
   came out worse;
 - writes the verdict against each baseline.
@@ -49,7 +50,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from bridge import games
-from bridge.schema import DEFAULT_PORT
+from bridge.schema import DEFAULT_PORT, port_tag
 from eval import verdict as V
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -60,6 +61,9 @@ ALIVE_S = 20.0                 # a runner that hasn't written for this long is g
 STALL_S, PRESS_EVERY_S, PRESSES = 90.0, 60.0, 6
 CONNECT_S = 60.0               # no connection from the mod this long: the game isn't open
 QUIT_S = 20.0                  # after `quit`: then the process is ended
+RECENT_S = 1800.0              # a game heard from this lately was in a run, not at its menus
+LOGS = ("eval", "agent", "demos", "takeover")        # data/<kind>: where sessions are logged
+LOGGED_BYTES = 1024            # a raw log no bigger than this never heard from the game
 TRIES = 3                      # attempts in a row without any progress before a job fails
 OPTIONS = ("beams", "shield")
 FINISHED = ("eval finished: type `quit`", "room eval finished: type `quit`")
@@ -391,12 +395,68 @@ def port_busy(port: int = DEFAULT_PORT) -> bool:
     return False
 
 
-def press_space(port: int = DEFAULT_PORT) -> str:
+def press_script(*args: str) -> str:
     r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                        str(ROOT / "tools" / "press_space.ps1"), "-Port", str(port)],
+                        str(ROOT / "tools" / "press_space.ps1"), *args],
                        capture_output=True, text=True,
                        stdin=subprocess.DEVNULL, timeout=30)
     return r.stdout.strip()
+
+
+def running_games() -> dict[int, dict] | None:
+    """The open copies of the game, as `games.find_process` takes them. None: couldn't ask."""
+    try:
+        rows = json.loads(press_script("-List"))
+        return {int(r["pid"]): {"start": float(r["start"]), "ports": list(r["ports"])}
+                for r in rows}
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return None
+
+
+def press_space(game: int = 1) -> str:
+    """Press space in this game's window, and in no other."""
+    procs = running_games()
+    if procs is None:
+        return "couldn't list the open games: no key pressed"
+    pid, why = games.find_process(game, procs)
+    if pid is None:
+        return why
+    return press_script("-Port", str(games.PORTS[game]), "-ProcessId", str(pid))
+
+
+def last_heard(port: int, root: Path = ROOT) -> float:
+    """When a session log last got something from the game on this port (0: never)."""
+    newest = 0.0
+    name = re.compile(r"\d{8}-\d{6}" + re.escape(port_tag(port)))
+    for kind in LOGS:
+        folder = root / "data" / kind
+        if not folder.is_dir():
+            continue
+        found = 0
+        for d in sorted((d for d in folder.iterdir() if name.fullmatch(d.name)), reverse=True):
+            times = [f.stat().st_mtime for f in d.glob("chunk_*.npz")]
+            raw = d / "raw.jsonl.gz"
+            if raw.exists() and (times or raw.stat().st_size > LOGGED_BYTES):
+                times.append(raw.stat().st_mtime)
+            if times:
+                newest, found = max(newest, *times), found + 1
+            if found >= 3:                  # by name: the last few are enough
+                break
+    return newest
+
+
+def was_in_a_run(game: int, root: Path = ROOT, procs: dict[int, dict] | None = None,
+                 home: Path | None = None) -> bool:
+    """Whether the open game was lately in a run. From outside, a game at its menus looks like
+    one stopped on a death screen, and a space there could start a run in any save slot."""
+    procs = running_games() if procs is None else procs
+    if procs is None:
+        return False
+    pid, _ = games.find_process(game, procs, home)
+    if pid is None:
+        return False
+    heard = last_heard(games.PORTS[game], root)
+    return heard > procs[pid]["start"] and time.time() - heard < RECENT_S
 
 
 class Blocked(Exception):
@@ -410,10 +470,13 @@ class Runner:
     def __init__(self, store: Store, busy: Callable[[], bool] | None = None,
                  press: Callable[[], str] | None = None, poll: float = 0.5, game: int = 1,
                  is_open: Callable[[], bool] | None = None,
-                 in_a_run: Callable[[], bool] | None = None) -> None:
+                 in_a_run: Callable[[], bool] | None = None,
+                 had_a_run: Callable[[], bool] | None = None) -> None:
         self.store, self.poll, self.game, self.port = store, poll, game, games.PORTS[game]
         self.busy = busy or (lambda: port_busy(self.port))
-        self.press = press or (lambda: press_space(self.port))
+        self.press = press or (lambda: press_space(self.game))
+        self.had_a_run = had_a_run or (lambda: was_in_a_run(self.game, self.store.root))
+        self._silent, self._pressed, self._presses = 0.0, 0.0, 0     # while waiting for it
         self.is_open = is_open or (lambda: game == 1 or games.is_open(game))
         self.in_a_run = in_a_run or (lambda: game == 1 or games.in_a_run(self.port))
         self.peers: list[Runner] = []
@@ -477,10 +540,12 @@ class Runner:
     def turn(self) -> bool:
         """Play the next job, if there is one and the game is free. False: nothing to do."""
         if not self.is_open():
+            self._heard()
             self.needs_you = ""
             self.beat("closed")
             return False
         if self.store.settings(self.game)["paused"]:
+            self._heard()
             self.needs_you = ""
             self.beat("paused")
             return False
@@ -499,8 +564,10 @@ class Runner:
         if not self.in_a_run():
             self.needs_you = (f"Game {self.game} is open but not in a run: choose save slot "
                               f"{games.SLOTS[self.game]} and start one.")
+            self.unstick()
             self.beat("waiting", job)
             return False
+        self._heard()
         self.needs_you = ""
         with self.store.lock:                           # another game may have taken it
             job, closed, _ = self.pick()
@@ -514,6 +581,23 @@ class Runner:
         finally:
             self.playing = False
         return True
+
+    def _heard(self) -> None:
+        self._silent, self._pressed, self._presses = 0.0, 0.0, 0
+
+    def unstick(self) -> None:
+        """While waiting for a run: a game that died with no runner listening (a restart)
+        doesn't call in by itself."""
+        now = time.time()
+        self._silent = self._silent or now
+        if self._presses < PRESSES and now - self._silent > STALL_S \
+                and now - self._pressed > PRESS_EVERY_S and self.had_a_run():
+            said = self.press()
+            self._presses, self._pressed = self._presses + 1, now
+            self.say(f"not heard from the game for {now - self._silent:.0f} s: {said} "
+                     f"(try {self._presses})")
+        if self._presses >= PRESSES:
+            self.needs_you = f"{self.name} is stuck, and pressing space didn't help."
 
     def pick(self) -> tuple[dict | None, bool, dict]:
         """The next job this game can play; whether one was closed instead; why others wait."""
@@ -698,11 +782,18 @@ class Runner:
                 if "quit" in sent and time.time() - sent["quit"] > QUIT_S and proc.poll() is None:
                     proc.terminate()
                 idle = time.time() - moved
+                due = idle > STALL_S and "quit" not in sent \
+                    and time.time() - pressed > PRESS_EVERY_S and presses < PRESSES
                 if not connected and idle > CONNECT_S:
-                    self.needs_you = (f"{self.name} isn't connected: open it and start or "
+                    self.needs_you = (f"{self.name} is stuck, and pressing space didn't help."
+                                      if presses >= PRESSES else
+                                      f"{self.name} isn't connected: open it and start or "
                                       "continue a run.")
-                elif connected and idle > STALL_S and "quit" not in sent \
-                        and time.time() - pressed > PRESS_EVERY_S and presses < PRESSES:
+                    # Never heard: it may have died while the runner was restarting.
+                    due = due and not want["paused"] and self.had_a_run()
+                else:
+                    due = due and connected
+                if due:
                     said = self.press()
                     presses, pressed = presses + 1, time.time()
                     self.say(f"no sign of the game for {idle:.0f} s: {said} (try {presses})")
