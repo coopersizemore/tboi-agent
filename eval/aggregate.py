@@ -184,6 +184,12 @@ def report(base: list[Run], vs: list[Run] | None = None) -> str:
     lines = ["# Eval aggregate", ""]
     lines += _block("Baseline" if vs else "Pooled", base)
     seeds_a = _per_seed(base)
+    if not any(run.suite for run in base):
+        rules = {r.get("win_rule", "big chest") for run in base + (vs or []) for r in run.results}
+        if len(rules) > 1:
+            lines += ["**(mixed win rules)** Some of these runs counted the big chest after Isaac "
+                      "or Satan as a win and stopped at stage 10; the others play on to the "
+                      "game's ending (to stage 11). Success and stages don't compare.", ""]
     if vs is None:
         lines += ["| seed | successes |", "|---|---|"]
         lines += [f"| {seed} | {k}/{n} |" for seed, (k, n) in seeds_a.items()]

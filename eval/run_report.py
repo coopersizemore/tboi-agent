@@ -699,7 +699,7 @@ def _ends(g: Group) -> list[str]:
     """Runs that neither died nor finished."""
     rows = []
     for i, r in enumerate(g.runs):
-        if r.outcome in ("stuck", "timeout"):
+        if r.outcome in ("stuck", "timeout", "chest_unopened", "restarted"):
             v = r.visits[-1]
             rows.append([i, r.seed, r.outcome, f"{_room(v)}{' (clear)' if v.clear_out else ''}",
                          v.steps, _top(v.modes.elements(), 3), ", ".join(v.alive) or "-"])

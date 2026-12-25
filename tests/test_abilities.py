@@ -538,17 +538,35 @@ def test_leaves_the_devil_room_for_the_trapdoor():
     assert (agent.goal.kind, agent.goal.slot) == ("door", 2)
 
 
-@pytest.mark.parametrize("finish", [True, False])
-def test_walks_into_the_big_chest_only_outside_evals(finish):
+@pytest.mark.parametrize("abilities", [True, False])
+def test_walks_into_the_big_chest(abilities):
+    """In evals too: the run ends by the game's ending, or goes on with the photo."""
     chest = pickup(9, 3, 340, 0)                     # sub 0, always: it reads as opened
     sim = Sim(obs(room_={"type": 5}, stage=10, doors=[door(0, 20)], pickups=[chest]), {}, (4, 5))
-    act = agent_act(AgentController("play", finish=finish))
+    act = agent_act(AgentController("play", abilities=abilities))
     steps = play(sim, act, 300, lambda: math.dist((sim.x, sim.y), (chest["x"], chest["y"])) < 20)
-    assert (steps < 300) == finish
+    assert steps < 300
+
+
+def test_takes_the_big_chest_over_the_void_portal():
+    """From the Cathedral and Sheol on, a hole beside the chest leads to the Void."""
+    agent = AgentController("play")
+    agent.act(obs(room_={"type": 5}, cells={(7, 1): (17, 1, 0)}, stage=10, doors=[door(0, 20)],
+                  pickups=[pickup(9, 3, 340, 0)]), 1)
+    assert agent.goal.kind == "tile"
+
+
+def test_leaves_the_mega_satan_door_alone_on_the_chest_floor():
+    """Its room is a boss room to the game: it must not pass for the floor's boss."""
+    agent = AgentController("play")
+    mega = door(1, 30, type_=5, cell=-7)
+    agent.act(obs(stage=11, doors=[mega, door(2, 7)]), 1)
+    assert (agent.goal.kind, agent.goal.slot) == ("door", 2)
+    assert 30 not in agent.world.floor.rooms
 
 
 def test_the_trapdoor_goes_before_the_big_chest():
-    agent = AgentController("play", finish=True)
+    agent = AgentController("play")
     agent.act(obs(room_={"type": 5}, cells={(7, 3): (17, 1, 0)}, stage=8, doors=[door(0, 20)],
                   pickups=[pickup(9, 3, 340, 0)]), 1)
     assert agent.goal.kind == "trapdoor"

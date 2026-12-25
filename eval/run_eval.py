@@ -11,8 +11,11 @@
 
 Start the game (normal difficulty, any run in progress), then this. For each
 seed it runs `restart <character>` then `seed <seed>`, lets the scripted agent
-play, and stops at: success (reached `stop_stage`, or won: the big chest and no way
-further down), death, timeout, or stuck.
+play, and stops at: success (reached `stop_stage`, or won), death, timeout, or stuck.
+A run is won only when the game itself ends it by an ending (the `game_end` event without
+game over). After a last boss he walks into the big chest, which ends the run or, with the
+matching photo, leads on to the Chest or the Dark Room. A chest that does nothing ends the
+run as `chest_unopened`; a new run nobody asked for, as `restarted`. Neither counts as won.
 Results go to eval/results/<timestamp>/: results.jsonl (one line per seed) and
 summary.md. A suite with `random_seeds = N` plays N fresh random seeds instead of
 its `seeds` list (needs mod >= 0.3.5 for `agent_seed`); results record each one.
@@ -41,7 +44,6 @@ from pathlib import Path
 
 from agent.controller import AgentController
 from agent.policy_combat import add_policy_args, combat_from_args
-from agent.world import BIG_CHEST, GRID_TRAPDOOR, World
 from bridge import schema as S
 from bridge.games import CHOICES, game_port
 from bridge.server import Controller, serve
@@ -50,7 +52,11 @@ from tools.provenance import git_rev
 
 SUITES = Path(__file__).parent / "suites"
 LOOP_VISITS, LOOP_ROOMS = 60, 4    # so many room changes among so few rooms: he is stuck
-WON_STEPS = 75      # decision steps (5 s) with the big chest and no trapdoor: the run is won
+CHEST_STEPS = 450   # decision steps (30 s) beside the untouched big chest: it can't be opened
+RETRY_S = 20.0      # a restart or seed the game has played on through: ask again
+# In every results row. Rows without it (before 2026-12-24) counted the big chest after Isaac
+# or Satan as a win and stopped there.
+WIN_RULE = "ending"
 # The eval queue runs a frozen copy of the code, whose results belong in the repo.
 RESULTS = Path(os.environ.get("TBOI_RESULTS") or Path(__file__).parent / "results")
 
@@ -135,13 +141,6 @@ def fighter_label(agent: AgentController) -> str:
     return agent.low_level + ("" if agent.abilities else NO_ABILITIES)
 
 
-def won(world: World) -> bool:
-    """The last boss is dead: the big chest is there and no trapdoor or beam leads on. He
-    doesn't open it: the ending and its prompts stop the game until a key is pressed."""
-    return (world.room_clear and any(pk.var == BIG_CHEST for pk in world.pickups)
-            and not world.grid.tiles_of_type(GRID_TRAPDOOR) and not world.lights)
-
-
 def same_seed(a: str, b: str) -> bool:
     return a.replace(" ", "").upper() == b.replace(" ", "").upper()
 
@@ -197,7 +196,8 @@ class EvalController(Controller):
         self.steps = 0
         self.room_id = None
         self.room_steps = 0
-        self.won_steps = 0
+        self.chest_steps = 0
+        self.ending = False          # the game ended the run by an ending: it is won
         self.visits: deque[int] = deque(maxlen=LOOP_VISITS)
         self.stage = 0
         self.t0 = time.monotonic()
@@ -217,6 +217,13 @@ class EvalController(Controller):
     def act(self, msg: dict, step: int) -> tuple[int, int]:
         if self.state == "init":
             self._start_next()
+        elif (self.state in ("restarting", "seeding")
+              and time.monotonic() - self.asked_t >= RETRY_S):
+            # He is still playing: the command was lost, or an ending swallowed it. Only here,
+            # not on a stall: commands a stopped game hasn't read would all run when it wakes.
+            print(f"the game played on for {RETRY_S:.0f} s without a new run: asking again")
+            self._ask(self._seed_command() if self.state == "seeding"
+                      else f"restart {self.suite.character}")
         if self.state != "running":
             return 0, 0
         move, shoot = self.agent.act(msg, step)
@@ -228,11 +235,11 @@ class EvalController(Controller):
             self.visits.append(w.room_id)
         self.room_steps += 1
         # Over all his visits: with nothing left to do he walks in and out of the room.
-        self.won_steps += won(w)
+        self.chest_steps += w.grid_ok and w.big_chest is not None
         if self.steps >= self.suite.max_steps:
             self._finish("timeout")
-        elif self.won_steps >= WON_STEPS:
-            self._finish("success")
+        elif self.chest_steps >= CHEST_STEPS:
+            self._finish("chest_unopened")
         elif (self.room_steps >= self.suite.room_steps
               or len(self.visits) == LOOP_VISITS and len(set(self.visits)) <= LOOP_ROOMS):
             self._finish("stuck")
@@ -246,19 +253,25 @@ class EvalController(Controller):
 
     def on_event(self, msg: dict) -> None:
         name = msg.get("name")
-        if name == "game_started" and not msg.get("continued"):
+        if name == "game_started" and not msg.get("continued") and self.state != "running":
             self._on_game_started(str(msg.get("seed", "")))
             return
         if self.state != "running":
             return
+        if name == "game_started" and not msg.get("continued"):
+            self._finish("restarted")    # before the agent resets: the row is the old run's
+            return
         self.agent.on_event(msg)
         if name == "new_level":
             stage = int(msg.get("stage", 0))
+            self.chest_steps = 0             # the chest led on
             self.stage = max(self.stage, stage)
             if stage >= self.suite.stop_stage:
                 self._finish("success")
         elif name == "game_end":
-            self._finish("death" if msg.get("gameover", True) else "ended")
+            # Recorded here, before the silence of the cutscene and its prompts.
+            self.ending = not msg.get("gameover", True)
+            self._finish("success" if self.ending else "death")
 
     def take_commands(self) -> list[str]:
         out, self.commands = self.commands, []
@@ -315,7 +328,11 @@ class EvalController(Controller):
             return
         self.state = "restarting"
         self.seed_tries = 0
-        self.commands.append(f"restart {self.suite.character}")
+        self._ask(f"restart {self.suite.character}")
+
+    def _ask(self, command: str) -> None:
+        self.asked_t = time.monotonic()
+        self.commands.append(command)
 
     def _on_game_started(self, seed: str) -> None:
         if self.state == "restarting" and self.harvest:
@@ -332,7 +349,7 @@ class EvalController(Controller):
         if self.state == "restarting":
             self.state = "seeding"
             self.wanted = seed
-            self.commands.append(self._seed_command())
+            self._ask(self._seed_command())
         elif self.state == "seeding":
             if self.seed == RANDOM and seed and not same_seed(seed, self.wanted):
                 self.suite.seeds[self.index] = seed     # a new random run: play it
@@ -344,7 +361,7 @@ class EvalController(Controller):
             elif self.seed_tries < 2:
                 self.seed_tries += 1
                 print(f"got seed {seed!r}, wanted {self.seed!r}; retrying")
-                self.commands.append(self._seed_command())
+                self._ask(self._seed_command())
             else:
                 self._finish("seed_failed")
 
@@ -367,6 +384,7 @@ class EvalController(Controller):
         r = {
             "seed": self.seed, "outcome": outcome, "low_level": fighter_label(a),
             "abilities": a.abilities,
+            "won": self.ending, "win_rule": WIN_RULE,
             "stage_reached": self.stage,
             "floors_cleared": max(0, self.stage - 1),     # every run starts on stage 1
             "rooms_entered": a.rooms_entered,
@@ -424,7 +442,10 @@ def summarize(results: list[dict], suite: Suite, low_level: str = "scripted",
         f"- fighter (low level): {low_level}",
         f"- strategy layer (bombs, items, shops, special rooms): "
         f"{'on' if with_abilities(results) else 'off (--no-abilities)'}",
-        f"- success (reached stage {suite.stop_stage}): **{ok}/{n}**",
+        f"- success ({'won' if suite.stop_stage >= 99 else f'reached stage {suite.stop_stage}'}): "
+        f"**{ok}/{n}**",
+        f"- won (the game's own ending; evals before 12-24 stopped at the big chest after Isaac "
+        f"or Satan and called that success): {sum(bool(r.get('won')) for r in results)}/{n}",
         f"- outcomes: {count_summary(r['outcome'] for r in results)}",
         f"- hits per room: mean {statistics.mean(per_room):.2f}, "
         f"p90 {_p90(per_room):.2f}",

@@ -9,7 +9,7 @@ On the menu:
               again with `breach`: open the way with a TNT barrel or a bomb
     trapdoor  in a cleared boss room, an error room or a black market
     beam      the light up to the Cathedral, in the same places
-    finish    the big chest of the last boss, if no trapdoor leads on (`finish`: agent.run only)
+    finish    the big chest of a last boss (World.big_chest)
     climb     out of a crawl space
     wait      always there, always last
 and in cleared rooms, for ERRAND_BUDGET steps per floor, the errands:
@@ -64,7 +64,6 @@ from agent.strategy.rules import RulesChooser, phase_of, way_through
 from agent.use_items import health, red_missing
 from agent.world import (
     BEDROOMS,
-    BIG_CHEST,
     GRID_TRAPDOOR,
     LAST_TREASURE_STAGE,
     PICKUP_HEART,
@@ -113,11 +112,9 @@ JOBS = ("bomb", "open", "unlock", "reach", "play", "tap")        # goals that ar
 
 class ScriptedStrategy:
     def __init__(self, allowed_rooms: frozenset[int], policy: ItemPolicy | None = None,
-                 decider: Decider | None = None, finish: bool = False) -> None:
+                 decider: Decider | None = None) -> None:
         """`policy` turns the errands on: it says which hearts are worth fetching.
-        `decider`: who picks from the menu (default: today's rules). `finish`: end a won run at
-        the big chest. Off in evals: the ending stops the game until a key is pressed."""
-        self.finish = finish
+        `decider`: who picks from the menu (default: today's rules)."""
         self.decider = decider or Decider(RulesChooser())
         self.allowed = allowed_rooms
         self.policy = policy
@@ -276,14 +273,14 @@ class ScriptedStrategy:
             first_hop, dist = self._bfs(world, failed=self.dead)
             out += [goto(r, first_hop, dist, breach=True) for r in first_hop
                     if worth(r) and r not in self.dry]
-        if ((after_boss or world.room_type in (ROOM_ERROR, ROOM_BLACK_MARKET))
+        # Into the big chest: the run ends by the game's own ending, or (with the photo) goes on.
+        chest = world.big_chest if after_boss else None
+        if chest is not None:
+            out.append(Option("finish", plan=Goal(
+                "tile", tile=world.grid.tile_of(chest.x, chest.y), target_room=here)))
+        elif ((after_boss or world.room_type in (ROOM_ERROR, ROOM_BLACK_MARKET))
                 and world.grid.tiles_of_type(GRID_TRAPDOOR)):
             out.append(Option("trapdoor", plan=Goal("trapdoor", target_room=here)))
-        elif self.finish and after_boss and not world.lights:
-            chest = next((pk for pk in world.pickups if pk.var == BIG_CHEST), None)
-            if chest is not None:
-                out.append(Option("finish", plan=Goal(
-                    "tile", tile=world.grid.tile_of(chest.x, chest.y), target_room=here)))
         if after_boss and world.lights:
             out.append(Option("beam", plan=Goal("beam", target_room=here)))
         return [*out, Option("wait", plan=Goal("idle", target_room=here))]

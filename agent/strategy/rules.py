@@ -224,7 +224,7 @@ def way_through(s: dict, options: list[Option]) -> tuple[int, str]:
             return trapdoor, "down"
         finish = next((i for i, o in route if o.skill == "finish"), None)
         if finish is not None:
-            return finish, "the run is won"
+            return finish, "into the big chest"
         if not s["waited"]:
             return wait, "trapdoor not open yet"
         # No trapdoor here (a Labyrinth floor's first boss): another boss room, else explore.
