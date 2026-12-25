@@ -37,7 +37,7 @@ Last full review: 2026-12-24.
 ## Where things stand
 
 - **Default fighter:** v25. Endless without the strategy layer (75 runs): mean stage 3.48, stage 4 reached in 45%, stage 6 in 15%. v22 on the same code: 3.13, 36%, 9%.
-- **The strategy layer looks like the biggest gain so far, not decided yet:** on the same seeds, mean stage 4.9 with it against 3.9 without, 15 runs (12-24 11:54). Two of the 15 reached stage 10; without it v25 never got past stage 7 in 75 runs. First win ever on 12-24 (seed F3SL 87FM, Satan).
+- **The strategy layer helps, decided 12-25:** same 75 seeds, mean stage 5.43 against 3.48 with v25 (baseline from older code), 3.87 for v26 without it on the same code. Endless has it on from `9184f9b`.
 - **v26 is level with v25:** room check, gauntlet, and endless (75 runs, same seeds: stage 3.87 against 3.48, p = 0.10). Ahead of v22 in endless (p = 0.02), though v22's runs are other seeds and older code. v25 stays the default.
 - **The sim was too easy on bosses and too hard on lasers.** Fitted to the logs in v1.18, on which v27 was trained.
 - **About 30 fixes from the night of 12-24 have not been played in full runs yet.** Results from before them don't count for later code (`since` in `eval/protocols.toml`), so new baselines are needed.
@@ -66,7 +66,6 @@ An eval's size and stopping rule are fixed before it starts (`eval/protocols.tom
 | What | Since | Then |
 |---|---|---|
 | T18: v27 in the game | Room check and gauntlet done 12-25 | v27's game results (12-25): gauntlet 4.92 of 8 rooms against v25's 4.10 (p = 0.029) and v22's 4.00 (p = 0.019), **clearly better**; room check 1.38 hits per room against 1.57 and 1.67, no clear difference. Endless is due, on the new code after the merge |
-| Strategy layer on or off with v25, 75 runs, game 2 | 12-24 | About Friday morning. If it helps, it becomes the default for floor evals (user, 12-24) |
 
 Both games were down from about 14:20 to 19:46 on 12-24. **The game updated itself from 1.9.7.20 to 1.9.7.21 in between**, so both 75-run evals are split over two versions of it.
 
@@ -79,11 +78,9 @@ Both games were down from about 14:20 to 19:46 on 12-24. **The game updated itse
 Next:
 **User, 12-25:** see the strategy layer verdict through, add the new evals (v27's included) as they fall due, and **merge `mod-next` when it is safe** (that is the yes for step 4). Safe = the sim tests passed and the strategy run is finished, so no game is playing when `mod/` changes (strategy run: about 12-25 15:00).
 
-**Caveat for the strategy verdict:** the v26 and strategy runs play `81cedb5`, older than `since`, so the queue judges both against v25's 12-23 runs (`4239959`), with bot fixes in between. For the layer alone, also compare the strategy run with v26's endless (same code, same seeds, layer off; v26 fights about like v25).
-
 1. **v28 trained** (600M steps, sim v1.19, from v27). Sim, 1024 rooms: v28 81.8% cleared / 1.54 hits / 8.8% deaths, v27 81.4 / 1.60 / 9.3, v25 79.0 / 1.87 / 13.4, v22 75.0 / 2.12 / 14.5. Room check and gauntlet queued 12-25 08:02. **Game, 12-25 10:00:** gauntlet 4.70 of 8 against v25's 4.10 (p = 0.13) and v22's 4.00 (p = 0.067); room check 1.40 hits against 1.57 and 1.67. No clear difference, so not worse: endless is due after the merge, like v27's (v27: 4.92 and 1.38).
 2. v27 and v28 have both passed (neither worse than v25 or v22; v27 clearly better on the gauntlet). Their endless runs are due (standing rules) after step 4, on the new code, along with v25's: played before the merge, they couldn't be compared with later runs.
-3. When both long evals are done: decide on the strategy layer. If it helps, it becomes the default for endless (`abilities` in `eval/protocols.toml`; user, 12-24). Then V9 and V10, before any new long run.
+3. Before the long endless runs: V9 and V10 (user, 12-24).
 4. Then pause the queue (`give`), merge `mod-next` into `main`, `luamod isaac_agent` in every open game (`hello` must say 0.4.2), check in the game what the branch's rows ask for, `resume`. After that endless for v25, and for v27 if step 2 allows it, on the new code; set `since`, because the bot plays differently.
 5. The user's review (V7) is ready: `reports/review-choices.html`. It gives a `review-answers.json`; adjust the values from it. Then V6.
 6. The user wants to go through this file afterwards: clean up, and decide the open tasks.

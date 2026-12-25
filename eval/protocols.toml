@@ -61,13 +61,14 @@ unit = "runs"
 units = 75
 minutes = 1140
 measure = "budget"
-abilities = false              # without the strategy layer, like the baselines' runs. To judge
-                               # fighters with it, play the baselines again with it first
-since = "5cd3602"              # the controller fixes and the user's rules of 12-24
+# The strategy layer is on (`abilities`, true by default) since 12-25: it won by 1.95 stages.
+since = "9184f9b"              # mod 0.4.2, one price for health, the win rule, the layer on
 seeds_from = ["eval/baselines/endless-ppo-v25/2*"]
 looks = [[25, 0.0005], [50, 0.014], [75, 0.045]]
 futile_at = 50
 
+# Judged on 12-25, and `endless` has the layer on since: queued as it is, this would compare
+# the layer with itself. Give it a protocol without the layer to compare with first.
 [[protocol]]
 id = "strategy"
 title = "Strategy layer"
