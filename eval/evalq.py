@@ -8,6 +8,7 @@
     python -m eval.evalq resume         # hand it back: evals go on where they stopped
     python -m eval.evalq give --game 2  # just one of the open games (`resume --game 2`)
     python -m eval.evalq up|down|hold|release|remove <job>
+    python -m eval.evalq watch          # wait for news, say it and end (eval/watch.py)
     python -m eval.evalq judge <job>    # the verdict again (another baseline has been played)
 
 The dashboard's Queue page does the same. Protocols, their sizes and their decision rules are
@@ -981,6 +982,8 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("status")
     sub.add_parser("run", help="the runner, in this terminal")
     sub.add_parser("start", help="the runner, in the background")
+    w = sub.add_parser("watch", help="wait until something happened, say it and end")
+    w.add_argument("--once", action="store_true", help="the news so far, without waiting")
     g = sub.add_parser("give", help="the game is yours after the current run")
     g.add_argument("--now", action="store_true", help="right away: the current run is lost")
     back = sub.add_parser("resume", help="hand the game back to the queue")
@@ -1015,6 +1018,9 @@ def main(argv: list[str] | None = None) -> None:
                 raise SystemExit("a runner is already going")
             start_runner()
             print(f"runner started; its log: {HOME / 'runner.log'}")
+        elif args.cmd == "watch":
+            from eval.watch import watch
+            watch(store, args.once)
         elif args.cmd == "give":
             store.give(args.now, args.game)
         elif args.cmd == "resume":
@@ -1029,7 +1035,7 @@ def main(argv: list[str] | None = None) -> None:
             store.remove(args.job)
     except (ValueError, KeyError) as e:
         raise SystemExit(f"{args.cmd}: {e}") from None
-    if args.cmd not in ("run", "start"):
+    if args.cmd not in ("run", "start", "watch"):
         print(text_overview(store))
 
 

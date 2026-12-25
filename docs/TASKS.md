@@ -53,7 +53,7 @@ Last full review: 2026-12-24.
 
 Both games were down from about 14:20 to 19:46 on 12-24. **The game updated itself from 1.9.7.20 to 1.9.7.21 in between**, so both 75-run evals are split over two versions of it.
 
-**Handoff, 12-25 00:20** (the long session of 12-19 to 12-25 ended; nobody watches the queue now). The queue runner is detached and goes on by itself: `python -m eval.evalq` shows status and verdicts. Game 3 plays the queued jobs, v27's last.
+**Handoff, 12-25 00:20** (the long session of 12-19 to 12-25 ended; nobody watches the queue until a session is started with `/oversee`). The queue runner is detached and goes on by itself: `python -m eval.evalq` shows status and verdicts. Game 3 plays the queued jobs, v27's last.
 
 **Branch `mod-next`** (local, not pushed, worktree `.claude/worktrees/mod-next`) holds finished work that isn't in `main`: mod 0.4.2 (V12), sim v1.19 (T16), one price for health (S28), the win rule (S29), the watchdog fix (V14), fixes for spiked rocks, items left behind after a boss and super secret rooms (C31, C30, S30). Its own TASKS.md has those rows. To use the queue from that worktree: `PYTHONPATH=<main checkout> <main checkout>/.venv/Scripts/python.exe -P -m eval.evalq`. Keep the local branch `evalq-win-fix`: both long evals play its commit.
 
