@@ -9,7 +9,7 @@ import pytest
 from agent.controller import AgentController
 from agent.machines import Machines
 from agent.room_controller import ItemPolicy
-from agent.rooms import Rooms, after, walls_to
+from agent.rooms import Rooms, walls_to
 from agent.shopping import Shopping
 from agent.strategy.scripted import TRAPDOOR_WAIT, ScriptedStrategy
 from agent.world import World
@@ -87,22 +87,16 @@ def _visit(kind, player=None, around=0, spare=0, stage=3, locked=False, **kw):
     return Rooms().visit(w, 7, spare, around, **kw)
 
 
-def test_after_counts_soul_hearts_first_and_as_gone():
-    s = {"hearts": 6, "max_hearts": 6, "soul": 2}
-    assert after(s, 2, 9) == (6, 6)
-    assert after(s, 4, 9) == (4, 6)
-    assert after(s, 4, 1) == (4, 5)
-
-
 @pytest.mark.parametrize("hearts, around, fly, wanted", [
-    (6, 0, False, False),       # 4 left and nothing to heal with
-    (6, 2, False, True),        # ... but a heart lies around
+    (6, 0, False, False),       # his third heart is worth more than a visit
+    (6, 2, False, True),        # ... but not if a heart lies around to get it back
     (8, 0, False, True),
-    (4, 9, False, False),
-    (7, 0, True, True),         # flying in costs nothing
+    (4, 9, False, True),        # what lies around makes it cheap
+    (2, 9, False, False),       # never his last heart
+    (7, 0, True, True),         # flying in costs half
 ])
 def test_curse_room(hearts, around, fly, wanted):
-    v = _visit(CURSE, {"hearts": hearts, "max_hearts": hearts, "can_fly": fly}, around)
+    v = _visit(CURSE, {"hearts": hearts, "max_hearts": hearts, "can_fly": fly}, around, stage=2)
     assert v.wanted is wanted and v.cost == {"health": 1 if fly else 2}
 
 
@@ -112,8 +106,8 @@ def test_curse_room_through_a_wall_is_free():
 
 @pytest.mark.parametrize("fly", (False, True))
 def test_no_curse_rooms_from_stage_7_on(fly):
-    rich = {"hearts": 12, "max_hearts": 12, "soul": 6, "can_fly": fly}
-    assert _visit(CURSE, rich, stage=6).wanted and not _visit(CURSE, rich, stage=7).wanted
+    rich = {"hearts": 12, "max_hearts": 12, "can_fly": fly}
+    assert _visit(CURSE, rich, stage=1).wanted and not _visit(CURSE, rich, stage=7).wanted
     assert _visit(CURSE, rich, stage=7, by_wall=True).wanted
 
 
@@ -143,27 +137,28 @@ def test_boss_rush_only_with_a_way_out():
     assert not _visit(17, {"active": 44, "active_charge": 1, "active_max": 2}).wanted
 
 
-def test_sacrifices_need_health_for_six():
+def test_sacrifices_go_as_far_as_they_pay():
     s = {"hearts": 16, "max_hearts": 16}
-    assert Rooms().sacrifices(s, 0, 0) == 6
-    assert Rooms().sacrifices(s, 2, 0) == 7                  # and never an eighth
-    assert Rooms().sacrifices(s, 0, 7) == 0
-    assert Rooms().sacrifices({"hearts": 6, "max_hearts": 6}, 0, 0) == 0
-    assert Rooms().sacrifices({"hearts": 6, "max_hearts": 6}, 0, 5) == 1
+    assert Rooms().sacrifices(s, 0, 0, 1) == 7               # and never an eighth
+    assert Rooms().sacrifices(s, 0, 7, 1) == 0
+    assert Rooms().sacrifices(s, 0, 0, 7) == 0               # deep down nothing there is worth it
+    assert Rooms().sacrifices({"hearts": 6, "max_hearts": 6}, 0, 0, 1) == 0
+    assert Rooms().sacrifices({"hearts": 6, "max_hearts": 6}, 0, 5, 1) == 2     # the good ones
+    assert Rooms().sacrifices({"hearts": 2, "max_hearts": 6}, 9, 5, 1) == 0     # his last heart
 
 
-def test_soul_hearts_are_not_for_the_spikes():
-    s = {"hearts": 20, "max_hearts": 20, "soul": 2}
-    assert Rooms().sacrifices(s, 0, 0) == 0 and Rooms().sacrifices(s, 2, 0) == 0
-    assert Rooms().sacrifices(s, 0, 5) > 0                   # one more and he has the reward
+def test_soul_hearts_are_dearer_on_the_spikes():
+    soul = {"hearts": 6, "max_hearts": 6, "soul": 6}
+    assert Rooms().sacrifices(soul, 0, 0, 3) == 0
+    assert Rooms().sacrifices(soul, 0, 5, 1) > 0             # one more and he has the reward
 
 
 def test_the_room_errand_comes_before_the_boss():
     doors = known_floor(door(2, 7, CURSE, cell=CELL + 1))
     strong = {"hearts": 10, "max_hearts": 10}
-    goal, *_ = ask(strong, stage=3, doors=[*doors, door(3, 52, 2)], coins=0)
+    goal, *_ = ask(strong, stage=2, doors=[*doors, door(3, 52, 2)], coins=0)
     assert (goal.kind, goal.slot, goal.why) == ("door", 2, "room")
-    goal, *_ = ask({"hearts": 4}, stage=3, doors=[*doors, door(3, 52, 2)])
+    goal, *_ = ask({"hearts": 4}, stage=2, doors=[*doors, door(3, 52, 2)])
     assert goal.slot == 0                                    # too weak: the boss
 
 
@@ -250,10 +245,12 @@ def _plays(var, player=None, phase="boss", around=0, stage=3, given=None, **kw):
     (2, {}, {}, []),                                         # not just because
     (2, {}, {"around": 2}, [("hearts", 2)]),                 # hearts that would go to waste
     (2, {"hearts": 4}, {"around": 2}, []),
-    (2, {}, {"around": 9, "stage": 7}, [("hearts", 2)]),     # a full heart at a time down there
+    (2, {}, {"around": 9, "stage": 7}, []),                  # a heart is worth too much down there
+    (2, {"coins": 45}, {"around": 6}, []),                   # plenty of coins: none for hearts
+    (17, {}, {"around": 6}, [("hearts", 4)]),
     (5, {}, {"around": 9}, []),                              # he can't see it through
-    (5, {"hearts": 10, "max_hearts": 10}, {"around": 7}, [("hearts", 6)]),
-    (5, {"hearts": 10, "max_hearts": 10}, {"around": 2, "given": {(7, 2): 6}}, [("hearts", 2)]),
+    (5, {"hearts": 10, "max_hearts": 10}, {"around": 7}, [("hearts", 7)]),
+    (5, {"hearts": 10, "max_hearts": 10}, {"around": 2, "given": {(7, 2): 6}}, [("hearts", 4)]),
     (7, {"keys": 5}, {"phase": "leave"}, []),
     (7, {"golden_key": True}, {"phase": "leave"}, [("keys", 1)]),
     (7, {"golden_key": True}, {}, []),                       # the last thing on a floor

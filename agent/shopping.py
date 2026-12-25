@@ -4,7 +4,8 @@
 `Shopping` turns the priced pickups of a room into plain facts (`offers`) and his resources
 into a `purse`; `best_buys` finds the set worth most from those alone, so a chooser can use it
 on a logged menu. Numbers and the user's limits: config/shop.toml. A price is in coins, or a
-negative code (PickupPrice) paid with health.
+negative code (PickupPrice) paid with health. What health
+is worth, and the limits on paying with it, are agent/health_value.py's.
 
 Also here: what is worth a bomb in a shop (`keepers`, `donation_machines`).
 """
@@ -17,6 +18,7 @@ from dataclasses import replace
 from itertools import combinations
 from pathlib import Path
 
+from agent import health_value
 from agent.astar import INF
 from agent.bombing import tinted_rocks
 from agent.item_values import ItemValues
@@ -53,10 +55,12 @@ LAST_TREASURE = 6             # the last stage with treasure rooms
 MAX_OFFERS = 8                # sets are tried one by one: 256 at most
 SECRET_LIKELY = 3             # known rooms touching a cell that make a secret room likely
 
-# PickupPrice -> (heart containers, soul hearts). -10 isn't in the enum: in a logged deal it
-# took one soul heart, twice (docs/spikes.md). Left out, so never paid: -5 spikes, -6 the soul.
+# PickupPrice -> (heart containers, soul hearts). Left out, so never paid: -6 the soul.
 HEALTH_PRICES = {-1: (1, 0), -2: (2, 0), -3: (0, 3), -4: (1, 2), -7: (0, 1), -8: (0, 2),
-                 -9: (1, 1), -10: (0, 1), -1000: (0, 0)}
+                 -9: (1, 1), -1000: (0, 0)}
+# Spikes under the item: a hit, not a price taken. -5 is PRICE_SPIKES; -10 isn't in the enum, and
+# arrives as spike damage (docs/spikes.md).
+SPIKE_PRICES = frozenset({-5, -10})
 # HeartSubType -> (red, soul) half hearts it gives. Others: a flat value.
 HEARTS = {1: (2, 0), 2: (1, 0), 5: (4, 0), 9: (2, 0), 3: (0, 2), 6: (0, 2), 8: (0, 1),
           10: (2, 0)}
@@ -109,7 +113,8 @@ class Shopping:
 
     def fact(self, pk: Pickup, stats: dict, once=lambda item: False) -> dict | None:
         """What there is to know about one pickup; None if he has no use for it."""
-        if pk.sub == 0 or pk.var not in KINDS or pk.price < 0 and pk.price not in HEALTH_PRICES:
+        if (pk.sub == 0 or pk.var not in KINDS
+                or pk.price < 0 and pk.price not in HEALTH_PRICES.keys() | SPIKE_PRICES):
             return None
         fact = {"what": KINDS[pk.var], "id": pk.sub, "price": pk.price, "group": pk.group}
         if pk.var == PICKUP_COLLECTIBLE:
@@ -133,10 +138,10 @@ class Shopping:
         return fact
 
     def could_pay(self, purse: dict, offer: dict) -> bool:
-        """Could he pay for a good item rerolled from this one, at the usual price?"""
+        """Would he pay for a good item rerolled from this one, at the usual price?"""
         c = self.conf["reroll"]
         good = {**offer, "value": self.conf["first"]["item_from"]}
-        return any(allowed(purse, [{**good, "price": p}], self.conf)
+        return any(best_buys(purse, [{**good, "price": p}], self.conf)[0]
                    for p in (c["prices"] if offer["price"] > 0 else c["health_prices"]))
 
     def worth_a_trip(self, world: World, room: int, locked: bool, phase: str,
@@ -212,8 +217,9 @@ def off_limits(world: World, cost):
 
 
 def load_config(path: Path | str = CONFIG) -> dict:
+    """shop.toml, with the model of what health is worth under "health"."""
     with open(path, "rb") as f:
-        return tomllib.load(f)
+        return {**tomllib.load(f), "health": health_value.default()}
 
 
 def is_locked(world: World, room: int) -> bool:
@@ -245,51 +251,35 @@ def cost(offer: dict) -> dict[str, int]:
     """What it takes, as named amounts (for the menu and the log)."""
     if offer["price"] > 0:
         return {"coins": offer["price"]}
+    if offer["price"] in SPIKE_PRICES:
+        return {"spikes": 1}
     containers, soul = HEALTH_PRICES[offer["price"]]
     return {k: n for k, n in (("containers", containers), ("soul_hearts", soul)) if n}
 
 
-def _pay(s: dict, offers: list[dict]) -> dict | None:
-    """What he has left after paying for all of these; None if he can't, or mustn't."""
+def _pay(s: dict, offers: list[dict], conf: dict) -> dict | None:
+    """What he has left after paying for all of these; None if he can't."""
     coins = s["coins"] - sum(o["price"] for o in offers if o["price"] > 0)
-    paid = [HEALTH_PRICES[o["price"]] for o in offers if o["price"] < 0]
+    paid = [HEALTH_PRICES[o["price"]] for o in offers if o["price"] in HEALTH_PRICES]
     containers, soul_hearts = sum(p[0] for p in paid), sum(p[1] for p in paid)
     top, soul = s["max_hearts"] - 2 * containers, s["soul"] - 2 * soul_hearts
     if coins < 0 or top < 0 or soul < 0:
         return None
     red = min(s["hearts"], top + 2 * s["bone"])      # a container goes with what was in it
-    return {"coins": coins, "max_hearts": top, "soul": soul, "hearts": red,
-            "containers": containers, "health": red + soul + s["bone"]}
-
-
-def _health_left(s: dict, value: int, conf: dict) -> int:
-    deal = conf["deal"]
-    if s["stage"] >= deal["deep"]:
-        return deal["left_deep"]
-    return deal["left_best"] if value >= deal["best"] else deal["left"]
+    left = {"max_hearts": top, "soul": soul, "hearts": red, "bone": s["bone"]}
+    spikes = sum(o["price"] in SPIKE_PRICES for o in offers)
+    left = health_value.damage(left, spikes * conf["health"].conf["spikes"]["price"])
+    return {**left, "coins": coins, "health": health_value.total(left)}
 
 
 def allowed(s: dict, offers: list[dict], conf: dict) -> bool:
-    """Can he pay for all of these, within the limits on paying with health?"""
-    left = _pay(s, offers)
+    """Can he pay for all of these, and may he? Whether it is worth it is `best_buys`'."""
+    left = _pay(s, offers, conf)
     if left is None:
         return False
-    deals = [o.get("value", 0) for o in offers if o["price"] < 0 and any(cost(o).values())]
-    return not deals or (min(deals) >= conf["deal"]["item_from"]
-                         and left["health"] >= _health_left(s, min(deals), conf)
-                         and _keeps_red(s, left, min(deals), conf["deal"]))
-
-
-def _keeps_red(s: dict, left: dict, value: int, deal: dict) -> bool:
-    """Does a red heart stay, or is it worth going without? A deal paid in soul hearts alone
-    takes none."""
-    return (left["hearts"] >= min(deal["red_left"], s["hearts"])
-            or left["soul"] >= deal["soul_plenty"] and value >= deal["very_good"])
-
-
-def _hearts_worth(half_hearts: int, points: list[float]) -> float:
-    """The worth of having this much health: the first hearts count most."""
-    return sum(points[min(i // 2, len(points) - 1)] / 2 for i in range(half_hearts))
+    deals = [o.get("value", 0) for o in offers
+             if o["price"] in SPIKE_PRICES or o["price"] < 0 and any(cost(o).values())]
+    return not deals or conf["health"].keeps(s, left, min(deals))
 
 
 def _swap(s: dict, o: dict) -> float:
@@ -308,15 +298,15 @@ def _value(s: dict, offers: list[dict], conf: dict) -> tuple[float, float] | Non
     single += ["active" for o in offers if o.get("active")]
     if len(single) != len(set(single)):
         return None                                  # one takes the other's place
-    p, first, left = conf["points"], conf["first"], _pay(s, offers)
+    p, first, left = conf["points"], conf["first"], _pay(s, offers, conf)
+    model = conf["health"]
     items = [o for o in offers if o["what"] == "item"]
     hearts = [o for o in offers if "red" in o]
-    room = min(s["missing"], left["max_hearts"] + 2 * s["bone"] - left["hearts"])
-    red = min(room, sum(o["red"] for o in hearts))
+    missing = min(s["missing"], left["max_hearts"] + 2 * s["bone"] - left["hearts"])
+    red = max(0, min(missing, sum(o["red"] for o in hearts)))
     soul = min(s["room"], sum(o["soul"] for o in hearts))
-    after = left["health"] + red + soul
-    points = _hearts_worth(after, p["hearts"]) - _hearts_worth(s["health"], p["hearts"])
-    points += soul / 2 * p["soul_heart"] - left["containers"] * p["container"]
+    after = {**left, "hearts": left["hearts"] + red, "soul": left["soul"] + soul}
+    points = -model.cost(s, after, s["stage"])
     points += sum(_swap(s, o) for o in items)
     for what, wanted in (("key", s["want_key"]), ("bomb", s["want_bomb"])):
         table, have = p[what + "s"], s[what + "s"]
@@ -329,10 +319,11 @@ def _value(s: dict, offers: list[dict], conf: dict) -> tuple[float, float] | Non
             points += p["other_heart"]
         elif o["what"] in ("pill", "card", "trinket", "grab_bag"):
             points += p[o["what"]]
-    coin = p["coin_saving" if s.get("saving") else "coin"]
-    points -= coin * (s["coins"] - left["coins"])
+    points -= model.coins(left["coins"], s["coins"])
+    if s.get("saving"):                              # the price of the item he is saving for
+        points -= model.saving(left["coins"], s["coins"], s["saving"])
     if s["health"] <= first["low"]:                  # hearts, until he is above it
-        due = min(red + soul, first["low"] + 1 - s["health"])
+        due = max(0, min(red + soul, first["low"] + 1 - s["health"]))
     else:
         # The best item first, whatever else the money would buy (the user's rule).
         due = max((_swap(s, o) for o in items if o["value"] >= first["item_from"]
@@ -346,25 +337,44 @@ def value_of(s: dict, facts: list[dict], conf: dict) -> float:
     return got[1] if got else 0.0
 
 
-def saving(s: dict, offers: list[dict], conf: dict) -> bool:
-    """Is there a good item here he can't quite pay yet, and more coins to come?"""
-    return s["phase"] == "save" and s["health"] > conf["first"]["low"] and any(
-        o["what"] == "item" and o["value"] >= conf["first"]["item_from"] and _swap(s, o) > 0
-        and s["coins"] < o["price"] <= s["coins"] + conf["points"]["save_within"]
-        for o in offers)
+def saving(s: dict, offers: list[dict], conf: dict) -> int:
+    """The price of a good item here that he can't quite pay yet, with more coins to come;
+    0 if there is none."""
+    if s["phase"] != "save" or s["health"] <= conf["first"]["low"]:
+        return 0
+    return min((o["price"] for o in offers
+                if o["what"] == "item" and o["value"] >= conf["first"]["item_from"]
+                and _swap(s, o) > 0
+                and s["coins"] < o["price"] <= s["coins"] + conf["points"]["save_within"]),
+               default=0)
+
+
+def _each_pays(s: dict, offers: list[dict], points: float, conf: dict) -> bool:
+    """Is every one of these worth its price beside the others? A bad deal mustn't come in on
+    the back of a good buy. What costs health must beat its price by the model's margin."""
+    for i in range(len(offers)):
+        rest = offers[:i] + offers[i + 1:]
+        without = value_of(s, rest, conf)
+        margin = conf["health"].margin if offers[i]["price"] < 0 else 0
+        if points - without <= 0 or points - without < margin:
+            return False
+    return True
 
 
 def best_buys(s: dict, offers: list[dict], conf: dict) -> tuple[list[int], float]:
     """(numbers of the offers to buy, the one to buy first in front; points gained). Tries
     every set."""
-    s = {**s, "saving": saving(s, offers, conf)}
+    # Logs from before a key was added lack it.
+    s = {"bone": 0, **s}
+    s["saving"] = saving(s, offers, conf)
     # Alone it must be allowed: then no larger set makes it so.
     ids = [i for i, o in enumerate(offers) if allowed(s, [o], conf)]
     best, score = (), (0.0, 0.0)
     for n in range(1, len(ids) + 1):
         for some in combinations(ids, n):
-            got = _value(s, [offers[i] for i in some], conf)
-            if got is not None and got[1] > 0 and got > score:
+            chosen = [offers[i] for i in some]
+            got = _value(s, chosen, conf)
+            if got is not None and got > score and _each_pays(s, chosen, got[1], conf):
                 best, score = some, got
     first = sorted(best, key=lambda i: _value(s, [offers[i]], conf) or (0, 0), reverse=True)
     return first, round(score[1], 2)

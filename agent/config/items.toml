@@ -22,12 +22,7 @@ skip_hearts = [12]
 # 30 s in 7 of 100 runs.
 skip_coins = [6]
 
-[spikes]
-# Walking over spikes costs a full heart. Only for a pedestal item that can't be reached
-# otherwise, of at least this quality (0-4, from eval/catalog/catalog.json), with at least this
-# much health in half hearts, red + soul (the user's rule, 2026-12-22).
-min_quality = 2
-min_health = 6
+# Walking over spikes for something: what it is worth against the heart (health.toml).
 
 [collectibles]
 # Pedestal items (PickupVariant 100) are taken unless listed here. These change
