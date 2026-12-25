@@ -93,10 +93,12 @@ class Room:
 class Floor:
     def __init__(self, seed: int, abilities: bool = True, late: bool = False,
                  health: int | None = None, stage: int | None = None,
-                 labyrinth: bool | None = None, teleports: bool = True) -> None:
-        """`late`: no time left to explore. The rest is drawn from the seed unless given."""
+                 labyrinth: bool | None = None, teleports: bool = True,
+                 weigh: bool = False) -> None:
+        """`late`: no time left to explore. `weigh`: with --weigh-explore. The rest is
+        drawn from the seed unless given."""
         self.rng = r = random.Random(seed)
-        self.name = f"seed {seed}, abilities {abilities}, late {late}"
+        self.name = f"seed {seed}, abilities {abilities}, late {late}, weigh {weigh}"
         self.stage = stage or r.choice((1, 2, 3, 4, 5, 6, 7, 8, 10))
         self.labyrinth = r.random() < 0.35 if labyrinth is None else labyrinth
         self.late = late
@@ -114,7 +116,7 @@ class Floor:
         self.policy = ItemPolicy.load()
         self.strategy = ScriptedStrategy(
             self.policy.allowed_rooms, self.policy if abilities else None,
-            Decider(ValueChooser() if abilities else RulesChooser()))
+            Decider(ValueChooser() if abilities else RulesChooser()), weigh_explore=weigh)
         self.world = World()
         self.step, self.down, self.log = 0, False, []
         self.ticks = 0

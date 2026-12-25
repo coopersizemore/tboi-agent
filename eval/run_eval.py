@@ -93,6 +93,8 @@ class Suite:
 
 
 NO_ABILITIES = "-no-abilities"
+WEIGH_EXPLORE = "-weigh-explore"
+ARM_OPTIONS = ("beams", "shield", "sample", "no-abilities", "weigh-explore")
 RANDOM = "random"      # stands in for a random seed until the game has picked it
 FRESH_STEPS = 300      # `finish` this early (20 s) drops the run instead of playing it out
 INIT_STALL_S = 2.0     # connected but no obs this long: a death screen or prompt
@@ -116,29 +118,34 @@ def played_seeds(dirs: list[Path]) -> list[str]:
 
 
 def make_arms(specs: list[str], stamp: str, root: Path | None = None) -> list[Arm]:
-    """`NAME=POLICY[+beams][+shield][+sample][+no-abilities]`, or `NAME=scripted`."""
+    """`NAME=POLICY[+beams][+shield][+sample][+no-abilities][+weigh-explore]`, or
+    `NAME=scripted`."""
     arms: list[Arm] = []
     for spec in specs:
         name, eq, what = spec.partition("=")
         policy, *options = what.split("+")
         if not eq or not re.fullmatch(r"[\w.-]+", name) or not policy:
             raise SystemExit(f"--arm {spec}: write it as NAME=POLICY or NAME=POLICY+beams")
-        if any(o not in ("beams", "shield", "sample", "no-abilities") for o in options):
-            raise SystemExit(f"--arm {spec}: options are +beams, +shield, +sample and "
-                             "+no-abilities")
+        if any(o not in ARM_OPTIONS for o in options):
+            raise SystemExit(f"--arm {spec}: options are +{', +'.join(ARM_OPTIONS)}")
+        if {"no-abilities", "weigh-explore"} <= set(options):
+            raise SystemExit(f"--arm {spec}: weigh-explore is part of the abilities")
         if name in [a.name for a in arms]:
             raise SystemExit(f"--arm: two arms are called {name}")
         combat = None if policy == "scripted" else combat_from_args(argparse.Namespace(
             policy=policy, **{o: o in options for o in ("beams", "shield", "sample")}))
         out_dir = (root or RESULTS) / f"{stamp}-{name}"
         arms.append(Arm(name, AgentController("play", combat=combat,
-                                              abilities="no-abilities" not in options), out_dir))
+                                              abilities="no-abilities" not in options,
+                                              weigh_explore="weigh-explore" in options), out_dir))
     return arms
 
 
 def fighter_label(agent: AgentController) -> str:
-    """The low level's name, marked when the strategy layer is off (`--no-abilities`)."""
-    return agent.low_level + ("" if agent.abilities else NO_ABILITIES)
+    """The low level's name, marked when the strategy layer is off (`--no-abilities`) or weighs
+    exploring (`--weigh-explore`)."""
+    return (agent.low_level + ("" if agent.abilities else NO_ABILITIES)
+            + (WEIGH_EXPLORE if agent.weigh_explore else ""))
 
 
 def same_seed(a: str, b: str) -> bool:
@@ -390,7 +397,7 @@ class EvalController(Controller):
         rooms = max(a.rooms_entered, 1)
         r = {
             "seed": self.seed, "outcome": outcome, "low_level": fighter_label(a),
-            "abilities": a.abilities,
+            "abilities": a.abilities, "weigh_explore": a.weigh_explore,
             "won": self.ending, "win_rule": WIN_RULE,
             "stage_reached": self.stage,
             "floors_cleared": max(0, self.stage - 1),     # every run starts on stage 1
@@ -498,7 +505,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--arm", action="append", default=[], metavar="NAME=POLICY[+OPTION]",
                    help="repeat it: every arm plays every seed, in random order, each into its "
                         "own results dir. POLICY can be `scripted`; options: beams, "
-                        "shield, sample, no-abilities")
+                        "shield, sample, no-abilities, weigh-explore")
     p.add_argument("--port", type=int, default=S.DEFAULT_PORT)
     p.add_argument("--game", dest="port", type=game_port, default=argparse.SUPPRESS,
                    metavar=CHOICES, help="which open copy of the game (docs/several-games.md)")
@@ -506,8 +513,14 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--no-abilities", action="store_true",
                    help="no bombs, active items, cards, pills or errands (the bot before "
                         "S1-S9); with --arm, for every arm")
+    p.add_argument("--weigh-explore", action="store_true",
+                   help="see the rest of a floor only while a room is worth its health "
+                        "(agent/exploring.py), not with 3+ hearts; with --arm, give it per arm")
     add_policy_args(p)
     args = p.parse_args(argv)
+    if args.weigh_explore and (args.no_abilities or args.arm):
+        p.error("--weigh-explore is part of the abilities; with --arm write NAME=POLICY"
+                "+weigh-explore")
     if args.arm and (args.policy or args.harvest):
         p.error("--arm names its own policies: leave out --policy and --harvest")
     if args.skip_played and not args.seeds_from:
@@ -536,14 +549,16 @@ def main(argv: list[str] | None = None) -> None:
     if not args.harvest and not arms:
         out_dir = RESULTS / (stamp
                              + (f"-{combat.name}" if combat else "")
-                             + (NO_ABILITIES if args.no_abilities else ""))
+                             + (NO_ABILITIES if args.no_abilities else "")
+                             + (WEIGH_EXPLORE if args.weigh_explore else ""))
         out_dir.mkdir(parents=True, exist_ok=True)
         print(f"results -> {out_dir}")
 
     args.mode, args.out, args.delay_ms = "control", "data/eval", 0.0
     args.no_log = args.no_log or bool(args.harvest)
     agent = None if arms else AgentController("play", combat=combat,
-                                              abilities=not args.no_abilities)
+                                              abilities=not args.no_abilities,
+                                              weigh_explore=args.weigh_explore)
     serve(args, EvalController(suite, out_dir, harvest=args.harvest, agent=agent, arms=arms,
                                played=args.played))
 

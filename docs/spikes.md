@@ -799,3 +799,12 @@ changed places about 20 times under the fighter's feet.
 
 **Difficulty.** Every session looked at (53, from 12-20 on) was played on hard (`difficulty` 1), not on normal as SPEC
 M2 planned. Games 1 to 3 are on hard, so results compare with each other.
+
+## What an ordinary room holds and costs (12-25, S31)
+
+1823 ordinary rooms with a fight, first visits, in the five sessions of 12-24 and 12-25 with the strategy layer on (v25, hard; the last one was still being played).
+
+- **Holds**, per room: 0.25 keys, 0.25 bombs, 0.43 coins picked up, 0.25 half hearts of red health, 0.08 of soul. 28% of rooms had something else: a chest, card, pill, trinket or sack. Much alike on stages 1 to 6. An item in 1 of 200.
+- **Costs**, half hearts lost per room on stages 1 to 6: 0.26, 0.18, 0.40, 0.36, 0.49, 0.37. Nothing at all in about three of four. Not less with few hearts: 0.40 with 1 or 2 half hearts left, and 8 of those 50 rooms killed him; with 3 to 5, 2 of 358.
+- **The "item per 11 extra rooms" comes from special rooms**, which are errands with a price of their own. Rooms he entered after knowing boss, treasure room and shop: 174 of 423 were ordinary ones, with one item among them.
+- **Weighed against the fixed rule** (`explore_from = 6`), four of those sessions replayed, at every moment with all three known and an ordinary room left (194): both go on 122, both stop 27, only the weighing goes on 45, only the fixed rule 0. The logged run itself doesn't change in a replay, so this says what he would choose, not how it would end.

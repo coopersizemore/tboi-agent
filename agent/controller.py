@@ -27,12 +27,15 @@ class AgentController(Controller):
     HOTKEYS = {"F6": "task walk", "F7": "task fight", "F8": "task play"}
 
     def __init__(self, task: str = "play", policy: ItemPolicy | None = None, seed: int = 0,
-                 combat=None, abilities: bool = True, chooser: Chooser | None = None):
+                 combat=None, abilities: bool = True, chooser: Chooser | None = None,
+                 weigh_explore: bool = False):
         """`combat`: the low level (default: the scripted BaselineCombat; a trained
         policy is `agent.policy_combat.PolicyCombat`).
         `abilities`: use bombs, active items, cards and pills, and run errands for hearts,
         tinted rocks and secret rooms. Off in room evals, which measure the fighter.
-        `chooser`: who makes the strategic choices (default: today's rules)."""
+        `chooser`: who makes the strategic choices (default: today's rules).
+        `weigh_explore`: whether to see the rest of a floor is weighed room by room
+        (agent/exploring.py). Needs the abilities."""
         if task not in TASKS:
             raise ValueError(task)
         self.task = task
@@ -40,12 +43,14 @@ class AgentController(Controller):
         self.rng = random.Random(seed)
         self.world = World()
         self.abilities = abilities
+        self.weigh_explore = weigh_explore and abilities
         use = ItemUser() if abilities else None
         self.decider = Decider(chooser or (ValueChooser() if use else RulesChooser()))
         self.room = RoomController(self.policy, seed, combat=combat, use=use,
                                    decider=self.decider)
         self.strategy = ScriptedStrategy(self.policy.allowed_rooms,
-                                         self.policy if abilities else None, self.decider)
+                                         self.policy if abilities else None, self.decider,
+                                         weigh_explore=weigh_explore)
         self.reset()
 
     def reset(self) -> None:

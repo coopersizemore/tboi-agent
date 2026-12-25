@@ -8,6 +8,26 @@
 # this much health: more items, shorter fights (the user's view). 99 turns it off.
 explore_from = 6
 
+# With --weigh-explore the rule above gives way to a sum (agent/exploring.py, TASKS S31): one more
+# ordinary room while what it holds is worth more than what its fight costs him.
+[explore]
+# What a room holds on average that he can just take. From the ordinary rooms he fought in during
+# the strategy-layer runs of 12-24 and 12-25 (v25; 1823 rooms, all stages much alike).
+keys = 0.25
+bombs = 0.25
+coins = 0.43
+red = 0.25             # half hearts
+soul = 0.08
+other = 0.3            # points: chests, cards, pills, trinkets, sacks (28% of rooms had one)
+leads = 0.2            # points, an estimate: what it opens the way to. Of 100 extra rooms, 14
+                       # showed a curse, challenge or sacrifice room, and 29 another ordinary one
+# How often it costs him 1, 2, 3, 4 or more half hearts, on stage 1, 2, ... (stages pooled in
+# pairs, 377 to 662 rooms each). Not less with few hearts: 0.40 half hearts a room with 1-2 left.
+hurt = [[0.104, 0.040, 0.008, 0.002], [0.104, 0.040, 0.008, 0.002],
+        [0.156, 0.057, 0.012, 0.017], [0.156, 0.057, 0.012, 0.017],
+        [0.188, 0.050, 0.024, 0.013], [0.188, 0.050, 0.024, 0.013]]
+death = 15             # points the rest of the run is worth, on top of his health: a guess
+
 [curse]
 door = 1               # what the door takes each way (logs, stages 1-4); flying, only the way out
 door_deep = 2          # ... from `deep` on [VERIFY]

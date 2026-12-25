@@ -373,16 +373,23 @@ def test_results_say_whether_the_strategy_layer_was_on(tmp_path):
     path = tmp_path / "s.toml"
     path.write_text(SUITE)
     for spec, label, on in (("a=scripted", "scripted", True),
-                            ("b=scripted+no-abilities", "scripted-no-abilities", False)):
+                            ("b=scripted+no-abilities", "scripted-no-abilities", False),
+                            ("c=scripted+weigh-explore", "scripted-weigh-explore", True)):
         [arm] = make_arms([spec], "t", tmp_path)
         arm.out_dir.mkdir()
         ec = EvalController(Suite.load(path), None, arms=[arm])
         ec._record("death")
         [row] = [json.loads(x) for x in (arm.out_dir / "results.jsonl").read_text().splitlines()]
         assert (row["low_level"], row["abilities"]) == (label, on)
+        assert row["weigh_explore"] is ("weigh" in spec)
         text = (arm.out_dir / "summary.md").read_text()
         assert f"fighter (low level): {label}\n" in text
         assert f"special rooms): {'on' if on else 'off'}" in text
+
+
+def test_exploring_is_only_weighed_with_the_strategy_layer(tmp_path):
+    with pytest.raises(SystemExit, match="part of the abilities"):
+        make_arms(["a=scripted+no-abilities+weigh-explore"], "t", tmp_path)
 
 
 def test_runs_with_and_without_the_layer_are_not_pooled():

@@ -46,6 +46,7 @@ from agent.bombing import (
     tinted_rocks,
     walk_field,
 )
+from agent.exploring import Exploring
 from agent.loot import Loot
 from agent.machines import Machines
 from agent.room_controller import RED_VALUE, Goal, ItemPolicy
@@ -112,9 +113,11 @@ JOBS = ("bomb", "open", "unlock", "reach", "play", "tap")        # goals that ar
 
 class ScriptedStrategy:
     def __init__(self, allowed_rooms: frozenset[int], policy: ItemPolicy | None = None,
-                 decider: Decider | None = None) -> None:
+                 decider: Decider | None = None, weigh_explore: bool = False) -> None:
         """`policy` turns the errands on: it says which hearts are worth fetching.
-        `decider`: who picks from the menu (default: today's rules)."""
+        `decider`: who picks from the menu (default: today's rules).
+        `weigh_explore`: see the rest of a floor as long as a room is worth its health
+        (agent/exploring.py), not from a fixed health on."""
         self.decider = decider or Decider(RulesChooser())
         self.allowed = allowed_rooms
         self.policy = policy
@@ -122,6 +125,8 @@ class ScriptedStrategy:
         self.loot = None if policy is None else Loot(self.shopping)
         self.rooms = None if policy is None else Rooms()
         self.machines = None if policy is None else Machines(self.shopping, self.rooms.conf)
+        self.exploring = (None if policy is None or not weigh_explore
+                          else Exploring(self.rooms.conf["explore"], self.loot))
         self.reset()
 
     def reset(self) -> None:
@@ -153,6 +158,8 @@ class ScriptedStrategy:
         self.trip: tuple[str, int] | None = None     # the one being made
         self.bombing: Goal | None = None             # what is being bombed or opened (JOBS)
         self._had = (0, 0)                           # hearts, bombs when that was chosen
+        self._weighed: tuple | None = None           # (what it depends on, (gain, cost)) of one
+        #                                              more room
         self._cache: tuple | None = None             # (what the errands depend on, errands)
 
     # ------------------------------------------------------------------ interface
@@ -190,8 +197,7 @@ class ScriptedStrategy:
                 and bool(int(world.room.get("curses", 0)) & CURSE_OF_LABYRINTH)),
             "secret_tries": len(self.walls - self.super_walls),
             "super_tries": len(self.super_walls),
-            "explore_all": (self.rooms is not None and world.stage <= LAST_TREASURE_STAGE
-                            and self.rooms.explore_all(stats))}
+            **self._explore_all(world)}
         way = options[way_through(state, options)[0]]
         if (way.skill != "wait" or not world.room_clear or not self.blacklist
                 or world.room_type == ROOM_BOSS and not waited):
@@ -237,6 +243,31 @@ class ScriptedStrategy:
                 self._had = state["hearts"], state["bombs"]
         # The plan may be a cached one: never hand it out to be changed.
         return replace(chosen.plan, hearts=phase if self.policy is not None else "leave")
+
+    def _explore_all(self, world: World) -> dict:
+        """See the rest of the floor before the boss? With the reasons, if they were weighed."""
+        if self.rooms is None or world.stage > LAST_TREASURE_STAGE:
+            return {"explore_all": False}
+        if self.exploring is None:
+            return {"explore_all": self.rooms.explore_all(world.stats)}
+        # Asked again after each room, and when his health or pockets change; not in a fight, nor
+        # because the hearts lying about look different from another room.
+        s = world.stats
+        key = (sum(m.visited for m in world.floor.rooms.values()), bombs_held(s), keys_held(s),
+               *(s.get(k) for k in ("hearts", "max_hearts", "soul", "bone", "coins")))
+        settled = world.room_clear and world.grid_ok
+        if self._weighed is None or self._weighed[0] != key and settled:
+            around = self._around(world, [world.room_id, *self._bfs(world)[0]]) if settled else 0
+            self._weighed = key if settled else None, self.exploring.weigh(world, around)
+        gain, cost = self._weighed[1]
+        return {"explore_all": gain > cost, "room_gain": gain, "room_cost": cost}
+
+    def _around(self, world: World, rooms: list[int]) -> int:
+        """Half hearts of red health lying in these rooms. Not behind a curse room's door: that
+        costs health again."""
+        return sum(RED_VALUE[pk.sub] for r in rooms
+                   if r == world.room_id or world.floor.rooms[r].type != ROOM_CURSE
+                   for pk in self._red(world, r))
 
     # ------------------------------------------------------------------ the menu
 
@@ -364,7 +395,7 @@ class ScriptedStrategy:
             rooms = [here, *sorted(first_hop, key=lambda r: (dist[r], r))]
             # Back through a curse room's door for something left there: it costs health again.
             near = [r for r in rooms if r == here or world.floor.rooms[r].type != ROOM_CURSE]
-            around = sum(sum(RED_VALUE[pk.sub] for pk in self._red(world, r)) for r in near)
+            around = self._around(world, near)
             bombs = bombs_held(s) if world.can_press else 0
             found = [*self._hearts(world, near, first_hop, dist, phase),
                      *self._shops(world, near, first_hop, dist, phase),

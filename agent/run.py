@@ -48,14 +48,20 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--no-abilities", action="store_true",
                    help="no bombs, active items, cards, pills or errands")
+    p.add_argument("--weigh-explore", action="store_true",
+                   help="see the rest of a floor only while a room is worth its health "
+                        "(agent/exploring.py), not with 3+ hearts")
     add_policy_args(p)
     args = p.parse_args(argv)
+    if args.weigh_explore and args.no_abilities:
+        p.error("--weigh-explore is part of the abilities")
     args.delay_ms = 0.0
     if args.out is None:
         args.out = "data/takeover" if args.takeover else "data/agent"
     serve(args, AgentController(args.task, seed=args.seed,
                                 combat=combat_from_args(args, args.seed),
-                                abilities=not args.no_abilities),
+                                abilities=not args.no_abilities,
+                                weigh_explore=args.weigh_explore),
           guard_seeds=eval_seeds() if args.takeover else None)
 
 

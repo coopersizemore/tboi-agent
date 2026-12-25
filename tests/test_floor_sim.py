@@ -25,3 +25,10 @@ def test_he_gets_down_if_there_is_a_way(floor):
     f = Floor(floor[0], abilities=floor[1], late=floor[2], teleports=floor[3])
     went_wrong = walk(f)
     assert not went_wrong, "\n".join([f.name, went_wrong, *f.log[-12:]])
+
+
+@pytest.mark.parametrize("seed", range(400, 416))
+def test_he_gets_down_when_he_weighs_exploring(seed):
+    f = Floor(seed, weigh=True)
+    went_wrong = walk(f)
+    assert not went_wrong, "\n".join([f.name, went_wrong, *f.log[-12:]])
