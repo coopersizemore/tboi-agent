@@ -18,6 +18,7 @@
 [limits]
 unknown = 4           # an item he can't see (Curse of the Blind, "?" pedestals)
 reroll_below = 4      # with a D6 or the like ready: reroll what is worth less than this
+spin_gain = 3         # Spindown Dice: pressed when the pedestals here gain this much in all
 swap_margin = 2       # an active must be worth this much more than the one he holds
 take_from = 1         # leave anything worth less
 
@@ -446,7 +447,7 @@ low_health = 4
 419 = [2, "escape", "a room not seen yet: out of boss challenge rooms with the item"]  # TELEPORT_20
 420 = [2, "movement", "needs walking in circles"]  # BLACK_POWDER
 421 = [1, "", "short range; never pressed"]  # KIDNEY_BEAN
-422 = [1, "heal", "takes back a room that went badly; needs a rule (TASKS S15)"]  # GLOWING_HOUR_GLASS
+422 = [6, "rewind", "takes back a fight that nearly killed him, up to three a floor"]  # GLOWING_HOUR_GLASS
 423 = [5, "defense", "halo that hurts and reflects some shots"]  # CIRCLE_OF_PROTECTION
 424 = [4, "economy", "sacks instead of pickups"]  # SACK_HEAD
 425 = [3, "defense", "cone that slows"]  # NIGHT_LIGHT
@@ -739,7 +740,7 @@ low_health = 4
 720 = [1, "economy", "pickups by charge; never pressed"]  # EVERYTHING_JAR
 721 = [0, "risky", "on the blocklist: glitched items"]  # TMTRAINER
 722 = [1, "defense", "chains one enemy; never pressed"]  # ANIMA_SOLA
-723 = [1, "reroll", "turns an item into the one before it by number; strong with a list of good targets (TASKS S15)"]  # SPINDOWN_DICE
+723 = [5, "reroll", "the item before it by number, known beforehand; 1 logged pedestal in 5 gains 3 or more"]  # SPINDOWN_DICE
 724 = [5, "health", "hearts lost can be picked up again"]  # HYPERCOAGULATION
 725 = [2, "risky", "puddles around him"]  # IBS
 726 = [3, "damage", "sneeze on a double tap"]  # HEMOPTYSIS

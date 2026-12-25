@@ -45,6 +45,8 @@ class UseRules:
     library: frozenset[int]                   # actives to use up in a library
     not_bosses: frozenset[int]                # actives that do nothing to bosses
     no_actives: frozenset[int]                # actives that must not swallow another active
+    rewind: dict[str, int]                    # lost, left, per_floor: see use.toml [rewind]
+    locked: frozenset[int]                    # items Spindown Dice skips
     low_health: int = 4
     blast_range: float = 120.0
     tough_cost: float = 0.75
@@ -65,6 +67,7 @@ class UseRules:
                    frozenset(c["library"]["actives"]),
                    frozenset(c["not_bosses"]["actives"]),
                    frozenset(c["pedestals"]["no_actives"]),
+                   c["rewind"], frozenset(c["spindown"]["locked"]),
                    **c["limits"])
 
     def can_escape(self, s: dict) -> bool:
@@ -90,10 +93,44 @@ class ItemUser:
     pending: dict[str, _Try] = field(default_factory=dict)          # button -> last press
     given_up: set[tuple] = field(default_factory=set)
     used: list[tuple[str, int, str]] = field(default_factory=list)   # (button, id, why)
+    entry: dict = field(default_factory=dict)          # the player as he came into the room
+    rewinds: dict[int, int] = field(default_factory=dict)           # stage -> times rewound
+    last_rewound: tuple[int, int] | None = None        # (stage, room) of the last rewind
+    rewinding: tuple[int, int, int] | None = None      # (stage, room, step) just rewound from
 
-    def new_room(self) -> None:
+    def new_room(self, world: World | None = None) -> None:
         self.pending.clear()
         self.given_up.clear()
+        self.entry = {} if world is None else dict(world.stats)
+
+    def new_run(self) -> None:
+        self.new_room()
+        self.used.clear()
+        self.rewinds.clear()
+        self.last_rewound = self.rewinding = None
+
+    def rewound_from(self, world: World, step: int) -> None:
+        """He pressed to take this room back. Counted now, whether or not it works."""
+        self.rewinds[world.stage] = self.rewinds.get(world.stage, 0) + 1
+        self.last_rewound = world.stage, world.room_id
+        self.rewinding = world.stage, world.room_id, step
+
+    def _rewind_due(self, world: World) -> bool:
+        rule, now, then = self.rules.rewind, world.stats, self.entry
+        return (bool(then)
+                and health(now) <= rule["left"] and health(then) - health(now) >= rule["lost"]
+                and self.rewinds.get(world.stage, 0) < rule["per_floor"]
+                and self.last_rewound != (world.stage, world.room_id)
+                and not any(int(now.get(k, 0)) > int(then.get(k, 0))      # worth keeping
+                            for k in ("n_items", "max_hearts", "golden_key", "golden_bomb")))
+
+    def spinner(self, world: World, step: int) -> tuple[str, tuple] | None:
+        """(button, what is held) if he could press Spindown Dice now."""
+        a = self._active(world.stats)
+        if (world.can_press and a is not None and a[0] in self.rules.actives["spindown"]
+                and not self._spent("item", a, step)):
+            return "item", a
+        return None
 
     # ------------------------------------------------------------------ main
 
@@ -126,7 +163,9 @@ class ItemUser:
 
     @staticmethod
     def _listed(table: dict[str, frozenset[int]]) -> frozenset[int]:
-        return frozenset().union(*(ids for why, ids in table.items() if why != "reroll"))
+        chosen_per_pedestal = ("reroll", "spindown")
+        return frozenset().union(*(ids for why, ids in table.items()
+                                   if why not in chosen_per_pedestal))
 
     def reroller(self, world: World, step: int) -> tuple[str, tuple] | None:
         """(button, what is held) that would reroll the pedestals here."""
@@ -216,6 +255,8 @@ class ItemUser:
     def _active_why(self, world, fighting, blocked, to_boss, swap) -> str | None:
         item, on, s = int(world.stats["active"]), self.rules.actives, world.stats
         if fighting:
+            if item in on["rewind"]:
+                return "rewind" if self._rewind_due(world) else None
             if item in on["escape"] and self._get_out(world):
                 return "escape"
             if (item in on["any_fight"] and world.targets

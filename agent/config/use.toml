@@ -22,6 +22,13 @@ reroll = [
   477,  # VOID: two stat boosts per passive item it swallows (see [pedestals])
   706,  # ABYSS: a locust per item
 ]
+# Spindown Dice: turns every pedestal in the room, priced ones too, into the item with the next
+# lower id. Known beforehand, so it is pressed only when that gains spin_gain points over the
+# whole room (item_values.toml; agent/spindown.py).
+spindown = [723]
+# Glowing Hourglass: takes back the room he is in and puts him in the one before. In a fight that
+# has cost him badly, see [rewind].
+rewind = [422]
 # Room-wide effects that need no aiming: in tough fights.
 fight = [
   34,   # BOOK_OF_BELIAL: +damage
@@ -158,6 +165,19 @@ actives = [78]                # BOOK_OF_REVELATIONS: a soul heart
 # Only normal enemies count towards a tough fight for these: they do nothing to bosses.
 [not_bosses]
 actives = [291]               # FLUSH
+
+# When the `rewind` actives are used (half hearts of every kind): he lost `lost` or more in this
+# room and has `left` or fewer, and nothing the room gave is worth keeping. Never in the same
+# room twice in a row. The game rewinds three times a floor [VERIFY]; after that the Glowing
+# Hourglass only slows enemies.
+[rewind]
+lost = 3
+left = 2
+per_floor = 3
+
+# Items the save hasn't unlocked: Spindown Dice skips them. None known [VERIFY, TASKS H15].
+[spindown]
+locked = []
 
 # Void also swallows actives, and then sets all of them off at every use (Kamikaze, Plan C). So
 # it waits while one lies here, or an item he can't see.

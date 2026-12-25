@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import copy
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -257,6 +257,12 @@ class FloorMap:
     ways: set[tuple[int, int]] = field(default_factory=set)      # (secret room, room next to it)
     #                                                              with the wall between them open
 
+    def copy(self) -> FloorMap:
+        """As it is now; later changes don't touch it (views are never edited)."""
+        rooms = {k: replace(r, doors=dict(r.doors), locked=set(r.locked),
+                            entries=set(r.entries)) for k, r in self.rooms.items()}
+        return FloorMap(self.stage, rooms, set(self.opened), set(self.ways))
+
     def reset(self, stage: int) -> None:
         self.stage = stage
         self.rooms.clear()
@@ -347,6 +353,9 @@ class World:
         self.raw: dict = {}
         self.kills = 0                # enemies that died here since he came in
         self._alive: tuple[int, int] | None = None      # room, active enemies last step
+        # (room, the floor map before he came in): this room's, and the one he was in before
+        self._entry: tuple[int, FloorMap] | None = None
+        self._left: tuple[int, FloorMap] | None = None
 
     def reset(self) -> None:
         self.grid = None
@@ -354,6 +363,20 @@ class World:
         self.spike_clock = None
         self.floor = FloorMap()
         self.kills, self._alive = 0, None
+        self._entry = self._left = None
+
+    def rewind(self, room: int) -> None:
+        """Glowing Hourglass took back `room` and put him here: the floor is as before he
+        went in there."""
+        if self._left is None or self._left[0] != room:
+            return
+        self.floor = self._left[1].copy()
+        self._note()
+
+    def _note(self) -> None:
+        self.floor.note_room(self.room_id, self.room_type, self.room_clear, self.doors)
+        if self.grid_ok:
+            self.floor.note_view(self)
 
     def update(self, raw: dict) -> None:
         self.raw = raw
@@ -367,9 +390,10 @@ class World:
         stage = int(room.get("stage", 0))
         if stage != self.floor.stage:
             self.floor.reset(stage)
-        self.floor.note_room(self.room_id, self.room_type, self.room_clear, self.doors)
-        if self.grid_ok:
-            self.floor.note_view(self)
+            self._entry = self._left = None
+        if self._entry is None or self._entry[0] != self.room_id:
+            self._left, self._entry = self._entry, (self.room_id, self.floor.copy())
+        self._note()
         self._count_kills()
 
     def _count_kills(self) -> None:
@@ -387,6 +411,7 @@ class World:
         which are replaced and never edited (except the spike mask, kept as it was)."""
         out = copy.copy(self)
         out.floor = FloorMap(self.floor.stage)
+        out._entry = out._left = None             # or every view would keep older floors
         if self.spike_clock is not None:
             out.grid = copy.copy(self.grid)
         return out
