@@ -91,8 +91,8 @@ def candidates(floor: FloorMap) -> list[Candidate]:
 def supers(floor: FloorMap) -> list[Candidate]:
     """Cells a super secret room could be in, likeliest first.
 
-    In 265 logged floors it always touched one room only, an ordinary one, and mostly lay near
-    the boss room: the first guess was right 49% of the time, the second 26%, the third 13%
+    On 237 of 265 logged floors it touched one room only, always an ordinary one, and it mostly
+    lay near the boss room: the first guess was right 49% of the time, the second 26%, the third 13%
     (the same on both halves of the floors). Empty until the boss room is known."""
     boss = [c for m in floor.rooms.values() if m.type == ROOM_BOSS for c in m.cells]
     if not boss:
