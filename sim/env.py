@@ -127,6 +127,11 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = N
     kx = jax.random.split(jax.random.fold_in(key, 4), 12)
     boss = jax.random.uniform(kx[0], (E,)) < cfg.boss_prob
     champ = jax.random.uniform(kx[1], (E,)) < cfg.champion_prob
+    boss_room = jnp.bool_(False)
+    if cfg.boss_companion_probs:              # v1.19: a boss room holds fewer enemies
+        boss_room = (boss & alive).any()
+        alive, boss, champ = _boss_room(boss_room, alive, boss, champ,
+                                        jax.random.fold_in(key, 50), cfg)
     hp = hp * jnp.where(boss, _uniform(kx[2], cfg.boss_hp_mult, (E,)), 1.0)
     kq = jax.random.split(jax.random.fold_in(key, 10), 8)
     radius = jnp.where(boss, _uniform(kq[0], cfg.boss_radius, (E,)),
@@ -188,6 +193,8 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = N
     guard = jnp.where(host, C.GUARD_NEAR, guard)
     # Nobody can walk up to a stranded one to open it.
     guard = jnp.where(stranded & (guard == C.GUARD_NEAR), C.GUARD_TIMED, guard)
+    # A boss room's bosses can be killed: nothing else may be there to make the room count.
+    guard = jnp.where(boss_room & boss & (guard == C.GUARD_NEVER), C.GUARD_NONE, guard)
     gopen = _uniform(kg[4], cfg.guard_open, (E,))
     gclosed = _uniform(kg[5], cfg.guard_closed, (E,))
     open0 = (guard == C.GUARD_TIMED) & (jax.random.uniform(kg[6], (E,)) < 0.5)
@@ -309,6 +316,11 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = N
     max_hearts = jnp.maximum(hearts + 2 * jax.random.randint(ks[14], (), 0, 3), 2)
     max_hearts = max_hearts + (max_hearts % 2)
 
+    proj_speed = _uniform(jax.random.fold_in(key, 2), cfg.proj_speed, (E,))
+    if cfg.boss_proj_speed:
+        proj_speed = jnp.where(boss, _uniform(jax.random.fold_in(key, 51), cfg.boss_proj_speed,
+                                              (E,)), proj_speed)
+
     P, T = C.P_MAX, C.T_MAX
     z2 = lambda k: jnp.zeros((k, 2), F32)  # noqa: E731
     state = State(
@@ -336,7 +348,7 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = N
         en_radius=radius,
         en_hp=hp, en_max_hp=hp, en_speed=speed, en_flying=flying,
         en_timer=timer, en_period=period, en_telegraph=telegraph,
-        en_proj_speed=_uniform(jax.random.fold_in(key, 2), cfg.proj_speed, (E,)),
+        en_proj_speed=proj_speed,
         en_hop_left=jnp.zeros(E, F32),
         en_hop_dur=hop_dur, en_hop_range=hop_range, en_aim_err=aim_err,
         en_ghost=(hopper & (jax.random.uniform(kh[4], (E,)) < cfg.hop_ghost_prob)) | slams,
@@ -369,6 +381,8 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = N
         en_tdir=z2(E), en_beams=beams,
         en_cling=jnp.where(cling, side, -1).astype(jnp.int32), en_crawl=crawl,
         en_lob=jnp.zeros(E, bool),
+        en_split=jnp.zeros(E, jnp.int32), en_child_hp=jnp.zeros(E, F32),
+        en_spawn_gap=jnp.zeros(E, F32), en_spawn_t=jnp.zeros(E, F32),
         en_proc=(shooter_a | armed) & ~trig & jax.random.bernoulli(
             jax.random.fold_in(key, 27), jnp.where(boss, cfg.proc_boss_prob, cfg.proc_prob)),
         lz_alive=jnp.zeros(LM, bool), lz_pos=z2(LM), lz_ang=jnp.zeros(LM, F32),
@@ -395,6 +409,8 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = N
     if _lobs(cfg):
         state = _lobbers(state, jax.random.fold_in(key, 32), cfg)
     state = _link_up(state, jax.random.fold_in(key, 15), cfg)
+    if _offspringing(cfg):
+        state = _breeders(state, jax.random.fold_in(key, 52), cfg)
     if prev is not None:
         state = _carry_player(state, prev, carry, jax.random.fold_in(key, 31), cfg)
     path, pdist = path_hint(state)
@@ -417,6 +433,49 @@ def _lobbers(s: State, key, cfg) -> State:
         en_lob=lob, en_n_shots=jnp.where(lob, 1, s.en_n_shots), en_ring=s.en_ring & ~lob,
         en_proc=s.en_proc & ~lob,
         en_proj_speed=jnp.where(lob, _uniform(k[1], cfg.lob_speed, (C.E_MAX,)), s.en_proj_speed))
+
+
+def _boss_room(room, alive, boss, champ, key, cfg):
+    """Where `room`: the first slots are its bosses, the next ones its other enemies, the
+    rest empty. -> (alive, boss, champion)."""
+    k = jax.random.split(key, 2)
+    pick = lambda kk, p: jax.random.categorical(kk, jnp.log(jnp.array(p, F32)))  # noqa: E731
+    nb = 1 + pick(k[0], cfg.boss_count_probs or (1.0,))
+    most = max(cfg.n_enemies[1], 1)
+    nb = jnp.minimum(nb, most)
+    total = jnp.minimum(nb + pick(k[1], cfg.boss_companion_probs), min(most, C.E_MAX))
+    idx = jnp.arange(C.E_MAX)
+    return (jnp.where(room, idx < total, alive), jnp.where(room, idx < nb, boss),
+            champ & ~(room & (idx < nb)))
+
+
+def _offspringing(cfg: C.SimConfig) -> bool:
+    """Are there splitters or spawners at all? Known when compiling: off costs nothing."""
+    return cfg.split_room_prob > 0 or cfg.spawner_prob > 0
+
+
+def _breeders(s: State, key, cfg) -> State:
+    """Make some non-boss enemies leave children when they die, and some put them out."""
+    E = C.E_MAX
+    k = jax.random.split(key, 8)
+    plain = s.en_alive & ~s.en_boss & (s.en_link == C.LINK_NONE) & (s.en_cling < 0)
+    kill = plain & (s.en_guard != C.GUARD_NEVER)
+    split = (kill & (jax.random.uniform(k[0], ()) < cfg.split_room_prob)
+             & (jax.random.uniform(k[1], (E,)) < cfg.split_prob))
+    n = 1 + jax.random.categorical(
+        k[2], jnp.log(jnp.array(cfg.split_children_probs, F32)), shape=(E,))
+    n = jnp.where(split, n, 0).astype(jnp.int32)
+    spawner = plain & ~split & (jax.random.uniform(k[3], (E,)) < cfg.spawner_prob)
+    gap = jnp.where(spawner, _uniform(k[4], cfg.spawn_period, (E,)), 0.0)
+    total = jax.random.randint(k[5], (E,), cfg.spawn_total[0], cfg.spawn_total[1] + 1)
+    hp = jnp.where(split, jnp.maximum(s.en_max_hp * _uniform(k[6], cfg.split_hp, (E,)), 1.0),
+                   _uniform(k[7], cfg.minion_hp, (E,)))
+    # A splitter's children count in the reward's scale from the start; spawned ones, like
+    # a boss's minions, don't.
+    return s._replace(
+        en_split=n, en_child_hp=hp, en_spawn_gap=gap, en_spawn_t=gap,
+        en_summons=jnp.where(spawner, total, s.en_summons).astype(jnp.int32),
+        room_hp=s.room_hp + jnp.sum(n * hp))
 
 
 def _cycling_spikes(tiles, key, cfg):
@@ -1103,11 +1162,18 @@ def _summon(s: State, summon, key, cfg) -> State:
                       _uniform(k[4], cfg.chaser_speed, (E,)))
     hp = _uniform(k[5], cfg.minion_hp, (E,))
     radius = _uniform(jax.random.fold_in(key, 1), cfg.minion_radius, (E,))
+    spent = (jnp.arange(E) == who) * put.sum()
+    s = s._replace(en_summons=s.en_summons - spent.astype(jnp.int32))
+    return _place(s, put, pos, flying, speed, hp, radius)
+
+
+def _place(s: State, put, pos, flying, speed, hp, radius) -> State:
+    """New flies (where `flying`) and chasers in the slots `put` (E,)."""
+    E = C.E_MAX
     w = lambda new, old: jnp.where(put.reshape((E,) + (1,) * (old.ndim - 1)), new, old)  # noqa: E731
     i32 = lambda v: jnp.full(E, v, jnp.int32)  # noqa: E731
     f = lambda v: jnp.full(E, v, F32)  # noqa: E731
     b = lambda v: jnp.full(E, v, bool)  # noqa: E731
-    spent = (jnp.arange(E) == who) * put.sum()
     return s._replace(
         en_alive=s.en_alive | put,
         en_arch=w(jnp.where(flying, C.ARCH_FLY, C.ARCH_CHASER).astype(jnp.int32), s.en_arch),
@@ -1129,9 +1195,41 @@ def _summon(s: State, summon, key, cfg) -> State:
         en_trig=w(b(False), s.en_trig), en_wind=w(f(0.0), s.en_wind),
         en_hold=w(f(0.0), s.en_hold), en_cling=w(i32(-1), s.en_cling),
         en_crawl=w(b(False), s.en_crawl),
-        en_summons=w(i32(0), s.en_summons - spent.astype(jnp.int32)),
+        en_summons=w(i32(0), s.en_summons),
+        en_split=w(i32(0), s.en_split), en_spawn_gap=w(f(0.0), s.en_spawn_gap),
         en_code=w(i32(-1), s.en_code), en_born=w(i32(s.frame), s.en_born),
     )
+
+
+def _offspring(s: State, dead: State, died, key, cfg) -> State:
+    """The children of the splitters that just died (`died`, their values in `dead`) and of
+    the spawners whose time came, into free slots; the ones that don't fit are skipped."""
+    E = C.E_MAX
+    k = jax.random.split(key, 6)
+    spawner = s.en_alive & (s.en_spawn_gap > 0) & (s.en_summons > 0) & ~s.en_under
+    t = jnp.where(spawner, s.en_spawn_t - 1.0, s.en_spawn_t)
+    fire = spawner & (t <= 0)
+    batch = jax.random.randint(k[0], (E,), cfg.spawn_batch[0], cfg.spawn_batch[1] + 1)
+    out = jnp.where(fire, jnp.minimum(batch, s.en_summons), 0)
+    s = s._replace(en_spawn_t=jnp.where(fire, s.en_spawn_gap, t),
+                   en_summons=(s.en_summons - out).astype(jnp.int32))
+    split = jnp.where(died, dead.en_split, 0)
+    n = split + out                                   # a dead enemy puts out nothing
+    pick = lambda a, b: jnp.where(died.reshape((E,) + (1,) * (a.ndim - 1)), a, b)  # noqa: E731
+    at, up = pick(dead.en_pos, s.en_pos), pick(dead.en_flying, s.en_flying)
+    big, hp = pick(dead.en_radius, s.en_radius), pick(dead.en_child_hp, s.en_child_hp)
+    free = ~s.en_alive
+    rank = jnp.cumsum(free) - 1
+    upto = jnp.cumsum(n)
+    put = free & (rank < upto[-1])
+    who = jnp.clip(jnp.searchsorted(upto, rank, side="right"), 0, E - 1)    # its parent
+    pos = at[who] + jax.random.uniform(k[1], (E, 2), F32, -1.0, 1.0) * big[who][:, None] * 0.5
+    # A flying parent (maybe over a pit) only puts out flies.
+    flying = (jax.random.uniform(k[2], (E,)) < cfg.minion_fly_prob) | up[who]
+    speed = jnp.where(flying, _uniform(k[3], cfg.fly_speed, (E,)),
+                      _uniform(k[4], cfg.chaser_speed, (E,)))
+    radius = _uniform(k[5], cfg.minion_radius, (E,))
+    return _place(s, put, pos, flying, speed, hp[who], radius)
 
 
 def _spawn_projectiles(s: State, fire, aim, key, cfg, force_ring=None):
@@ -1338,6 +1436,7 @@ def _update(s: State, move, shoot, key, cfg, field):
     s, aimless = _player_fire(s, shoot, cfg)
     alive0 = s.en_alive
     s, dealt, blocked, boom_t = _tears(s, shot, cfg)
+    hurt = s                        # the dead still in their slots, for what they leave
     # Exploding enemies killed by this update's tears go off where they died.
     died = alive0 & ~s.en_alive & s.en_explode
     boom_e = (died & (jnp.linalg.norm(s.en_pos - s.pl_pos, axis=-1) < C.BOMB_RADIUS)).any()
@@ -1350,6 +1449,8 @@ def _update(s: State, move, shoot, key, cfg, field):
     boom_dmg = jnp.maximum(boom_dmg, jnp.maximum((boom_e | boom_p).astype(jnp.int32),
                                                  boom_t * cfg.explosive_damage))
     s, hit = _player_damage(s, boom_e | boom_b | boom_t | boom_p, boom_dmg)
+    if _offspringing(cfg):          # after the damage: they can't touch him before he sees them
+        s = _offspring(s, hurt, alive0 & ~hurt.en_alive, jax.random.fold_in(key, 53), cfg)
     return s._replace(frame=s.frame + 1), dealt, hit, blocked, aimless
 
 
@@ -1378,6 +1479,8 @@ def step(state: State, action: jax.Array, key: jax.Array, cfg: C.SimConfig = DEF
     span = cfg.progress_far - cfg.progress_near
     phi = lambda d: -jnp.clip(d - cfg.progress_near, 0.0, span)  # noqa: E731
     steady = ((state.en_alive == s.en_alive).all() & (state.pl_pdist < pathing.FAR)
+              # ... or takes the slot of one that left it children
+              & ((state.en_born == s.en_born).all() if _offspringing(cfg) else True)
               & (pdist < pathing.FAR))
     progress = jnp.where(steady, phi(pdist) - phi(state.pl_pdist), 0.0)
     # Standoff: too long since anything was hurt, though something could have been.

@@ -39,6 +39,7 @@ def assert_parity(state, obs, where="", encoder=None):
     enc, info = (encoder or Encoder()).encode(raw, (int(state.prev_move), int(state.prev_shoot)))
     assert not info.grid_missing
     info.jumping = int(enc["enemies"][:, S.ENEMY_FEATURES.index("jumping")].sum())
+    info.n_alive = len(raw["npcs"])
     info.n_lasers, info.n_bombs = len(raw["lasers"]), len(raw["bombs"])
     info.n_exploders = sum((n["type"], n["var"]) in S.EXPLODING_ENEMIES for n in raw["npcs"])
     info.n_segments = sum(bool(n.get("segment")) for n in raw["npcs"])
@@ -175,6 +176,14 @@ def test_parity_hoppers_in_the_air():
                       hop_rest=(2.0, 6.0))
     infos = rollout(cfg, n_envs=16, n_steps=40, seed=11, check_every=3)
     assert sum(i.jumping for i in infos) > 20
+
+
+def test_parity_spawned_enemies():
+    # v1.19: children put out during the fight are new enemies to the encoder.
+    cfg = C.SimConfig(n_enemies=(2, 4), spawner_prob=1.0, spawn_period=(4.0, 10.0),
+                      split_room_prob=1.0, split_prob=0.5)
+    infos = rollout(cfg, n_envs=16, n_steps=40, seed=17, check_every=4)
+    assert max(i.n_alive for i in infos) > 6
 
 
 @pytest.mark.parametrize("tile", [(1, 1), (13, 1), (1, 7), (13, 7), (7, 4)])

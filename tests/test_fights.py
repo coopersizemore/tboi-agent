@@ -114,3 +114,22 @@ def test_compare_prints_both_sides(tmp_path, capsys):
     assert "| measure | logged | sim |" in out and "| tears_room | 3 / 3 / 3 | 3 / 3 / 3 |" in out
     with pytest.raises(SystemExit):
         F.main([])
+
+
+def test_late_enemies_are_told_apart_and_companions_and_boss_shots_counted():
+    old = lambda i, x, **kw: npc(x, age=50 + 2 * i, **kw)  # noqa: E731
+    boss = lambda i: old(i, 300.0, boss=True, type=20)  # noqa: E731
+    steps = [obs(2 * i, [boss(i), old(i, 100.0), old(i, -200.0)]) for i in range(20)]
+    # The one at 100 dies and two turn up there; another appears beside the one at -200.
+    kids = [npc(90.0, type=18), npc(110.0, type=18)]
+    for i in range(20, 30):
+        young = [k | {"age": 2 * (i - 20)} for k in kids]
+        born = [npc(-240.0, type=85, age=2 * (i - 20))]
+        steps.append(obs(2 * i, [boss(i), old(i, -200.0), *young, *born],
+                         [shot(290.0 - 16 * (i - 28), -8.0, spawner=20)] if i >= 28 else []))
+    f, = record(*steps)
+    assert [F.origin(f, i) for i in range(6)] == [None, None, None, "death", "death", "living"]
+    m = F.measure([f])
+    assert m["beside_boss_mean"] == 2.0 and m["beside_boss_none"] == 0.0
+    assert m["late_from_death"] == pytest.approx(2 / 6, abs=1e-3)
+    assert m["boss_shot_speed"] == [8.0, 8.0, 8.0] and m["other_shot_speed"] is None

@@ -29,6 +29,9 @@ from bridge.encode import ENTITY_FIREPLACE
 ATTACK_STATES = range(7, 13)    # NpcState STOMP, ATTACK..ATTACK5: the encoder's `attacking`
 HARMLESS = 1 << 31              # ProjectileFlags CANT_HIT_PLAYER
 LATE = 30                       # updates into the fight: an enemy seen first after that is new
+BORN = 4                        # updates old at most when first seen: it was just put there
+DIED_GAP, DIED_NEAR = 20, 60.0  # a new one this soon and this near where one died is its child
+SPAWN_NEAR = 80.0               # else one this near a living enemy was put out by it
 FAST, DASH = 6.0, 13.0          # the sim's bosses dash at 6 to 13
 SHORT_WARNING = 10              # updates; the sim's shortest telegraph
 MERGE = 6                       # shots at most this many updates apart are one volley
@@ -51,7 +54,8 @@ class Recorder:
         f, self.cur = self.cur, None
         if f and f["steps"] > 3:
             f["outcome"] = outcome
-            f["tracks"] = [{k: v for k, v in t.items() if k != "at"} for t in f["tracks"]]
+            f["tracks"] = [{k: v for k, v in t.items() if k != "at"}
+                           | {"last": (t["at"]["x"], t["at"]["y"])} for t in f["tracks"]]
             self.fights.append(f)
         if outcome:
             self.prev = None
@@ -95,6 +99,7 @@ class Recorder:
                 t = {"kind": kind, "born": born, "first": fr, "boss": bool(n.get("boss")),
                      "segment": bool(n.get("segment")), "hp": float(n["max_hp"]),
                      "size": float(n["size"]), "start_dist": _dist(n, p),
+                     "where": (n["x"], n["y"]), "age": fr - born,
                      "speed": [], "solid": [], "hurtable": False, "attack": None, "warned": None,
                      "volleys": []}
                 f["tracks"].append(t)
@@ -223,6 +228,22 @@ def dashes(t: dict) -> list[tuple[float, int]]:
     return out
 
 
+def origin(f: dict, i: int) -> str | None:
+    """Where the late enemy `i` of fight `f` came from: "death" (put where one had just
+    died), "living" (put out beside a living one), None (not late, older, or neither)."""
+    t = f["tracks"][i]
+    if t["first"] - f["start"] <= LATE or t["age"] > BORN:
+        return None
+    others = [u for j, u in enumerate(f["tracks"]) if j != i]
+    if any(0 <= t["first"] - u["seen"] <= DIED_GAP and u["first"] < t["first"] - BORN
+           and u["seen"] < f["end"] and math.dist(u["last"], t["where"]) < DIED_NEAR
+           for u in others):
+        return "death"
+    near = [math.dist(u["last"], t["where"]) for u in others
+            if u["first"] < t["first"] <= u["seen"]]
+    return "living" if near and min(near) < SPAWN_NEAR else None
+
+
 def measure(fights: list[dict]) -> dict:
     """Lists are p10, p50, p90; the rest are means or shares (0-1). None: nothing to measure."""
     if not fights:
@@ -237,6 +258,13 @@ def measure(fights: list[dict]) -> dict:
     speed = np.array([v for _, t in tracks for v, ok in zip(t["speed"], t["solid"], strict=True)
                       if ok])
     late = [t["first"] - f["start"] > LATE for f, t in tracks]
+    came = [origin(f, i) for f in fights for i in range(len(f["tracks"]))]
+    # At the start of fights with a boss: the bosses, and the others beside them.
+    starts = [[t["boss"] for t in f["tracks"] if t["first"] - f["start"] <= 2] for f in fights]
+    beside = [len(s) - sum(s) for s in starts if any(s)]
+    by_boss = {b: [s["speed"] for f in fights for s in f["shots"]
+                   if s["by"] is not None and f["tracks"][s["by"]]["boss"] == b
+                   and not s["explodes"]] for b in (True, False)}
     minutes = sum(f["end"] - f["start"] for f in fights) / 1800
     dash = [d for _, t in tracks if t["boss"] for d in dashes(t)]
     tough = [max((_tears(f, t) for t in f["tracks"] if t["boss"] and t["hurtable"]), default=None)
@@ -257,10 +285,16 @@ def measure(fights: list[dict]) -> dict:
         "fire_delay": _q(f["fire_delay"] for f in fights),
         "tears_room": _q(room), "tears_boss": _q(t for t in tough if t is not None),
         "enemies_start": _q(f["n"][0] for f in fights),
+        "bosses_start": _q(sum(s) for s in starts if any(s)),
+        "beside_boss": _q(beside),
+        "beside_boss_mean": round(float(np.mean(beside)), 2) if beside else None,
+        "beside_boss_none": _share(n == 0 for n in beside),
         "enemies_on_screen": round(float(np.mean([n for f in fights for n in f["n"]])), 2),
         "late_enemies": _share(late),
         "fights_with_late": _share(any(t["first"] - f["start"] > LATE for t in f["tracks"])
                                    for f in fights),
+        "late_from_death": _share(c == "death" for c in came),
+        "late_beside_living": _share(c == "living" for c in came),
         "speed_over_6": _share(speed > FAST), "speed_over_13": _share(speed > DASH),
         "boss_dash_speed": _q(d[0] for d in dash), "boss_dash_updates": _q(2 * d[1] for d in dash),
         "boss_dashes_per_minute": round(len(dash) / max(minutes, 1e-9), 2),
@@ -272,6 +306,9 @@ def measure(fights: list[dict]) -> dict:
         "shots_on_screen": round(float(np.mean([n for f in fights for n in f["n_shots"]])), 2),
         "shot_speed": _q(s["speed"] for s in shots),
         "shots_over_10": _share(s["speed"] > 10.1 for s in shots),
+        "boss_shot_speed": _q(by_boss[True]),
+        "other_shot_speed": _q(by_boss[False]),
+        "other_shots_over_10": _share(v > 10.1 for v in by_boss[False]),
         "hit_shot_speed": _q(h["speed"] for h in shot),
         "hit_shots_over_10": _share(h["speed"] > 10.1 for h in shot),
         "exploding_shots": _share(s["explodes"] for s in shots),

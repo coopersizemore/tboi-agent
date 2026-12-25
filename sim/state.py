@@ -117,6 +117,11 @@ class State(NamedTuple):
     en_cling: Array       # int32 wall it clings to (config.CLING_*), -1 = none (v1.14)
     en_crawl: Array       # bool: a clinger that wanders and attacks on a timer
     en_lob: Array         # bool: its shots are single lobbed ones that explode (T15)
+    en_split: Array       # int32 children it leaves when it dies (v1.19)
+    en_child_hp: Array    # float32 HP of each of its children, split or spawned
+    en_spawn_gap: Array   # float32 updates between the children it puts out (0 = none);
+                          #   how many are left is `en_summons`
+    en_spawn_t: Array     # float32 updates to the next one
 
     # What an observer has seen of each enemy so far (schema v8; bridge/tracks.py, `env.track`).
     en_born: Array        # int32 frame it appeared

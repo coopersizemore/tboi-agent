@@ -303,6 +303,13 @@ class SimConfig:
     # Logged bosses: size p50 13-80 by type (half 20+); 41% of their shots fired while moving.
     boss_radius: tuple[float, float] = (16.0, 36.0)
     boss_armed_prob: float = 0.85      # bosses that aren't shooters carry a gun
+    # Who is in a boss room (v1.19, task T16; docs/spikes.md "Boss rooms and spawns"). Up to
+    # v1.18 it was any room with a boss in it, with all the others a room has: 6 enemies, where
+    # a logged one starts with 1-2. Now a room that rolls a boss gets this many bosses (1, 2)
+    # and this many other enemies (0, 1, ...), never more in all than `n_enemies` allows.
+    # Both empty: as up to v1.18.
+    boss_count_probs: tuple[float, ...] = (0.86, 0.14)
+    boss_companion_probs: tuple[float, ...] = (0.62, 0.17, 0.08, 0.04, 0.06, 0.03)
     boss_ring_shots: tuple[int, int] = (6, 12)
     boss_spread_shots: tuple[int, int] = (3, 7)
     # Boss movesets (sim v1.7). Logged bosses (372 fights): idle/move 45% of the time
@@ -377,7 +384,8 @@ class SimConfig:
     enemy_hp: tuple[float, float] = (5.0, 35.0)
     shot_period: tuple[float, float] = (30.0, 80.0)  # updates between volleys
     telegraph: tuple[float, float] = (6.0, 18.0)     # updates `attacking` shows before a shot
-    proj_speed: tuple[float, float] = (4.5, 11.5)
+    proj_speed: tuple[float, float] = (5.5, 10.0)     # up to v1.18: (4.5, 11.5), bosses too
+    boss_proj_speed: tuple[float, ...] = (4.5, 12.0)  # v1.19; empty: `proj_speed`
     shot_pattern_probs: tuple[float, float, float] = (0.5, 0.3, 0.2)  # single, spread, ring
     spread_shots: tuple[int, int] = (2, 5)
     spread_angle: tuple[float, float] = (0.15, 0.5)   # radians between neighbors
@@ -500,6 +508,20 @@ class SimConfig:
     orbiters: tuple[int, int] = (1, 3)
     orbit_radius: tuple[float, float] = (30.0, 60.0)
     orbit_speed: tuple[float, float] = (2.0, 8.0)       # degrees per update
+
+    # Splitting and spawning enemies (v1.19, task T16). In logged normal fights 23% of the
+    # enemies turn up after the start: 38% of those where one had just died, 23% beside a
+    # living one. In a share of rooms, each non-boss enemy that can be killed may leave
+    # children when it dies; any non-boss one may put out more while it lives. Children are
+    # flies or chasers (`minion_*`) that do neither; with no free slot they are skipped.
+    split_room_prob: float = 0.25      # rooms with splitters (0: none)
+    split_prob: float = 0.5            # per non-boss enemy of such a room
+    split_children_probs: tuple[float, ...] = (0.35, 0.5, 0.07, 0.08)   # 1, 2, ... children
+    split_hp: tuple[float, float] = (0.2, 0.55)   # each child's HP, x the parent's
+    spawner_prob: float = 0.07         # per non-boss enemy (0: none)
+    spawn_total: tuple[int, int] = (2, 8)             # children in all
+    spawn_batch: tuple[int, int] = (1, 1)             # at a time
+    spawn_period: tuple[float, float] = (45.0, 200.0)  # updates before each
 
     # Creep. Logged: on screen in 4.3% of steps, median 10 blobs (trails); by blob count
     # 64% damaging, 20% slowing, 16% slippery; blob size (radius) red ~9, others 16-40;

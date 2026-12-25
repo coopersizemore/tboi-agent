@@ -521,6 +521,35 @@ Tried on 512 sim rooms with v25 (`--set` only, no training):
 - **What this can't tell:** whether training on it carries over to the game. The sim's shooter of a shot is the nearest enemy (the state doesn't store it), what was seen first is up to 2 updates late on both sides, and a room with a boss counts as a boss room. Each trial is one set of rooms with one policy.
 - **Checks:** the tool gives the first version's hit counts on the same logs; with every laser switched off the sim's laser hits go from 36% to none, with explosions off likewise; 5.5% unfinished at 120 s, as `train.sim_eval` found (5.7%).
 
+## Boss rooms and spawns (12-24, task T16, sim v1.19)
+
+v25 playing 768 sim rooms (120 s limit) before and after, against 13 endless sessions (6,465 normal and 781 boss fights; v22, v25, v26) and the 3 `rooms-wide-train` sessions (282 / 72). Three values = p10 / p50 / p90. Files: `eval/sim_evals/fights/*-t16.json`, `sim-v1.18.json`, `sim-v1.19.json` (`python -m eval.fights --compare`).
+
+| Boss rooms | Endless | Train suite | Sim v1.18 | Sim v1.19 |
+|---|---|---|---|---|
+| Enemies at the start | 1 / 2 / 7 | 1 / 2 / 8 | 3 / 6 / 10 | 1 / 2 / 5 |
+| Beside the boss: mean / none | 1.16 / 62% | 2.17 / 67% | - | 1.18 / 57% |
+| Boss shot speed | 4.6 / 7 / 12 | 5 / 7 / 11 | - | 4.7 / 7.8 / 11.2 |
+| Shots over 10.1 | 16% | - | 20% | 19% |
+| Enemies that turn up later | 73% | 81% | 31% | 54% |
+| Hits per fight | 1.38 | - | 4.14 | 3.75 |
+| Unfinished at 120 s | 3% | - | 17% | 12% |
+
+| Normal rooms | Endless | Train suite | Sim v1.18 | Sim v1.19 |
+|---|---|---|---|---|
+| Enemies that turn up later | 23.0% | 35.5% | 0 | 22.0% |
+| ... where one had just died / beside a living one | 8.8% / 5.2% | 10.5% / 7.6% | 0 / 0 | 12.0% / 6.8% |
+| Fights with such an enemy | 34% | 49% | 0 | 33% |
+| Shot speed | 6.1 / 8.7 / 10 | - | 4.7 / 7.5 / 11 | 5.6 / 7.6 / 9.7 |
+| Shots over 10.1 | 4.2% | - | 22% | 2.1% |
+| Tears to kill everything | 7 / 20 / 46 | - | 6 / 19 / 40 | 6 / 20 / 48 |
+| Hits per fight | 0.38 | - | 1.02 | 0.98 |
+
+- **The late enemies in the logs** are not all splits and spawns: of endless normal rooms' 23%, 9 points come from enemies that existed before and only then became active (or appeared away from everything). The sim makes up the whole 22% with splits and spawns, keeping their ratio about as logged, so it has somewhat more of both.
+- **Splits, logged:** 4.5% of enemies, in 14% of fights; 1 child 34%, 2 51%, more 15%; a child has 0.33 of the parent's HP (p25-p75 0.19-0.53). **Spawners:** 2.4% of enemies, in 9% of fights; most put out 1-2 in a fight, a median 121 updates apart, one at a time.
+- **Boss shots** are per shot, by the shooter's boss flag; lobbed ones left out.
+- **Still off:** boss rooms are harder than logged (3.75 hits against 1.4), with a boss that shoots twice as often (as before, right for later floors); bosses don't split (15% of logged boss-room enemies turn up where one died, sim 3%); of v25's sim hits in normal rooms 17% are lasers (logged 5%) and 21% explosions (15%); the sim's share of boss rooms (a third) is far above a run's.
+
 ## What past evals could show (2026-12-23)
 
 The numbers behind SPEC §14.4. Rooms-wide: 6 policies (v19-v25 without v23) x 3 runs. Endless: v22 before the controller fixes (100 runs) and after (53), v24 (28), v25 (first 7).

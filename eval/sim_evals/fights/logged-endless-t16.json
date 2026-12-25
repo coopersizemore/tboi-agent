@@ -1,0 +1,238 @@
+{
+ "normal": {
+  "fights": 6465,
+  "hits": 2422,
+  "hits_per_fight": 0.375,
+  "hits_per_minute": 1.88,
+  "seconds": [
+   3.43,
+   8.4,
+   22.88
+  ],
+  "over_60s": 0.0114,
+  "over_120s": 0.002,
+  "damage": [
+   3.5,
+   3.5,
+   5.6
+  ],
+  "fire_delay": [
+   6.95,
+   10.0,
+   10.0
+  ],
+  "tears_room": [
+   7.0,
+   20.0,
+   46.0
+  ],
+  "tears_boss": [
+   3.0,
+   21.5,
+   57.9
+  ],
+  "enemies_start": [
+   2.0,
+   4.0,
+   9.0
+  ],
+  "bosses_start": [
+   1.0,
+   2.0,
+   8.0
+  ],
+  "beside_boss": [
+   0.0,
+   0.0,
+   2.0
+  ],
+  "beside_boss_mean": 0.91,
+  "beside_boss_none": 0.8199,
+  "enemies_on_screen": 4.33,
+  "late_enemies": 0.2295,
+  "fights_with_late": 0.3446,
+  "late_from_death": 0.0876,
+  "late_beside_living": 0.0519,
+  "speed_over_6": 0.1042,
+  "speed_over_13": 0.0035,
+  "boss_dash_speed": [
+   6.0,
+   7.55,
+   10.2
+  ],
+  "boss_dash_updates": [
+   2.0,
+   8.0,
+   46.0
+  ],
+  "boss_dashes_per_minute": 6.2,
+  "cause": {
+   "contact": 0.503,
+   "shot": 0.246,
+   "laser": 0.054,
+   "explosion": 0.153,
+   "creep": 0.034,
+   "spikes": 0.003,
+   "other": 0.007
+  },
+  "contact_over_6": 0.6485,
+  "contact_over_13": 0.1592,
+  "contact_late": 0.2079,
+  "shots_per_minute": 66.0,
+  "shots_on_screen": 0.85,
+  "shot_speed": [
+   6.06,
+   8.66,
+   10.0
+  ],
+  "shots_over_10": 0.0417,
+  "boss_shot_speed": [
+   5.01,
+   7.0,
+   11.39
+  ],
+  "other_shot_speed": [
+   6.8,
+   8.91,
+   10.0
+  ],
+  "other_shots_over_10": 0.0386,
+  "hit_shot_speed": [
+   7.49,
+   10.0,
+   10.49
+  ],
+  "hit_shots_over_10": 0.113,
+  "exploding_shots": 0.0129,
+  "short_warning": 0.4602,
+  "no_warning": 0.2168,
+  "volley_shots": [
+   1.0,
+   1.0,
+   4.0
+  ],
+  "volley_gap": [
+   28.0,
+   50.0,
+   164.0
+  ]
+ },
+ "boss": {
+  "fights": 781,
+  "hits": 1078,
+  "hits_per_fight": 1.38,
+  "hits_per_minute": 2.17,
+  "seconds": [
+   14.33,
+   32.53,
+   65.8
+  ],
+  "over_60s": 0.1216,
+  "over_120s": 0.0256,
+  "damage": [
+   3.5,
+   3.5,
+   5.19
+  ],
+  "fire_delay": [
+   7.71,
+   10.0,
+   10.0
+  ],
+  "tears_room": [
+   35.0,
+   72.0,
+   241.0
+  ],
+  "tears_boss": [
+   18.0,
+   58.0,
+   125.0
+  ],
+  "enemies_start": [
+   1.0,
+   2.0,
+   7.0
+  ],
+  "bosses_start": [
+   1.0,
+   1.0,
+   5.0
+  ],
+  "beside_boss": [
+   0.0,
+   0.0,
+   3.0
+  ],
+  "beside_boss_mean": 1.16,
+  "beside_boss_none": 0.6236,
+  "enemies_on_screen": 3.63,
+  "late_enemies": 0.7334,
+  "fights_with_late": 0.6786,
+  "late_from_death": 0.1546,
+  "late_beside_living": 0.2764,
+  "speed_over_6": 0.1789,
+  "speed_over_13": 0.0109,
+  "boss_dash_speed": [
+   6.34,
+   7.39,
+   11.29
+  ],
+  "boss_dash_updates": [
+   2.0,
+   8.0,
+   34.0
+  ],
+  "boss_dashes_per_minute": 39.65,
+  "cause": {
+   "contact": 0.606,
+   "shot": 0.163,
+   "laser": 0.098,
+   "explosion": 0.046,
+   "creep": 0.073,
+   "spikes": 0.002,
+   "other": 0.011
+  },
+  "contact_over_6": 0.7445,
+  "contact_over_13": 0.3871,
+  "contact_late": 0.2038,
+  "shots_per_minute": 92.4,
+  "shots_on_screen": 1.46,
+  "shot_speed": [
+   4.68,
+   7.0,
+   12.0
+  ],
+  "shots_over_10": 0.1607,
+  "boss_shot_speed": [
+   4.61,
+   7.0,
+   12.0
+  ],
+  "other_shot_speed": [
+   6.75,
+   7.0,
+   10.0
+  ],
+  "other_shots_over_10": 0.0046,
+  "hit_shot_speed": [
+   5.0,
+   10.74,
+   12.74
+  ],
+  "hit_shots_over_10": 0.6534,
+  "exploding_shots": 0.0065,
+  "short_warning": 0.1563,
+  "no_warning": 0.0865,
+  "volley_shots": [
+   1.0,
+   3.0,
+   13.0
+  ],
+  "volley_gap": [
+   34.0,
+   94.0,
+   310.4
+  ]
+ }
+}
