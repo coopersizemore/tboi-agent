@@ -39,14 +39,14 @@ Last full review: 2026-12-24.
 - **Default fighter:** v25. Endless without the strategy layer (75 runs): mean stage 3.48, stage 4 reached in 45%, stage 6 in 15%. v22 on the same code: 3.13, 36%, 9%.
 - **The strategy layer looks like the biggest gain so far, not decided yet:** on the same seeds, mean stage 4.9 with it against 3.9 without, 15 runs (12-24 11:54). Two of the 15 reached stage 10; without it v25 never got past stage 7 in 75 runs. First win ever on 12-24 (seed F3SL 87FM, Satan).
 - **v26 is level with v25** in the room check and the gauntlet. Endless so far 4.45 against 3.65 on the same seeds, 20 runs.
-- **The sim was too easy on bosses and too hard on lasers.** Fitted to the logs in v1.18, on which v27 is training.
+- **The sim was too easy on bosses and too hard on lasers.** Fitted to the logs in v1.18, on which v27 was trained.
 - **About 30 fixes from the night of 12-24 have not been played in full runs yet.** Results from before them don't count for later code (`since` in `eval/protocols.toml`), so new baselines are needed.
 
 ## Running now
 
 | What | Since | Then |
 |---|---|---|
-| T18: v27 on sim v1.18. Interrupted at 406M of 600M steps (laptop shut down), the rest as `ppo-v27b-194m` | 12-24 11:05, again since 19:45 | Compare in the sim with v25, v26 and v22, then queue its room check and gauntlet |
+| T18: v27's room check and gauntlet in the game (trained: `runs/ppo-v27b-194m/best.npz`) | Queued 12-24 22:00 | Compare with v25 and v22 on the same code; endless only if it isn't worse |
 | T14: v26 endless, 75 runs, game 1 | 12-24 06:16 | May stop at 50 if it isn't ahead |
 | Strategy layer on or off with v25, 75 runs, game 2 | 12-24 | About Friday morning. If it helps, it becomes the default for floor evals (user, 12-24) |
 | Queued: room check and new gauntlet for v25 and v22 on today's code, and a room check of v25 with the beam reflex (T9) | 12-24 11:39 | Baselines for v27 |
@@ -159,7 +159,7 @@ One bet at a time, each judged on endless as well as rooms. The survival model t
 
 | ID | What | Evidence | Judge by | Status | Who |
 |---|---|---|---|---|---|
-| T18 | Train v27 on sim v1.18 | v26 got better in the sim, not in the game: the sim had weak bosses, too many lasers and long warnings (T7) | Sim v1.18's fixed rooms (v25 75.0% cleared, 1.97 hits per room; v26 78.3%, 1.93; v22 69.8%, 2.30), then the game against v25 on the same code | doing: `ppo-v27-600m` from v25, lr 1e-4, 600M steps, since 12-24 11:05. The laptop was shut down at 406M steps; the rest runs as `ppo-v27b-194m` (from its last weights, lr from 3.2e-5) since 19:45. If it stalls on the bosses, `boss_hp_mult` to 5-16 | v25 session, 12-24 |
+| T18 | Train v27 on sim v1.18 | v26 got better in the sim, not in the game: the sim had weak bosses, too many lasers and long warnings (T7) | Sim v1.18's fixed rooms (v25 75.0% cleared, 1.97 hits per room; v26 78.3%, 1.93; v22 69.8%, 2.30), then the game against v25 on the same code | doing: `ppo-v27-600m` from v25, lr 1e-4, 600M steps, since 12-24 11:05. The laptop was shut down at 406M steps; the rest ran as `ppo-v27b-194m` (from its last weights, lr from 3.2e-5), done 21:26. **Sim, same 1024 rooms:** 77.2% cleared, 1.83 hits, 13.0% deaths (v26 78.3 / 1.93 / 14.3, v25 75.0 / 1.97 / 14.8, v22 69.8 / 2.30 / 17.7). Runs of 8 rooms on one health bar: 2.76 cleared (v26 2.50, v25 2.36, v22 1.80). Better at health, level with v26 on clears. Game: room check and gauntlet queued | v25 session, 12-24 |
 | T14 | Make standoffs cost something in training: he stays off and hurts nothing, mostly near Hosts | Sim: 40% of corridor rooms with Hosts unfinished at 120 s. Game: `approach` had to step in in 6% of v22's fights. Waiting is nearly free (SPEC §16 v1.16) | Sim rooms unfinished at 120 s (v25 5.8%) with no more hits per room; then `approach` use in the game | doing: v26 trained, better in the sim (unfinished 3.5% against v25's 5.7%, 8-room sequences 4.14 rooms against 3.60), no clear difference in the game: room check 1.47 hits per room against 1.53 (p = 0.65), gauntlet 6.69 of 8 rooms against 6.81 (p = 0.71), `approach` in 5.0% of the gauntlet's fights against 5.7% (v22 10.8%). 75 endless runs playing since 12-24 06:16 | v25 session, 12-24 |
 | T9 | Vis reflex: step off the line when the charge starts (R) | Still in line for 43% of 81 beams | Vis hits | built (`a0f83ae`, `agent/beams.py`, opt-in with `--beams`). Replaying 87 logged charges with v22: a beam touches him in 31 without it, 10 with it. Not yet tried in the game. Policies trained on schema v8 see the line themselves | v25 session, 12-23 |
 | T11 | Charge weapons as the main attack: Brimstone, Mom's Knife, Monstro's Lung, later Chocolate Milk, Tech X and the rest (user, 12-23; SPEC §8 and M6). **Details: [task-details.md](task-details.md)** | All blocklisted: he holds a direction and never releases on purpose. Brimstone, the Knife and the Lung were on 0 pedestals in the 100-run log, so the gain is small until he takes deals (S6) | Room suite with the weapon given, against the same rooms with normal tears | todo. Try the scripted version first | |
