@@ -745,3 +745,28 @@ Offline loops, with his motion following the measured rule: no clear change in h
 fires 0 and 0, red poop rooms 4 and 4 fire hits, stone turrets 25 before and 29 after in 400
 runs, all 4 from one situation where he is stuck either way, chasing bombs 30 and 30 of 320). So this makes the prediction right; it is not shown to
 save health. It costs 0.3 to 0.7 ms more per call of `_paths`. Spikes keep the 0.7 square.
+
+## Super secret rooms, and items left behind after a boss (12-24)
+
+**Where super secret rooms are.** 337 floors in 9 sessions of 12-24, 270 with a hidden super secret
+door beside a room he had been in, 265 of them not yet open. The true cell was a candidate on 262. The mod's hidden
+doors were only used to score.
+
+- It always touched one *ordinary* room as its only listed neighbor on 237 floors (the other 25 touched two); never
+  a shop, treasure, sacrifice, library or other special room (0 of 662 such cells).
+- It is mostly near the boss room. Right, by map cells to it: 2: 40%, 3: 32%, 4: 23%, 5: 16%, 6: 11%,
+  7 or more: 4% (all cells touching one room).
+- Ordinary room, nearest to the boss first: 1st guess 49% right, 2nd 26%, 3rd 13%, 4th 15%. Both halves
+  of the floors agree (50% and 48% for the first).
+- For the ordinary secret room the first guess among what is left at the end of a floor is right 21%
+  of the time (30 of 141), so a super secret guess is the better use of a spare bomb. What the rooms hold isn't measured
+  yet: only 8 visits, one or two pickups each.
+
+**Items left behind.** 20261224-194547, seed 30QQ 6HWF, stage 3: the boss died at step 122049 with two
+fires and a fly still there. The fighter went on in the cleared room and walked into the hole; there
+is no decision about the item (A Pony) in the log. In the five longest sessions of 12-24, 21 of
+about 230 new floors were reached in fight mode. In the treasure room before, the D6 and the Book of Revelations
+changed places about 20 times under the fighter's feet.
+
+**Difficulty.** Every session looked at (53, 12-22 to 12-24) was played on hard (`difficulty` 1), not on normal as SPEC
+M2 planned. Games 1 to 3 are on hard, so results compare with each other.

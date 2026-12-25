@@ -9,7 +9,7 @@
     python -m eval.run_eval --suite eval/suites/endless.toml --seeds 75 \
         --arm new=runs/<new> --arm old=runs/<old>   # both on every seed, in random order
 
-Start the game (normal difficulty, any run in progress), then this. For each
+Start the game (hard, as every logged eval; any run in progress), then this. For each
 seed it runs `restart <character>` then `seed <seed>`, lets the scripted agent
 play, and stops at: success (reached `stop_stage`, or won), death, timeout, or stuck.
 A run is won only when the game itself ends it by an ending (the `game_end` event without
