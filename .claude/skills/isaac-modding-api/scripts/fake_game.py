@@ -66,6 +66,8 @@ local function sprite(color)
     GetTexel=function() return {Red=color, Green=0, Blue=0} end}
 end
 function Sprite() return sprite(7) end
+GridEntityType = {GRID_POOP=14}
+TrinketType = {NUM_TRINKETS=190}
 ButtonAction = {ACTION_BOMB=8, ACTION_ITEM=9, ACTION_PILLCARD=10, ACTION_DROP=11}
 EffectVariant = {CREEP_RED=22, CREEP_GREEN=23, PLAYER_CREEP_RED=46, BOMB_EXPLOSION=1, TARGET=30, SHOCKWAVE=61, HEAVEN_LIGHT_DOOR=39}
 local BS = {}
@@ -106,12 +108,14 @@ local types, colls = {}, {}
 for i = 0, 134 do local r, c = i // 15, i %% 15; local border = r == 0 or r == 8 or c == 0 or c == 14
   types[i] = border and 15 or 0; colls[i] = border and 4 or 0 end
 types[22] = 2; colls[22] = 3
+types[37] = 14; colls[37] = 3; types[38] = 14; colls[38] = 3    -- two poops, the second red
+POOP = {[37]=0, [38]=1}
 local room = {
   IsClear=function() return false end, IsAmbushActive=function() return false end, GetAliveEnemiesCount=function() return 1 end, GetAliveBossesCount=function() return 0 end,
   GetGridPosition=function(_, i) return V(60 + 40*(i%%15), 140 + 40*(i//15)) end, GetTopLeftPos=function() return V(80,160) end,
   GetType=function() return 1 end, GetRoomShape=function() return 1 end, GetFrameCount=function() return FRAME end,
   GetGridWidth=function() return 15 end, GetGridHeight=function() return 9 end, GetGridSize=function() return 135 end,
-  GetGridEntity=function(_, i) if types[i] ~= 0 then return {State=0, GetType=function() return types[i] end} end end,
+  GetGridEntity=function(_, i) if types[i] ~= 0 then return {State=0, GetType=function() return types[i] end, GetVariant=function() return POOP[i] or 0 end} end end,
   GetGridCollision=function(_, i) return colls[i] end,
   GetDoor=function(_, slot) if slot == 1 then return {TargetRoomType=1, TargetRoomIndex=60, GetGridIndex=function() return 7 end, IsOpen=function() return false end, IsLocked=function() return false end} end end,
 }
@@ -124,7 +128,10 @@ CollectibleType = {NUM_COLLECTIBLES = 205, COLLECTIBLE_POLAROID = 327, COLLECTIB
 PLAYER = {Position=V(340,300), Velocity=V(0.5,0), Size=10, ControllerIndex=4294967294, MoveSpeed=1, MaxFireDelay=10, FireDelay=3,
   ShotSpeed=1, TearRange=260, Damage=3.5, CanFly=false, Luck=1, TearFlags=BitSet128(1,0)}
 function PLAYER:GetPlayerType() return 0 end
-function PLAYER:GetCollectibleCount() return 2 end
+ITEMS, TRINKETS = {[1]=1, [105]=1}, {[12]=true}     -- 12: swallowed, in no slot
+function PLAYER:GetCollectibleCount() local n = 0; for _, c in pairs(ITEMS) do n = n + c end; return n end
+function PLAYER:GetCollectibleNum(id) return ITEMS[id] or 0 end
+function PLAYER:HasTrinket(id) return TRINKETS[id] == true end
 function PLAYER:CanShoot() return true end
 function PLAYER:IsHoldingItem() return false end
 function PLAYER:ToPlayer() return self end
@@ -143,12 +150,28 @@ function PLAYER:HasGoldenBomb() return false end
 function PLAYER:GetNumBombs() return 1 end
 function PLAYER:GetNumCoins() return 5 end
 function PLAYER:HasWeaponType(w) return w == 1 end
-function PLAYER:GetHearts() return 6 end
-function PLAYER:GetMaxHearts() return 6 end
-function PLAYER:GetSoulHearts() return 0 end
-function PLAYER:GetBlackHearts() return 0 end
-function PLAYER:GetBoneHearts() return 0 end
-function PLAYER:GetEternalHearts() return 0 end
+-- Health, with the game's rules as far as `agent_health` leans on them (half hearts; bone and
+-- eternal hearts counted whole). Black hearts are soul hearts with a bit set in the mask.
+HP = {max=6, red=6, soul=0, black=0, bone=0, eternal=0, golden=0, rotten=0, broken=0}
+local function clamp_red() HP.red = math.max(0, math.min(HP.red, HP.max + 2 * HP.bone)) end
+function PLAYER:GetHearts() return HP.red end
+function PLAYER:GetMaxHearts() return HP.max end
+function PLAYER:GetSoulHearts() return HP.soul end
+function PLAYER:GetBlackHearts() local m = 0; for i = 0, HP.black - 1, 2 do m = m | (1 << (i // 2)) end; return m end
+function PLAYER:GetBoneHearts() return HP.bone end
+function PLAYER:GetEternalHearts() return HP.eternal end
+function PLAYER:GetGoldenHearts() return HP.golden end
+function PLAYER:GetRottenHearts() return HP.rotten end
+function PLAYER:GetBrokenHearts() return HP.broken end
+function PLAYER:AddMaxHearts(n) HP.max = math.max(0, math.min(24, HP.max + n)); clamp_red() end
+function PLAYER:AddHearts(n) HP.red = HP.red + n; clamp_red() end
+function PLAYER:AddSoulHearts(n) HP.soul = math.max(0, HP.soul + n); HP.black = math.min(HP.black, HP.soul) end
+function PLAYER:AddBlackHearts(n) HP.soul = HP.soul + n; HP.black = HP.black + n end
+function PLAYER:AddBoneHearts(n) HP.bone = math.max(0, HP.bone + n); clamp_red() end
+function PLAYER:AddEternalHearts(n) HP.eternal = math.max(0, HP.eternal + n) end
+function PLAYER:AddGoldenHearts(n) HP.golden = math.max(0, HP.golden + n) end
+function PLAYER:AddRottenHearts(n) HP.rotten = math.max(0, HP.rotten + n) end
+function PLAYER:AddBrokenHearts(n) HP.broken = math.max(0, HP.broken + n) end
 function PLAYER:GetDamageCooldown() return 0 end
 NullItemID = {ID_CAMO_BOOST=48}
 CAMO = 1   -- Camo Undies' camouflage: the mod must drop it once the agent shoots
@@ -269,6 +292,8 @@ def run_version(ver: str, tmp: str | None = None) -> list[str]:
     _check_press(G, reg, br, inbox)
     _check_takeover(G, reg, br, inbox, sent)
     _check_speed(G, reg, br, inbox, sent)
+    _check_held(G, reg, br, inbox, sent)
+    _check_health(G, reg, inbox, sent)
     log.close()
     obs = [m for m in sent if m["t"] == "obs"]
     d = load_session(f"{tmp}/s")
@@ -379,6 +404,76 @@ def _check_speed(G, reg, br, inbox, sent) -> None:
     assert frames(5) == 20, "not capped at 4"
     command("agent_speed 1")
     assert frames(5) == 5
+
+
+def _check_held(G, reg, br, inbox, sent) -> None:
+    """`held` (mod 0.4.2): sent at the start, on a change, on a new run and after a reconnect."""
+    first = next(m for m in sent if m["t"] == "obs")
+    assert first["held"] == {"items": "1:1,105:1", "trinkets": "12"}, first.get("held")
+    assert first["room"]["grid"]["poop"] == "37:0,38:1", first["room"]["grid"]
+    G.FRAME = 1000
+
+    def play(updates):
+        """What `held` said over the next `updates`."""
+        n = len(sent)
+        for _ in range(updates):
+            G.FRAME = G.FRAME + 1
+            reg[1]()
+            reg[2]()
+        return [m["held"] for m in sent[n:] if m["t"] == "obs" and "held" in m]
+
+    play(2)
+    assert play(200) == [], "held sent again without a change"
+    G.ITEMS[105] = 2                                   # one more: the count shows it at once
+    assert play(2) == [{"items": "1:1,105:2", "trinkets": "12"}]
+    G.ITEMS[1], G.ITEMS[7] = None, 1                   # a reroll: the count stays
+    assert play(80) == [{"items": "7:1,105:2", "trinkets": "12"}], "reroll missed"
+    G.TRINKETS[12] = None
+    assert play(80) == [{"items": "7:1,105:2", "trinkets": ""}]
+    now = [{"items": "7:1,105:2", "trinkets": ""}]
+    for continued in (False, True):
+        reg[15](continued)                             # MC_POST_GAME_STARTED
+        assert play(4) == now, "not resent at a run's start"
+    G.RECV_CLOSED = True
+    reg[2]()                                           # the bridge goes away
+    n = len(sent)
+    play(80)                                           # reconnects from the update callback
+    assert any(m["t"] == "hello" for m in sent[n:]), "no reconnect"
+    assert [m["held"] for m in sent[n:] if "held" in m] == now, "not resent after a reconnect"
+
+
+def _check_health(G, reg, inbox, sent) -> None:
+    """`agent_health` (mod 0.4.2): the health asked for, whatever he had."""
+    def command(text):
+        inbox.append(json.dumps({"v": S.SCHEMA_VERSION, "t": "cmd", "name": "exec",
+                                 "args": {"command": text}}))
+        reg[2]()
+        res = [m for m in sent if m.get("name") == "cmd_result" and m.get("command") == text]
+        assert res and res[-1]["ok"], f"{text}: {res}"
+        return res[-1]["output"]
+
+    def has():
+        hp = G.HP
+        return tuple(hp[k] for k in ("max", "red", "soul", "black", "bone", "eternal", "golden",
+                                     "rotten", "broken"))
+
+    assert command("agent_health 8 5 3") == \
+        "health containers=8 red=5 soul=3 black_mask=0 bone=0 eternal=0"
+    assert has() == (8, 5, 3, 0, 0, 0, 0, 0, 0)
+    G.HP.golden, G.HP.rotten, G.HP.broken = 1, 1, 1
+    assert command("agent_health 4 4 1 4 1 2") == \
+        "health containers=4 red=4 soul=5 black_mask=3 bone=1 eternal=1"
+    assert has() == (4, 4, 5, 4, 1, 1, 0, 0, 0)
+    assert "black_mask=0 bone=0 eternal=0" in command("agent_health 0 0 6")   # bone, black gone
+    assert has() == (0, 0, 6, 0, 0, 0, 0, 0, 0)
+    command("agent_health 2 9 0")                      # more red than fits: the game clamps
+    assert has()[:3] == (2, 2, 0)
+    before = has()
+    for bad in ("agent_health", "agent_health 6 6", "agent_health 5 4 0", "agent_health 6 x 0",
+                "agent_health 0 0 0", "agent_health 2 -1 0", "agent_health 1.5 1 1"):
+        out = command(bad)
+        assert not out.startswith("health ") and not out.startswith("ran "), (bad, out)
+    assert has() == before, "a bad command changed his health"
 
 
 def main() -> int:

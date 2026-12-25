@@ -26,8 +26,9 @@ local bridge = load_module("bridge_client")
 local extract = load_module("extract")
 local input = load_module("input")
 local catalog = load_module("catalog")
+local health = load_module("health")
 
-local MOD_VERSION = "0.4.1"   -- 0.4.1: the beam of light to the Cathedral, and which photo he holds; 0.4.0: `press` in an act (bomb, active item, card/pill), map cell, heart room, identified pills, golden key and bomb; 0.3.9: the port comes from ISAAC_AGENT_PORT (several games at once); 0.3.8: `agent_speed <n>` (experimental fast-forward); 0.3.7: explosive tears, the points of bent beams; 0.3.6: takeover keys go straight to the game; 0.3.5: `agent_seed <n>` starts a run on seed n (random seeds for evals); 0.3.4: drop Camo Undies' camouflage when the agent shoots; 0.3.3: reconnect on the death screen/paused; 0.3.2: catalog dumps for the room eval; 0.3.1: input hook only in control, timing fields
+local MOD_VERSION = "0.4.2"   -- 0.4.2: what he holds (`held`), the variant of each poop (`grid.poop`), `agent_health`; 0.4.1: the beam of light to the Cathedral, and which photo he holds; 0.4.0: `press` in an act (bomb, active item, card/pill), map cell, heart room, identified pills, golden key and bomb; 0.3.9: the port comes from ISAAC_AGENT_PORT (several games at once); 0.3.8: `agent_speed <n>` (experimental fast-forward); 0.3.7: explosive tears, the points of bent beams; 0.3.6: takeover keys go straight to the game; 0.3.5: `agent_seed <n>` starts a run on seed n (random seeds for evals); 0.3.4: drop Camo Undies' camouflage when the agent shoots; 0.3.3: reconnect on the death screen/paused; 0.3.2: catalog dumps for the room eval; 0.3.1: input hook only in control, timing fields
 local SCHEMA_VERSION = 7       -- bridge/schema.py (the bridge also takes MOD_SCHEMA_OK)
 local DECISION_INTERVAL = 2    -- game updates per decision step
 local ACT_TIMEOUT = 1.0        -- seconds to wait for an action in control mode
@@ -309,12 +310,17 @@ function mod:OnGameExit(should_save)
 end
 
 -- `agent_seed <n>`: the console's `seed` with Seeds.Seed2String(n), so the bridge can
--- pick a random run without knowing the seed string's checksum. Anything else as is.
+-- pick a random run without knowing the seed string's checksum. `agent_health ...` sets
+-- his health (health.lua). Anything else as is.
 local function run_command(cmd)
   local s = cmd:match("^agent_speed (%d+)$")
   if s then
     speed = math.max(1, math.min(MAX_SPEED, math.floor(tonumber(s))))
     return "speed " .. string.format("%d", speed)
+  end
+  local hp = cmd:match("^agent_health(.*)$")
+  if health and hp and (hp == "" or hp:find("^%s")) then
+    return health.set(Isaac.GetPlayer(0), hp)
   end
   local n = cmd:match("^agent_seed (%d+)$")
   if n then

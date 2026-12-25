@@ -53,6 +53,7 @@ There is no vanilla API to speed the game up (no time scale, no extra updates pe
   - `goto` prefixes (IsaacDocs): `d.` = normal rooms of the **current stage's** room file (so `goto d.10` differs between stage 1 and 3), `s.` = the special rooms file, `x.` = special rooms packed in the stage file (e.g. `x.boss.N`). The room appears at grid index -3 (`GridRooms.ROOM_DEBUG_IDX`). The room eval picks the prefix from the room's `StageID` (0 → `s.`).
   - `stage N` with no letter forces StageType 0 (Basement/Caves/Depths); `a`-`d` pick the alt floors.
 - Mod commands (not console): `{"t":"cmd","name":"catalog","args":{"what":"rooms"|"items"}}` makes the mod send `catalog_rooms` (every room on the floor) or `catalog_items` (item config, 100 ids per event). Used by `eval/catalog.py`. A Controller's `take_commands()` can return such dicts next to console strings.
+- `agent_health <containers> <red> <soul> [black [bone [eternal]]]` (mod 0.4.2, `mod/health.lua`; an `exec` command like `agent_seed`): replaces his health. Half hearts, except bone and eternal hearts, which count as the game counts them. The `cmd_result` output gives the health that resulted.
 - After a seeded run dies, the game can restart the same seed (seen in eval logs). Don't mistake that for a new eval seed.
 
 ## Extraction conventions (keep Lua thin)

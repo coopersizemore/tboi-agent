@@ -28,10 +28,10 @@ from collections import Counter
 import numpy as np
 
 from agent import physics
-from agent.bombing import GRID_ROCK_SPIKED, blasts
+from agent.bombing import blasts
 from agent.world import PLAYER_TYPE, World
 from bridge import schema as S
-from bridge.encode import CH, ENTITY_FIREPLACE, GRID_DOOR, GRID_POOP
+from bridge.encode import CH, ENTITY_FIREPLACE, GRID_DOOR
 
 HORIZON = 24                # game updates looked ahead: enough to walk out of a blast
 COMMIT = 2                  # updates the move is held for before a follow-up (one decision)
@@ -53,8 +53,6 @@ DOOR_JAM = 60.0             # world units: a bomb this close to a door's center 
 IFRAMES_PER_UPDATE = 2      # GetDamageCooldown falls by 2 per game update
 SPIKE_NEAR = 80.0           # world units to a spike tile's center: he slides about 29
 SPIKE_MARGINS = (4.0, 1.0)  # world units to stay off plain spikes: the first that leaves a way
-PRICKLY = (GRID_ROCK_SPIKED, GRID_POOP)     # hurt to touch: spiked rocks and red poop (which
-#                             the log doesn't tell from other poop, so he keeps off them all)
 ROCK_MARGINS = (31.0, 29.5) # world units from the center of one: touching it is at about 30
 HITBOX = 0.7                # of the player's radius: what counts as standing on spikes
 TOUCH = 18.0                # world units beyond his own radius: a deal was taken at 26 or less
@@ -506,12 +504,13 @@ def _edges(world: World, keep_off: np.ndarray | None) -> np.ndarray:
 
 
 def _prickly(world: World, machines: bool) -> np.ndarray:
-    """(N, 2) centers of the standing PRICKLY tiles (and machines) close enough to matter."""
+    """(N, 2) centers of the standing tiles that hurt to touch (`Grid.prickly_tiles`: spiked
+    rocks, red poop) and of the machines close enough to matter."""
     g, p = world.grid, world.player
     if world.stats.get("can_fly"):
         return np.empty((0, 2))
     stands = (g.classes[..., CH["rock"]] > 0) | (g.classes[..., CH["shootable"]] > 0)
-    r, c = np.nonzero(np.isin(g.types, PRICKLY) & stands)
+    r, c = np.nonzero(g.prickly_tiles() & stands)
     at = np.stack([g.g0_x + c * S.TILE, g.g0_y + r * S.TILE], -1).astype(np.float64)
     if machines and world.slots:
         at = np.vstack([at, [(m.x, m.y) for m in world.slots]])
@@ -581,7 +580,7 @@ def _paths(world: World, door_idx: int | None,
     solid = ((c[..., CH["wall"]] > 0) | (c[..., CH["rock"]] > 0) | (c[..., CH["shootable"]] > 0)
              | (g.types == GRID_DOOR))
     if through_prickly:
-        solid &= ~np.isin(g.types, PRICKLY)
+        solid &= ~g.prickly_tiles()
     if not stats.get("can_fly"):
         solid = solid | (c[..., CH["pit"]] > 0)
     exits = np.zeros_like(solid)

@@ -396,6 +396,7 @@ Goal: the bot knows which items it holds, uses them well, and avoids items that 
 
 #### 10.1.1 Run state
 - The mod reports the held collectibles (id and count), trinkets and pocket item whenever they change, not every step, and every session logs them. Change detection is cheap: `player:GetCollectibleCount()` is already in the raw player message (`n_items`); on a change, enumerate ids up to `CollectibleType.NUM_COLLECTIBLES - 1` (the loop `mod/catalog.lua` uses). [VERIFY] `player:GetCollectibleNum(id)` for counts (`HasCollectible` is verified). Items that don't change the count (rerolled by D4, removed by a devil deal swap) need a periodic full check [VERIFY how often this happens].
+- **Built in mod 0.4.2 (not yet seen in the game).** The obs carries `held = {items = "id:count,...", trinkets = "id,..."}` only when it differs from what was last sent, and again at a run's start or continue, a new floor and a reconnect. The mod looks through all ids when the item count, active, a trinket slot or the character changes, and otherwise every 60 updates, which catches rerolls. `World.items` and `World.trinkets` keep it (None: not reported). Trinkets include swallowed ones [VERIFY]. Pocket items stay in the player fields.
 - Item IDs stay out of the low-level observation (§10.1.5).
 
 #### 10.1.2 Item database (`data/items/items.json`)

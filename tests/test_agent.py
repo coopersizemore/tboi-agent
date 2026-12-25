@@ -796,3 +796,19 @@ def test_combat_never_stands_still_in_winding_corridors():
     w = world_of(player=at(13, 6), room=room)
     cols = {w.grid.tile_of(x, y)[0] for x, y in trail}
     assert min(cols) <= 5, sorted(cols)              # reached the enemy's corridor
+
+
+def test_world_keeps_what_he_holds():
+    """Mod 0.4.2 sends `held` only when it changes; older mods and logs never do."""
+    w = World()
+    w.update(raw_obs())
+    assert w.items is None and w.trinkets is None          # not reported
+    w.update(raw_obs(held={"items": "105:1,245:2", "trinkets": "12,32800"}))
+    assert w.items == {105: 1, 245: 2} and w.trinkets == {12, 32800}
+    w.update(raw_obs())                                    # no change: kept
+    assert w.items == {105: 1, 245: 2} and w.trinkets == {12, 32800}
+    w.update(raw_obs(held={"items": "", "trinkets": ""}))  # holds nothing: known, and empty
+    assert w.items == {} and w.trinkets == frozenset()
+    w.reset()                                              # a new run
+    assert w.items is None and w.trinkets is None
+

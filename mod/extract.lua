@@ -45,6 +45,8 @@ end
 local FX_BOMB_EXPLOSION = EffectVariant.BOMB_EXPLOSION
 local FX_LIGHT = EffectVariant.HEAVEN_LIGHT_DOOR   -- up to the Cathedral, after It Lives and Hush
 local POLAROID, NEGATIVE = CollectibleType.COLLECTIBLE_POLAROID, CollectibleType.COLLECTIBLE_NEGATIVE
+local GRID_POOP = GridEntityType.GRID_POOP
+local HELD_EVERY = 60     -- game updates between full looks at what he holds
 
 -- TearFlags are BitSet128 objects in Repentance, not numbers: test with & and
 -- compare against TEAR_NORMAL. pcall in case a build differs.
@@ -143,6 +145,38 @@ local function player_obs(p)
     homing = has_tear_flag(p, TearFlags.TEAR_HOMING),
     explosive = has_tear_flag(p, TearFlags.TEAR_EXPLOSIVE),   -- Ipecac: his shots hurt him
   }
+end
+
+-- What he holds (mod 0.4.2): every collectible with its count, and every trinket, swallowed
+-- ones included. Looking through ~900 ids is too much for every step, so it happens when one of
+-- the cheap numbers below changes and otherwise every HELD_EVERY updates (a reroll keeps the
+-- count). Sent only when it differs from what was sent last, and after M.reset.
+-- [VERIFY in the game: HasTrinket is true for a swallowed trinket.]
+local held_key, held_sent, held_at = nil, nil, 0
+
+local function scan_held(p)
+  local items, trinkets = {}, {}
+  for id = 1, CollectibleType.NUM_COLLECTIBLES - 1 do
+    local n = p:GetCollectibleNum(id)
+    if n > 0 then items[#items + 1] = string.format("%d:%d", id, n) end
+  end
+  for id = 1, TrinketType.NUM_TRINKETS - 1 do
+    if p:HasTrinket(id) then trinkets[#trinkets + 1] = string.format("%d", id) end
+  end
+  return table.concat(items, ","), table.concat(trinkets, ",")
+end
+
+local function held_obs(p)
+  local frame = Game():GetFrameCount()
+  local key = table.concat({ p:GetCollectibleCount(), p:GetActiveItem(), p:GetTrinket(0),
+                             p:GetTrinket(1), p:GetPlayerType() }, ",")
+  if key == held_key and frame >= held_at and frame - held_at < HELD_EVERY then return nil end
+  held_key, held_at = key, frame
+  local items, trinkets = scan_held(p)
+  local both = items .. "|" .. trinkets
+  if both == held_sent then return nil end
+  held_sent = both
+  return { items = items, trinkets = trinkets }
 end
 
 local function base(e)
@@ -291,18 +325,24 @@ end
 local function grid_strings(room)
   local n = room:GetGridSize()
   local types, states, colls = {}, {}, {}
+  local poops = {}   -- "tile:variant": red poop hurts to touch, the other kinds don't
   for i = 0, n - 1 do
     local g = room:GetGridEntity(i)
     if g then
       types[i + 1] = g:GetType()
       states[i + 1] = g.State
+      if types[i + 1] == GRID_POOP then
+        local ok, v = pcall(function() return string.format("%d:%d", i, g:GetVariant()) end)
+        if ok then poops[#poops + 1] = v end
+      end
     else
       types[i + 1] = 0
       states[i + 1] = 0
     end
     colls[i + 1] = room:GetGridCollision(i)
   end
-  return table.concat(types, ","), table.concat(states, ","), table.concat(colls, ",")
+  return table.concat(types, ","), table.concat(states, ","), table.concat(colls, ","),
+         table.concat(poops, ",")
 end
 
 -- Floor-map info for a door's target room. ListIndex is a stable room id
@@ -336,6 +376,7 @@ local last_grid_key = nil
 
 function M.reset()
   last_grid_key = nil
+  held_key, held_sent = nil, nil
 end
 
 function M.room_obs()
@@ -362,11 +403,11 @@ function M.room_obs()
     o.variant, o.subtype = desc.Data.Variant, desc.Data.Subtype   -- layout id, for `goto`
   end
   if desc then o.grid_idx = desc.GridIndex end   -- map cell of the room's top left corner
-  local types, states, colls = grid_strings(room)
-  local key = o.idx .. "|" .. types .. "|" .. states .. "|" .. colls
+  local types, states, colls, poops = grid_strings(room)
+  local key = o.idx .. "|" .. types .. "|" .. states .. "|" .. colls .. "|" .. poops
   if key ~= last_grid_key then
     last_grid_key = key
-    o.grid = { types = types, states = states, colls = colls }
+    o.grid = { types = types, states = states, colls = colls, poop = poops }
   end
   return o
 end
@@ -376,6 +417,8 @@ function M.observe()
   local obs = entities_obs()
   obs.player = player_obs(player)
   obs.room = M.room_obs()
+  local ok, held = pcall(held_obs, player)
+  if ok then obs.held = held end
   return obs, player
 end
 

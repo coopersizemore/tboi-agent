@@ -32,6 +32,12 @@ Checked against IsaacDocs (rep) and the installed `enums.lua` on 2026-12-16 unle
 - `EntityPickup.Touched`: the collectible was picked up once before (a swapped-out active).
 - `Sprite()`, `Load`, `ReplaceSpritesheet` (then `LoadGraphics`), `SetFrame(animation, frame)`, `GetTexel(samplePos, renderPos, alphaThreshold, layer)` returning a `KColor`. `EntityPickup:IsBlind` is REPENTOGON only.
 
+## Added for mod 0.4.2 (2026-12-24; docs and fake game only, not yet seen in the game)
+
+- `EntityPlayer:GetCollectibleNum(id)` (LuaDocs): how many of an item he has. `HasTrinket(id)` (LuaDocs); that it covers swallowed trinkets is [VERIFY]. `CollectibleType.NUM_COLLECTIBLES` 733 and `TrinketType.NUM_TRINKETS` 190 (enums.lua).
+- `GridEntity:GetVariant()` (LuaDocs). For `GRID_POOP`: 0 normal, 1 red (hurts to touch), 2 corn, 3 golden, 4 rainbow, 5 black, 6 white, 7-10 giant, 11 charming. The values are REPENTOGON's `GridPoopVariant` enum (repentogon.com/enums/GridPoopVariant.html; IsaacScript's definitions agree). The vanilla enums.lua has no such enum: use the numbers. That red reads 1 in this game is [VERIFY].
+- Health (LuaDocs and IsaacDocs): `AddMaxHearts(half_hearts, ignoreKeeper)`, `AddHearts`, `AddSoulHearts`, `AddBlackHearts` (half hearts; black ones count as soul hearts), `AddBoneHearts`, `AddEternalHearts` (more than one turns into a container), `AddGoldenHearts`, `AddRottenHearts`, `AddBrokenHearts` (the last two IsaacDocs only), each taking negative numbers to remove [VERIFY removal in the game], and their `Get...` counterparts.
+
 ## Enum values used in code
 
 - EntityType: PLAYER 1, TEAR 2, FAMILIAR 3, BOMB 4, PICKUP 5, SLOT 6, LASER 7, PROJECTILE 9, FIREPLACE 33, EFFECT 1000.

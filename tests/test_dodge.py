@@ -311,6 +311,25 @@ def test_does_not_slide_into_a_spiked_rock(kind):
         assert w.world.grid.tile_of(w.x, w.y) == goal
 
 
+@pytest.mark.parametrize("sent, prickly", [
+    (None, True),            # a mod before 0.4.2 (and every older log): any poop may be red
+    ("", True),              # the kind of this one couldn't be read
+    ("{tile}:1", True),      # red
+    ("{tile}:0", False),     # normal
+    ("{tile}:3", False),     # golden
+])
+def test_keeps_off_red_poop_only_when_the_mod_tells_them_apart(sent, prickly):
+    cell = (8, 4)
+    grid = grid_1x1({cell: (GRID_POOP, 0, COLL_SOLID)})
+    if sent is not None:
+        grid["poop"] = sent.format(tile=cell[1] * 15 + cell[0])
+    w = World()
+    w.update(raw_obs(room={"grid": grid}))
+    assert bool(w.grid.prickly_tiles()[cell[1], cell[0]]) is prickly
+    assert len(dodge._prickly(w, False)) == prickly
+    assert w.grid.has(*cell, "shootable")          # still in the way either way
+
+
 def test_does_not_brush_a_blood_donation_machine():
     """v26, 12-24, stage 1: 4 half hearts in one room, after a key and the coins beside it."""
     x, y = tile_center(0, 0)

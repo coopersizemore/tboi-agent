@@ -26,6 +26,8 @@ GRID_LOCK = 11                # key block
 GRID_TRAPDOOR = 17
 GRID_STAIRS = 18              # hatch to a crawl space
 GRID_PRESSURE_PLATE = 20
+GRID_POOP, GRID_ROCK_SPIKED = 14, 25
+POOP_RED = 1                  # GridPoopVariant (REPENTOGON's enums; the API's GetVariant)
 PLATE_PRESSED = 3
 ROOM_DEFAULT, ROOM_SHOP, ROOM_TREASURE, ROOM_BOSS, ROOM_MINIBOSS = 1, 2, 4, 5, 6
 ROOM_ERROR, ROOM_ARCADE, ROOM_CURSE, ROOM_CHALLENGE, ROOM_LIBRARY = 3, 9, 10, 11, 12
@@ -162,8 +164,12 @@ class Grid:
     # (h, w) bool: spikes to keep off. Unlike the encoder's channel, on/off spikes
     # that are down for good don't count (World keeps this current).
     spikes: np.ndarray = None
+    # (h, w) int: GridPoopVariant of the poop on a tile (mod 0.4.2+); -1 where unknown.
+    poop: np.ndarray = None
 
     def __post_init__(self) -> None:
+        if self.poop is None:
+            self.poop = np.full(self.types.shape, -1, np.int32)
         if self.spikes is None:
             self.spikes = self.spike_tiles()
 
@@ -171,6 +177,12 @@ class Grid:
         """(h, w) bool: spikes, on/off ones included, and bridges made of a spiked rock."""
         return ((self.classes[..., CH["spikes"]] > 0)
                 | (self.types == GRID_PIT) & (self.states == SPIKED_BRIDGE))
+
+    def prickly_tiles(self) -> np.ndarray:
+        """(h, w) bool: obstacles that hurt to touch, spiked rocks and red poop (standing or
+        not). Poop of unknown kind (older mod) counts as red."""
+        poop = (self.types == GRID_POOP) & ((self.poop == POOP_RED) | (self.poop < 0))
+        return (self.types == GRID_ROCK_SPIKED) | poop
 
     def tile_of(self, x: float, y: float) -> tuple[int, int]:
         """(col, row) of the tile containing world point (x, y)."""
@@ -216,8 +228,12 @@ def parse_grid(room: dict) -> Grid | None:
 
     types, states, colls = arr(g["types"]), arr(g["states"]), arr(g["colls"])
     classes = classify_grid(types, states, colls, room.get("doors", []))
+    poop = np.full(w * h, -1, np.int32)
+    for entry in filter(None, g.get("poop", "").split(",")):
+        tile, variant = entry.split(":")
+        poop[int(tile)] = int(variant)
     return Grid(w=w, h=h, g0_x=float(room["g0_x"]), g0_y=float(room["g0_y"]),
-                types=types, states=states, classes=classes)
+                types=types, states=states, classes=classes, poop=poop.reshape(h, w))
 
 
 @dataclass
@@ -345,6 +361,10 @@ class World:
         self.spike_clock: SpikeClock | None = None   # rooms with on/off spikes only
         self.floor = FloorMap()
         self.raw: dict = {}
+        # What he holds (mod 0.4.2+, sent when it changes): collectible id -> count, and
+        # trinket ids, swallowed ones included. None: not reported.
+        self.items: dict[int, int] | None = None
+        self.trinkets: frozenset[int] | None = None
         self.kills = 0                # enemies that died here since he came in
         self._alive: tuple[int, int] | None = None      # room, active enemies last step
 
@@ -354,9 +374,11 @@ class World:
         self.spike_clock = None
         self.floor = FloorMap()
         self.kills, self._alive = 0, None
+        self.items, self.trinkets = None, None
 
     def update(self, raw: dict) -> None:
         self.raw = raw
+        self._note_held(raw.get("held"))
         room = raw.get("room", {})
         g = parse_grid(room)
         if g is not None:
@@ -371,6 +393,13 @@ class World:
         if self.grid_ok:
             self.floor.note_view(self)
         self._count_kills()
+
+    def _note_held(self, held: dict | None) -> None:
+        if held is None:
+            return
+        pairs = (entry.split(":") for entry in held["items"].split(",") if entry)
+        self.items = {int(i): int(n) for i, n in pairs}
+        self.trinkets = frozenset(int(t) for t in held["trinkets"].split(",") if t)
 
     def _count_kills(self) -> None:
         """Every drop in the number of enemies is that many kills. One that splits or spawns
