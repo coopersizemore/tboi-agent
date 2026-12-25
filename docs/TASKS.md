@@ -115,6 +115,7 @@ Nothing open. The user's answers of 12-24 (the questions are word for word in `t
 | ID | Decided | Goes on in |
 |---|---|---|
 | H20, H32 | One system for everything paid with health (deals, black markets, curse rooms, spikes, blood machines): a heart has a price in the points items are valued in, about 1 on floor 1 and 5 on floor 7, dearer the fewer he has. A trade is made when it brings more than it costs | S28 |
+| S31 | Weigh exploring the rest of a floor against its health cost, with S28's price for health: go on only while what the extra rooms are likely to give (items, hearts, pickups) is worth more than what they cost at his health and on this floor; judge again after each room (user, 12-25; replaces H21's "stays as it is") | Today one threshold, `explore_from = 6` half hearts (`config/rooms.toml`). Strategy runs, interim 12-25, 174 floors: 2.7 extra rooms per floor, 0.21 half hearts lost in each, net -0.4 per floor, an item per 11 rooms, no deaths there (`eval.full_clear`) | `eval.full_clear` (extra rooms, health and items by stage), health on entering the boss room, stage reached, on the same seeds as without it | todo, after `mod-next` is merged (`agent/health_value.py` is there) | |
 | H21 | Seeing the whole floor before the boss stays as it is | S19 |
 | H22 | Red Key parked | Parked |
 | H23 | Test the faster game and one game against two, before the next long endless runs | V9, V10 |
