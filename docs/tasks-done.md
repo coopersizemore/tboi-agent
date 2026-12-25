@@ -340,3 +340,30 @@ One table row per room type, one decision when a door is known: enter or not, an
 - To tune after real runs: all points in `loot.toml` are guesses.
 
 **Judge by:** replay the 100-run log first (how many trips it would start, on what). Then in the game, per bomb and per key spent: what came out. Also hits taken on these errands, time per floor, and treasure rooms missed for lack of a key, which must not go up.
+
+## Decided or dropped on 12-24, evening
+
+Questions put to the user, with the recommendation given. The answers are in `TASKS.md`, or here where they end a task: T3 and T5 dropped (user).
+
+| ID | Question | Recommendation | For |
+|---|---|---|---|
+| H20 | From Depths on, may a deal for one of the very best items (worth 9-10) leave him with 1 heart? Now 3 must be left | No. Fights there cost more, and few runs get that far | S6 |
+| H21 | Is seeing the whole floor before the boss worth the extra fights? Now yes with 3+ hearts, up to stage 6 | Keep it, and decide when the 75 strategy runs are in. 6 floors so far: net -1.3 half hearts per floor, but it also brings items | S19 |
+| H22 | Build Red Key? It needs routes through rooms that didn't exist before | No, park it: the most work of the strong actives for a rare item | S15 |
+| H23 | Test the faster game (V9) and one game against two (V10) once the queue is free | Yes, before the next long endless runs: a game at 2x would halve every eval after it | V9, V10 |
+| H24 | One mod update for several things: which items he holds (S18), telling red poop apart (C10), setting his health for late starts (V4), on top of 0.4.1 | Yes. Each needs the same reload, and held items can't be added to old logs later | V12 |
+| H25 | Drop T5 (takeover play)? You found it hard to do well | Yes, drop | T5 |
+| H26 | Drop T3 (boss signature moves) and put the effort into boss rooms in general (T16)? | Yes. It fits what you said about boss patterns, and T16 fixes a measured gap: 6 enemies in a sim boss room, 1-2 in a real one | T3, T16 |
+| H27 | Park T4 (penalty shaping) and T8 (sim curriculum)? | Yes, both, until v27 shows whether the fitted sim carries over | T4, T8 |
+| H28 | Play the beam reflex (T9) in a real test? Replaying 87 logged beams, 31 touched him without it and 10 with it | Yes, a room check of v25 with it, about half an hour | T9 |
+| H29 | Which strong active first: Spindown Dice, then Glowing Hourglass? | Yes, in that order. Spindown's result is known beforehand, so it is a table lookup. H15 (a recording, 5 minutes) would confirm it | S15 |
+| H30 | The Grudge maze (C19): time the crossings, or leave it? | Leave it until the endless runs show how often it comes up. So far one layout | C19 |
+| H31 | Should he use machines and beggars only in cleared rooms, and keep off them in fights? The fighter still walks into them now (3 times in 14 sessions) | Yes, small and safe | C26 |
+| H32 | Stop paying health for coins once he has plenty of coins? | Yes, small | S21 |
+| H33 | After Isaac or Satan with the photo, go on through the big chest to the Chest or Dark Room? Evals now count that as a win and stop | Not yet. Only one run has won, and the chest can also start an ending, which stops the game until a key is pressed | S26, C16 |
+| H34 | Will you play the 24 gauntlets once (V6, 1-2 hours, can be split) and review about 100 of his choices (V7)? | The review first: it is shorter and checks the strategy layer while it is new | V6, V7 |
+
+| ID | What | Evidence | Judge by | Status | Who |
+|---|---|---|---|---|---|
+| T3 | Boss signature moves: jump landing, long slide, dash, burrowed travel | 5 bosses (Dingle, Pin, Widow, Monstro, Famine) cause 72% of boss contact hits | Contact hits per fight with those bosses | dropped (user, 12-24). Was: todo | |
+| T5 | Takeover data on `rooms-focus-train`, then a fine-tune | Bosses, lasers, creeps, exploders | Rooms-wide | dropped (user, 12-24). Was: todo (needs the user to play) | |
