@@ -600,3 +600,73 @@ def test_a_beam_is_a_way_on_when_there_is_no_trapdoor():
     assert agent.goal.kind == "idle"                         # Sheol: give the trapdoor time
     agent.act(sim.msg, 1 + TRAPDOOR_WAIT)
     assert agent.goal.kind == "beam"
+
+
+# ------------------------------------------------------------------ getting out of a curse room
+
+def _curse_exit(player, hole=True, leads_on=True, stage=7, failed=False):
+    """YVD9 12ZL, stage 7: from room 5 through the secret room (7) and the wall he blew into the
+    curse room (9), whose own door (slot 2) goes to room 10. The boss room is beyond room 10."""
+    s, w = ScriptedStrategy(POLICY.allowed_rooms, POLICY), World()
+    p = {**HEARTS, "max_hearts": 10, **player}
+    w.update(obs(player=p, stage=stage, room=10,
+                 doors=[door(0, 9, CURSE), door(1, 5), door(2, 50, 5, cell=CELL - 1)]))
+    w.update(obs(player=p, stage=stage, room=5, doors=[door(3, 10), door(2, 7, SECRET)]))
+    ways = [door(2, 9, CURSE), *([door(0, 5, cell=CELL - 1)] if leads_on else [])]
+    if hole:
+        w.update(obs(player=p, stage=stage, room=7, room_={"type": SECRET}, doors=ways))
+    w.update(obs(player=p, stage=stage, room=9, room_={"type": CURSE},
+                 doors=[door(2, 10), *([door(0, 7, SECRET)] if hole else [])]))
+    if failed:
+        s.blacklist.add((9, 0))
+    return s, w
+
+
+@pytest.mark.parametrize("player", [{"hearts": 1}, {"hearts": 10}, {"hearts": 10, "can_fly": True}])
+def test_out_of_a_curse_room_by_the_hole(player):
+    s, w = _curse_exit(player)
+    first_hop, _ = s._bfs(w)
+    assert set(first_hop.values()) == {0} and 50 in first_hop       # still a way to the boss
+    goal = s.goal(w, 1)
+    assert (goal.kind, goal.slot) == ("door", 0)
+
+
+@pytest.mark.parametrize("player, stage, leaves", [
+    ({"hearts": 1}, 2, False),                  # the door takes 1 up to stage 6 ...
+    ({"hearts": 2}, 2, True),
+    ({"hearts": 2}, 7, False),                  # ... and 2 from stage 7
+    ({"hearts": 3}, 7, True),
+    ({"hearts": 1, "soul": 2}, 7, True),        # soul hearts count
+    ({"hearts": 2, "can_fly": True}, 7, False),  # flying out costs the same
+])
+def test_never_a_curse_door_that_kills(player, stage, leaves):
+    s, w = _curse_exit(player, hole=False, stage=stage)
+    goal = s.goal(w, 1)
+    assert (goal.kind, goal.slot) == (("door", 2) if leaves else ("idle", -1))
+    assert s.rooms.trapped(w) is not leaves
+
+
+@pytest.mark.parametrize("kw", [{"leads_on": False}, {"failed": True}])
+def test_the_curse_door_when_the_hole_is_no_way_out(kw):
+    s, w = _curse_exit({"hearts": 6}, **kw)
+    assert s._bfs(w)[0][50] == 2
+
+
+@pytest.mark.parametrize("held, press", [
+    ({"card": 10}, "pillcard"),                              # The Hermit, as in the run
+    ({"active": 44, "active_charge": 2, "active_max": 2}, "item"),
+    ({"card": 40}, None),                                    # no way out in that one
+    ({}, None),
+])
+def test_he_teleports_out_when_the_curse_door_would_kill(held, press):
+    agent = AgentController("play")
+    agent.act(obs(player={**HEARTS, "hearts": 2, **held}, stage=7, room_={"type": CURSE},
+                  doors=[door(2, 10)]), 1)
+    assert agent.presses() == ([press] if press else [])
+
+
+def test_no_teleport_while_the_curse_door_is_safe():
+    agent = AgentController("play")
+    agent.act(obs(player={**HEARTS, "hearts": 3, "card": 10}, stage=7, room_={"type": CURSE},
+                  doors=[door(2, 10)]), 1)
+    assert agent.presses() == []
