@@ -47,7 +47,7 @@ from agent.bombing import (
     walk_field,
 )
 from agent.exploring import Exploring
-from agent.loot import Loot
+from agent.loot import Loot, unsafe
 from agent.machines import Machines
 from agent.room_controller import RED_VALUE, Goal, ItemPolicy
 from agent.rooms import SPECIAL, Rooms, can_pay_door, walls_to
@@ -109,6 +109,8 @@ PLAYS = 8               # times he turns to the same machine
 BOARDS = 2              # bombs for a bedroom's door
 BEHIND = SECRET_TYPES | {ROOM_DEVIL, ROOM_ANGEL}      # he can get in here from a special room
 JOBS = ("bomb", "open", "unlock", "reach", "play", "tap")        # goals that are seen through
+# Errands left alone in a room where something roams and he is low (agent/loot.py, `unsafe`).
+RISKY = frozenset({"tinted", "secret", "wall", "bedroom", "machine", "keeper", "wreck", "reach"})
 
 
 class ScriptedStrategy:
@@ -225,6 +227,9 @@ class ScriptedStrategy:
                 and not own_bombs(world)):
             # Healed before any bomb was spent: a heart back there may be worth none now.
             self.bombing = None
+        if (self.bombing is not None and self.bombing.why in RISKY and unsafe(world, stats)
+                and not own_bombs(world)):
+            self.bombing = None                      # too low for it now (a lit bomb: see it out)
         if self.bombing is not None:
             return replace(self.bombing, hearts=phase)   # spending the bomb must not change it
         if (self.policy is not None and world.room_clear and world.grid_ok
@@ -379,7 +384,7 @@ class ScriptedStrategy:
         # Searching looks through every remembered room: only when something changed.
         key = (here, phase, id(world.grid), *(s.get(k) for k in (
                    "bombs", "keys", "coins", "active", "active_charge", "pill")), s.get("hearts"),
-               s.get("soul"), s.get("max_hearts"), s.get("card"),
+               s.get("soul"), s.get("bone"), s.get("max_hearts"), s.get("card"),
                len(world.floor.rooms), len(self.walls),
                sum(self.rocks.values()), sum(self.trips.values()), len(self.blacklist),
                s.get("golden_key"), s.get("golden_bomb"), sum(self.opened.values()),
@@ -407,6 +412,9 @@ class ScriptedStrategy:
                          *self._secret(world, first_hop, dist),
                          *self._shop_bombs(world, first_hop, dist), *found]
             found = [*self._tinted(world, near, first_hop, dist, bombs), *found]
+            # (The secret walls were chosen among the safe rooms: `_walls`.)
+            found = [o for o in found if o.args["errand"] not in RISKY - {"secret"}
+                     or not unsafe(self._view(world, o.args["room"]), s)]
             self._cache = (key, found)
         return self._cache[1]
 
@@ -482,7 +490,8 @@ class ScriptedStrategy:
                         and world.floor.rooms[wall.room].type == ROOM_CURSE):
                     continue                         # a guess isn't worth its door, both ways
                 view = self._view(world, wall.room) if wall.room in dist else None
-                if view is not None and self._can_bomb(view, wall.stand):
+                if (view is not None and not unsafe(view, world.stats)
+                        and self._can_bomb(view, wall.stand)):
                     out.append(self._errand(
                         world, "secret", wall.room, first_hop, dist,
                         {"cell": list(cand.cell), "touching": cand.touching, **about},

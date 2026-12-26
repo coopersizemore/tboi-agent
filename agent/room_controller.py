@@ -52,10 +52,10 @@ from agent.bombing import (
     standing,
     tnt_tiles,
 )
-from agent.dodge import HARMLESS, Dodger
+from agent.dodge import HARMLESS, ROAMING, Dodger
 from agent.firing import aimed_shot, firing_spot
 from agent.item_values import ItemValues
-from agent.loot import COINS
+from agent.loot import COINS, unsafe
 from agent.loot import load_config as loot_config
 from agent.machines import held as amount
 from agent.navigation import (
@@ -136,7 +136,7 @@ GUARDED_STANDOFF = 2.5    # tiles from an enemy that can't be hurt now (a Host o
 SPOT_REACH = 6.0          # world units off the firing line that are close enough
 # EntityType: can never be hurt, so walking up to them gets nothing but hits (Poky, Eternal
 # Fly, Wall Hugger, Stoney, and the stone turrets).
-UNHURTABLE = HARMLESS | {44, 96, 218, 302}
+UNHURTABLE = HARMLESS | ROAMING
 DODGE_LIMIT = 300         # steps (20 s) of dodging per room before walking on through (never stuck)
 DODGE_GIVE_UP = 45        # steps (3 s) of dodging on the way to one pickup before leaving it
 PICKUP_REACH = 24.0       # world units: close enough that the pickup was collected
@@ -1163,6 +1163,7 @@ class RoomController:
         held_known = "trinket0" in stats
         holes = () if self.shopping is None else [
             *grid.tiles_of_type(GRID_TRAPDOOR), *(grid.tile_of(*at) for at in world.lights)]
+        no_coins = unsafe(world, stats)
         wanted = []
         for pk in world.pickups:
             col, row = grid.tile_of(pk.x, pk.y)
@@ -1171,6 +1172,8 @@ class RoomController:
                      else self._tired(world) if pk.var == PICKUP_BED
                      else self.policy.wants(pk, stats, hearts))
             if (pk.var, col, row) in st.ignored or not wants:
+                continue
+            if no_coins and pk.var == PICKUP_COIN and pk.price == 0:
                 continue
             if (col, row) in holes:
                 continue                         # he gets it on the way down
