@@ -68,6 +68,8 @@ POLICY = [
           help="with a policy: sample actions instead of taking the most likely"),
     Param("beams", "--beams", "flag", False,
           help="with a policy: step off the line of a beam that is being charged"),
+    Param("release", "--release", "flag", False,
+          help="with a policy: charge Maw of the Void and the like, and let go when it pays"),
 ]
 GAME = Param("game", "--game", "choice", "1", [str(n) for n in PORTS],
              help="which open copy of the game (docs/several-games.md)")
@@ -273,6 +275,12 @@ COMMANDS: list[Command] = [
         about={"kinds": ["floors"], "param": "sessions", "takes": "sessions"},
         params=[Param("sessions", None, "multi", [], source="sessions", required=True)],
         outputs="printed"),
+    Command(
+        "charge_spike", "Measure charging items", "Game",
+        "Gives him each item that charges, holds fire for different times and notes what comes "
+        "out (tasks C11, T11). About a minute per item; needs mod 0.4.3.",
+        module="tools.charge_spike", game=True, stdin=True, params=[GAME],
+        outputs="data/spikes/<ts>-charge.md"),
     Command(
         "perf", "Game speed (perf)", "Analysis",
         "fps per minute, render frame times and mod Lua cost for sessions.",

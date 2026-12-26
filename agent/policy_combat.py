@@ -22,6 +22,7 @@ from agent import shield as SH
 from agent.baseline_combat import CombatDebug
 from agent.beams import BeamReflex
 from agent.policy_numpy import NumpyPolicy
+from agent.release import ChargeRelease
 from agent.world import World
 
 
@@ -37,13 +38,15 @@ class PolicyDebug(CombatDebug):
 class PolicyCombat:
     def __init__(self, policy: NumpyPolicy, name: str = "policy", sample: bool = False,
                  seed: int = 0, shield: SH.ShieldConfig | None = None,
-                 beams: bool = False) -> None:
+                 beams: bool = False, release: bool = False) -> None:
         self.policy = policy
         self.shield = shield               # agent/shield.py: veto moves into predicted hits
         self.beams = BeamReflex() if beams else None   # agent/beams.py: off a charging beam's line
+        # agent/release.py, applied by AgentController to whatever is played in the end.
+        self.release = ChargeRelease() if release else None
         self.vetoes = 0
         self.name = (name + ("-shield" if shield is not None else "")
-                     + ("-beams" if beams else ""))
+                     + ("-beams" if beams else "") + ("-release" if release else ""))
         self.sample = sample
         self.rng = np.random.default_rng(seed)
         self.obs: dict[str, np.ndarray] | None = None
@@ -52,11 +55,13 @@ class PolicyCombat:
 
     @classmethod
     def load(cls, path: Path | str, sample: bool = False, seed: int = 0,
-             shield: SH.ShieldConfig | None = None, beams: bool = False) -> PolicyCombat:
+             shield: SH.ShieldConfig | None = None, beams: bool = False,
+             release: bool = False) -> PolicyCombat:
         path = Path(path)
         pol = NumpyPolicy.load(path)
         name = str(pol.descriptor.get("meta", {}).get("name") or path.parent.name or path.stem)
-        return cls(pol, name=name, sample=sample, seed=seed, shield=shield, beams=beams)
+        return cls(pol, name=name, sample=sample, seed=seed, shield=shield, beams=beams,
+                   release=release)
 
     def observe(self, obs: dict[str, np.ndarray]) -> None:
         self.obs = obs
@@ -108,6 +113,10 @@ def add_policy_args(parser) -> None:
     parser.add_argument("--beams", action="store_true",
                         help="with --policy: step off the line of a beam that is being charged "
                              "(agent/beams.py); the fighter is named <run>-beams")
+    parser.add_argument("--release", action="store_true",
+                        help="with --policy: charge Maw of the Void, Montezuma's Revenge and Lil "
+                             "Brimstone, and let go of fire when it pays (agent/release.py); the "
+                             "fighter is named <run>-release")
 
 
 def combat_from_args(args, seed: int = 0) -> PolicyCombat | None:
@@ -118,6 +127,8 @@ def combat_from_args(args, seed: int = 0) -> PolicyCombat | None:
             raise SystemExit("--shield needs --policy")
         if getattr(args, "beams", False):
             raise SystemExit("--beams needs --policy")
+        if getattr(args, "release", False):
+            raise SystemExit("--release needs --policy")
         return None
     path = Path(args.policy)
     if path.is_dir():
@@ -126,8 +137,10 @@ def combat_from_args(args, seed: int = 0) -> PolicyCombat | None:
         raise SystemExit(f"no policy at {path}: train one with train.bc (in WSL)")
     shield = SH.ShieldConfig() if getattr(args, "shield", False) else None
     combat = PolicyCombat.load(path, sample=args.sample, seed=seed, shield=shield,
-                               beams=getattr(args, "beams", False))
+                               beams=getattr(args, "beams", False),
+                               release=getattr(args, "release", False))
     print(f"low level: policy {combat.name} ({path}, {'sampled' if args.sample else 'greedy'}"
           f"{', shield ' + str(shield) if shield else ''}"
-          f"{', beam reflex' if combat.beams else ''})")
+          f"{', beam reflex' if combat.beams else ''}"
+          f"{', charge release' if combat.release else ''})")
     return combat

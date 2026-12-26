@@ -56,10 +56,17 @@ Today `shoot` is a direction or nothing, which is enough: holding charges, `none
 
 With several of these, one release sets off all that are charged: let go when their summed worth beats the tears lost.
 
+**State (12-26):** parts 1 to 3 are built on branch `charge-items` and tested offline only. What is left, in this order:
+- Pause the queue, load mod 0.4.3 (merge the branch, `luamod isaac_agent` in every game).
+- `python -m tools.charge_spike --game <n>`: about 8 minutes for all 8 items, nobody has to watch. It answers H18 too. Report in `data/spikes/`.
+- Put the numbers in `agent/config/charge.toml` (every [VERIFY] there), and turn Lil Gurdy and Lil Abaddon on if letting go sets them off.
+- Measure `--release` with the item given, against the same fighter without it (V5). An ordinary eval shows nothing: he hardly ever finds these items (docs/spikes.md).
+- Then part 4 for the main weapons, with the charge times and the turning test from the same report.
+
 **Parts, in this order**
-1. **Spike in the game:** give each item, hold fire, let go after different times, log what comes out. Settles the [VERIFY]s, the charge times, whether he can turn while charging, and how many steps `none` must last. Vanilla has no charge for the main weapon, so count the steps held against `MaxFireDelay`; `EntityKnife.Charge` covers the Knife, and REPENTOGON has `Weapon:GetCharge()`.
-2. **Mod:** send which of these items he holds, and position and state of the charging familiars.
-3. **C11, a scripted release** (like `agent/dodge.py`, around any fighter): it counts the charge and only ever turns `shoot` into `none` for a moment. Movement stays the policy's. Start with Maw, the simplest.
+1. **Spike in the game** (tool built)**:** give each item, hold fire, let go after different times, log what comes out. Settles the [VERIFY]s, the charge times, whether he can turn while charging, and how many steps `none` must last. Vanilla has no charge for the main weapon, so count the steps held against `MaxFireDelay`; `EntityKnife.Charge` covers the Knife, and REPENTOGON has `Weapon:GetCharge()`.
+2. **Mod** (built, 0.4.3; the items he holds come since 0.4.2)**:** send which of these items he holds, and position and state of the charging familiars.
+3. **C11, a scripted release** (built, `agent/release.py`, `--release`; it also holds fire through the policy's short pauses, or the charge rarely fills) (like `agent/dodge.py`, around any fighter): it counts the charge and only ever turns `shoot` into `none` for a moment. Movement stays the policy's. Start with Maw, the simplest.
 4. **T11, scripted trigger:** the policy moves, the script holds fire and picks direction and release. Feed the policy `weapon_normal`, since it never saw `weapon_charge`. Its positions suit steady tears, so this may lose to normal tears.
 5. **T11, trained:** charge weapons in the sim, a real `charge_level`, then a fine-tune. Batch schema changes with T6. Only if step 4 isn't enough and he meets these items often.
 

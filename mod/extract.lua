@@ -7,7 +7,8 @@ local M = {}
 -- Caps on list lengths, so one crowded room can't make a huge message.
 -- Python logs when a cap is hit (`truncated`).
 local MAX = { npcs = 64, projectiles = 96, tears = 32, lasers = 16, creep = 96, pickups = 32, bombs = 16,
-              effects = 24, slots = 16, lights = 4 }
+              effects = 24, slots = 16, lights = 4,
+              own_lasers = 16, familiars = 8, knives = 4 }
 
 local T_PLAYER = EntityType.ENTITY_PLAYER
 local T_TEAR = EntityType.ENTITY_TEAR
@@ -15,6 +16,7 @@ local T_FAMILIAR = EntityType.ENTITY_FAMILIAR
 local T_BOMB = EntityType.ENTITY_BOMB
 local T_PICKUP = EntityType.ENTITY_PICKUP
 local T_LASER = EntityType.ENTITY_LASER
+local T_KNIFE = EntityType.ENTITY_KNIFE     -- Mom's Knife, and what else he swings
 local T_PROJECTILE = EntityType.ENTITY_PROJECTILE
 local T_EFFECT = EntityType.ENTITY_EFFECT
 local T_SLOT = EntityType.ENTITY_SLOT   -- machines and beggars: solid, some cost health
@@ -46,6 +48,14 @@ local FX_BOMB_EXPLOSION = EffectVariant.BOMB_EXPLOSION
 local FX_LIGHT = EffectVariant.HEAVEN_LIGHT_DOOR   -- up to the Cathedral, after It Lives and Hush
 local POLAROID, NEGATIVE = CollectibleType.COLLECTIBLE_POLAROID, CollectibleType.COLLECTIBLE_NEGATIVE
 local GRID_POOP = GridEntityType.GRID_POOP
+
+-- Familiars that charge while he shoots and go off when he stops (mod 0.4.3, tasks C11 and T11).
+-- Only these are sent: with flies and spiders the list would get long.
+local CHARGING = {}
+for _, name in ipairs({ "LIL_BRIMSTONE", "LIL_GURDY", "LIL_ABADDON" }) do
+  local v = FamiliarVariant[name]
+  if v then CHARGING[v] = true end
+end
 local HELD_EVERY = 60     -- game updates between full looks at what he holds
 
 -- TearFlags are BitSet128 objects in Repentance, not numbers: test with & and
@@ -211,9 +221,18 @@ local function laser_samples(l)
   if #pts > 0 then return pts end
 end
 
+local function laser_obs(l, e)
+  local ep = laser_end(l)
+  local o = { x = r2(e.Position.X), y = r2(e.Position.Y), size = r2(e.Size),
+              angle = r2(l.AngleDegrees), timeout = l.Timeout,
+              circle = l:IsCircleLaser(), radius = r2(l.Radius), var = e.Variant }
+  if ep then o.ex, o.ey = r2(ep.X), r2(ep.Y) end
+  return o
+end
+
 local function entities_obs()
   local out = { npcs = {}, projectiles = {}, tears = {}, lasers = {}, creep = {}, pickups = {}, bombs = {},
-                effects = {}, slots = {}, lights = {} }
+                effects = {}, slots = {}, lights = {}, own_lasers = {}, familiars = {}, knives = {} }
   local truncated = {}
   local list = Isaac.GetRoomEntities()
   for i = 1, #list do
@@ -239,13 +258,31 @@ local function entities_obs()
     elseif t == T_LASER then
       if e.SpawnerType ~= T_PLAYER and e.SpawnerType ~= T_FAMILIAR then
         local l = e:ToLaser()
-        local ep = laser_end(l)
-        local o = { x = r2(e.Position.X), y = r2(e.Position.Y), size = r2(e.Size),
-                    angle = r2(l.AngleDegrees), timeout = l.Timeout,
-                    circle = l:IsCircleLaser(), radius = r2(l.Radius), var = e.Variant }
-        if ep then o.ex, o.ey = r2(ep.X), r2(ep.Y) end
+        local o = laser_obs(l, e)
         o.pts = laser_samples(l)
         push(out.lasers, MAX.lasers, o, truncated, "lasers")
+      else   -- his own and his familiars', apart: they hurt nobody on his side
+        local o = laser_obs(e:ToLaser(), e)
+        o.spawner, o.spawner_var, o.age = e.SpawnerType, e.SpawnerVariant, e.FrameCount
+        push(out.own_lasers, MAX.own_lasers, o, truncated, "own_lasers")
+      end
+    elseif t == T_FAMILIAR then
+      if CHARGING[e.Variant] then
+        local f = e:ToFamiliar()
+        local o = base(e)
+        local spr = e:GetSprite()
+        o.var, o.state, o.cooldown, o.dir = e.Variant, f.State, f.FireCooldown, f.ShootDirection
+        o.anim, o.anim_frame = spr:GetAnimation(), spr:GetFrame()
+        push(out.familiars, MAX.familiars, o, truncated, "familiars")
+      end
+    elseif t == T_KNIFE then
+      local k = e:ToKnife()
+      if k then
+        local o = base(e)
+        o.var, o.sub = e.Variant, e.SubType
+        o.charge, o.flying, o.rot = r2(k.Charge), k:IsFlying(), r2(k.Rotation)
+        o.dist = r2(k:GetKnifeDistance())
+        push(out.knives, MAX.knives, o, truncated, "knives")
       end
     elseif t == T_EFFECT and e.Variant == FX_LIGHT then
       push(out.lights, MAX.lights, { x = r2(e.Position.X), y = r2(e.Position.Y) }, truncated, "lights")
@@ -316,6 +353,10 @@ local function entities_obs()
         push(out.npcs, MAX.npcs, o, truncated, "npcs")
       end
     end
+  end
+  -- Rare: left out of the message when there are none.
+  for _, key in ipairs({ "own_lasers", "familiars", "knives" }) do
+    if #out[key] == 0 then out[key] = nil end
   end
   out.truncated = truncated
   return out

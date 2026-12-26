@@ -808,3 +808,12 @@ M2 planned. Games 1 to 3 are on hard, so results compare with each other.
 - **Costs**, half hearts lost per room on stages 1 to 6: 0.26, 0.18, 0.40, 0.36, 0.49, 0.37. Nothing at all in about three of four. Not less with few hearts: 0.40 with 1 or 2 half hearts left, and 8 of those 50 rooms killed him; with 3 to 5, 2 of 358.
 - **The "item per 11 extra rooms" comes from special rooms**, which are errands with a price of their own. Rooms he entered after knowing boss, treasure room and shop: 174 of 423 were ordinary ones, with one item among them.
 - **Weighed against the fixed rule** (`explore_from = 6`), four of those sessions replayed, at every moment with all three known and an ordinary room left (194): both go on 122, both stop 27, only the weighing goes on 45, only the fixed rule 0. The logged run itself doesn't change in a replay, so this says what he would choose, not how it would end.
+
+## Holding fire long enough to charge an item (12-26, C11)
+
+First 20,000 decisions each of two endless runs of 12-25 (v25 and v27, hard), fighter's steps (`combat`, `approach`) only: 20 minutes of fight.
+
+- He shoots on 72% (v25) and 79% (v27) of them, but in short holds: 80 to 105 a minute end before 70 updates, the charge of Maw of the Void. Mostly pauses of a single decision.
+- Holds of 70 updates or more, per minute of fight, if pauses up to this many decisions are bridged: 0: 2.0 / 3.1; 1: 5.2 / 6.3; 2: 6.5 / 7.6; 4: 8.0 / 8.0; 8: 7.1 / 8.0. So a rule that only lets go has little to let go of; `agent/release.py` also holds fire through pauses of up to 4.
+- **He rarely has such an item.** In the 6 endless runs with the strategy layer of 12-25 (213,000 decisions logged so far), he never held Maw of the Void, Montezuma's Revenge or Lil Brimstone.
+- Not known: whether a pause of one decision really loses the charge in the game. `tools/charge_spike.py` tests it.

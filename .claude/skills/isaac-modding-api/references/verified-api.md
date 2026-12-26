@@ -38,6 +38,12 @@ Checked against IsaacDocs (rep) and the installed `enums.lua` on 2026-12-16 unle
 - `GridEntity:GetVariant()` (LuaDocs). For `GRID_POOP`: 0 normal, 1 red (hurts to touch), 2 corn, 3 golden, 4 rainbow, 5 black, 6 white, 7-10 giant, 11 charming. The values are REPENTOGON's `GridPoopVariant` enum (repentogon.com/enums/GridPoopVariant.html; IsaacScript's definitions agree). The vanilla enums.lua has no such enum: use the numbers. That red reads 1 in this game is [VERIFY].
 - Health (LuaDocs and IsaacDocs): `AddMaxHearts(half_hearts, ignoreKeeper)`, `AddHearts`, `AddSoulHearts`, `AddBlackHearts` (half hearts; black ones count as soul hearts), `AddBoneHearts`, `AddEternalHearts` (more than one turns into a container), `AddGoldenHearts`, `AddRottenHearts`, `AddBrokenHearts` (the last two IsaacDocs only), each taking negative numbers to remove [VERIFY removal in the game], and their `Get...` counterparts.
 
+## Added for mod 0.4.3 (2026-12-26; docs and fake game only, not yet seen in the game)
+
+- `Entity:ToFamiliar()`; `EntityFamiliar`: `State`, `FireCooldown` (int), `ShootDirection` (Direction). `FamiliarVariant`: LIL_BRIMSTONE 61, LIL_GURDY 87, LIL_ABADDON 230 (enums.lua). What the states mean isn't documented.
+- `Entity:ToKnife()` (ENTITY_KNIFE 8); `EntityKnife`: `Charge` (float), `Rotation`, `IsFlying()`, `GetKnifeDistance()`.
+- Vanilla has no charge for the main weapon or for Maw of the Void; `EntityPlayer:SpawnMawOfVoid(timeout)` only makes the ring.
+
 ## Enum values used in code
 
 - EntityType: PLAYER 1, TEAR 2, FAMILIAR 3, BOMB 4, PICKUP 5, SLOT 6, LASER 7, PROJECTILE 9, FIREPLACE 33, EFFECT 1000.

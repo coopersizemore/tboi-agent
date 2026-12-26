@@ -33,7 +33,7 @@ from ui import catalog
 from ui.commands import COMMANDS
 
 NO_ABILITIES = "-no-abilities"
-OPTIONS = ("-beams", "-shield")
+OPTIONS = ("-beams", "-release", "-shield")
 MIN_PAIRS = 10                   # as eval/budget.py: fewer shared seeds are no paired test
 REACH = (4, 6, 8, 10)
 

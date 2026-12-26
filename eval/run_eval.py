@@ -95,7 +95,7 @@ class Suite:
 
 NO_ABILITIES = "-no-abilities"
 WEIGH_EXPLORE = "-weigh-explore"
-ARM_OPTIONS = ("beams", "shield", "sample", "no-abilities", "weigh-explore")
+ARM_OPTIONS = ("beams", "shield", "release", "sample", "no-abilities", "weigh-explore")
 RANDOM = "random"      # stands in for a random seed until the game has picked it
 FRESH_STEPS = 300      # `finish` this early (20 s) drops the run instead of playing it out
 INIT_STALL_S = 2.0     # connected but no obs this long: a death screen or prompt
@@ -120,7 +120,7 @@ def played_seeds(dirs: list[Path]) -> list[str]:
 
 def make_arms(specs: list[str], stamp: str, root: Path | None = None,
               suite: str = "") -> list[Arm]:
-    """`NAME=POLICY[+beams][+shield][+sample][+no-abilities][+weigh-explore]`, or
+    """`NAME=POLICY[+beams][+shield][+release][+sample][+no-abilities][+weigh-explore]`, or
     `NAME=scripted`."""
     arms: list[Arm] = []
     for spec in specs:
@@ -135,7 +135,8 @@ def make_arms(specs: list[str], stamp: str, root: Path | None = None,
         if name in [a.name for a in arms]:
             raise SystemExit(f"--arm: two arms are called {name}")
         combat = None if policy == "scripted" else combat_from_args(argparse.Namespace(
-            policy=policy, **{o: o in options for o in ("beams", "shield", "sample")}))
+            policy=policy, **{o: o in options for o in ("beams", "shield", "release",
+                                                            "sample")}))
         out_dir = (root or RESULTS) / with_label(stamp, label(name, suite))
         arms.append(Arm(name, AgentController("play", combat=combat,
                                               abilities="no-abilities" not in options,
@@ -507,7 +508,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--arm", action="append", default=[], metavar="NAME=POLICY[+OPTION]",
                    help="repeat it: every arm plays every seed, in random order, each into its "
                         "own results dir. POLICY can be `scripted`; options: beams, "
-                        "shield, sample, no-abilities, weigh-explore")
+                        "shield, release, sample, no-abilities, weigh-explore")
     p.add_argument("--port", type=int, default=S.DEFAULT_PORT)
     p.add_argument("--game", dest="port", type=game_port, default=argparse.SUPPRESS,
                    metavar=CHOICES, help="which open copy of the game (docs/several-games.md)")

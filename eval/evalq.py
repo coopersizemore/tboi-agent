@@ -71,7 +71,7 @@ RECENT_S = 1800.0              # a game heard from this lately was in a run, not
 LOGS = ("eval", "agent", "demos", "takeover")        # data/<kind>: where sessions are logged
 LOGGED_BYTES = 1024            # a raw log no bigger than this never heard from the game
 TRIES = 3                      # attempts in a row without any progress before a job fails
-OPTIONS = ("beams", "shield")
+OPTIONS = ("beams", "release", "shield")
 FINISHED = ("eval finished: type `quit`", "room eval finished: type `quit`")
 OPEN = ("queued", "running")
 
@@ -1131,6 +1131,7 @@ def main(argv: list[str] | None = None) -> None:
     a.add_argument("what", help=what_help(protocols()))
     a.add_argument("policy", help="runs/<run>[/best.npz], or a fighter's id (v25)")
     a.add_argument("--beams", action="store_true")
+    a.add_argument("--release", action="store_true")
     a.add_argument("--shield", action="store_true")
     a.add_argument("--against", nargs="*", help="fighters to compare with (default: all)")
     a.add_argument("--units", type=int, help="play another amount than the protocol says")

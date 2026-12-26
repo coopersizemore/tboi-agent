@@ -56,7 +56,8 @@ end
 -- enums (subset, values from enums.lua)
 ModCallbacks = {MC_POST_UPDATE=1,MC_POST_RENDER=2,MC_ENTITY_TAKE_DMG=11,MC_INPUT_ACTION=13,MC_POST_GAME_STARTED=15,MC_POST_GAME_END=16,MC_PRE_GAME_EXIT=17,MC_POST_NEW_LEVEL=18,MC_POST_NEW_ROOM=19,MC_PRE_MOD_UNLOAD=73}
 InputHook = {IS_ACTION_PRESSED=0, IS_ACTION_TRIGGERED=1, GET_ACTION_VALUE=2}
-EntityType = {ENTITY_PLAYER=1, ENTITY_TEAR=2, ENTITY_FAMILIAR=3, ENTITY_BOMB=4, ENTITY_PICKUP=5, ENTITY_LASER=7, ENTITY_PROJECTILE=9, ENTITY_EFFECT=1000, ENTITY_SLOT=6}
+EntityType = {ENTITY_PLAYER=1, ENTITY_TEAR=2, ENTITY_FAMILIAR=3, ENTITY_BOMB=4, ENTITY_PICKUP=5, ENTITY_LASER=7, ENTITY_KNIFE=8, ENTITY_PROJECTILE=9, ENTITY_EFFECT=1000, ENTITY_SLOT=6}
+FamiliarVariant = {LIL_BRIMSTONE=61, LIL_GURDY=87, LIL_ABADDON=230}
 PickupVariant = {PICKUP_PILL=70, PICKUP_COLLECTIBLE=100}
 function Vector(x, y) return {X=x, Y=y} end
 -- Sprites here have one color: 7 is the question mark.
@@ -93,6 +94,8 @@ local function ent(t, x, y, extra)
   function e:ToProjectile() return {Height=-23.5, FallingSpeed=0.1, FallingAccel=0.0, ProjectileFlags=(1 << 1) | (1 << 57), HomingStrength=0, CurvingStrength=0.1, Damage=1} end
   function e:ToTear() return {Height=-20, FallingSpeed=0} end
   function e:ToLaser() return {AngleDegrees=90, Timeout=10, Radius=0, IsCircleLaser=function() return false end, GetEndPoint=function() return V(x, y+200) end} end
+  function e:ToFamiliar() return {State=1, FireCooldown=12, ShootDirection=2} end
+  function e:ToKnife() return {Charge=0.5, Rotation=90, IsFlying=function() return true end, GetKnifeDistance=function() return 42.5 end} end
   function e:ToEffect() return {Scale=1, Timeout=40, State=0, Rotation=0} end
   function e:ToPickup() return {Price=0, Touched=false, OptionsPickupIndex=0, Wait=0, IsShopItem=function() return false end} end
   function e:IsActiveEnemy() return self.Type >= 10 and self.Type ~= 33 end
@@ -103,7 +106,10 @@ local function ent(t, x, y, extra)
   return e
 end
 ENTS = { ent(4, 360, 300, {Variant=3, SpawnerType=404, FrameCount=30, ToBomb=function() return {RadiusMultiplier=1} end}), ent(10, 400, 300), ent(33, 200, 220), ent(9, 500, 300), ent(2, 340, 280, {SpawnerType=1}),
-         ent(7, 100, 100), ent(1000, 300, 340, {Variant=22}), ent(1000, 300, 340, {Variant=46}), ent(5, 120, 180, {Variant=20}), ent(5, 140, 180, {Variant=70, SubType=4}), ent(5, 160, 180, {Variant=100, SubType=1}), ent(5, 180, 180, {Variant=100, SubType=2, color=7}), ent(1000, 250, 250, {Variant=61, SpawnerType=10}), ent(1000, 260, 250, {Variant=30, SpawnerType=1}), ent(1000, 360, 280, {Variant=39}), ent(6, 420, 200, {Variant=2}) }
+         ent(7, 100, 100), ent(1000, 300, 340, {Variant=22}), ent(1000, 300, 340, {Variant=46}), ent(5, 120, 180, {Variant=20}), ent(5, 140, 180, {Variant=70, SubType=4}), ent(5, 160, 180, {Variant=100, SubType=1}), ent(5, 180, 180, {Variant=100, SubType=2, color=7}), ent(1000, 250, 250, {Variant=61, SpawnerType=10}), ent(1000, 260, 250, {Variant=30, SpawnerType=1}), ent(1000, 360, 280, {Variant=39}), ent(6, 420, 200, {Variant=2}),
+         ent(7, 340, 300, {SpawnerType=1, SpawnerVariant=0}), ent(7, 330, 310, {SpawnerType=3, SpawnerVariant=61}),
+         ent(3, 330, 310, {Variant=61}), ent(3, 320, 310, {Variant=43}), ent(8, 382.5, 300) }
+NO_ENTS = {}
 local types, colls = {}, {}
 for i = 0, 134 do local r, c = i // 15, i %% 15; local border = r == 0 or r == 8 or c == 0 or c == 14
   types[i] = border and 15 or 0; colls[i] = border and 4 or 0 end
@@ -293,6 +299,7 @@ def run_version(ver: str, tmp: str | None = None) -> list[str]:
     _check_takeover(G, reg, br, inbox, sent)
     _check_speed(G, reg, br, inbox, sent)
     _check_held(G, reg, br, inbox, sent)
+    _check_no_charge_items(G, reg, br, inbox, sent)
     _check_health(G, reg, inbox, sent)
     log.close()
     obs = [m for m in sent if m["t"] == "obs"]
@@ -308,6 +315,12 @@ def run_version(ver: str, tmp: str | None = None) -> list[str]:
     assert last["player"]["polaroid"] is True and last["player"]["negative"] is False
     assert last["lights"] == [{"x": 360, "y": 280}], "the beam to the Cathedral wasn't sent"
     assert last["room"]["grid_idx"] == 84
+    # Mod 0.4.3: his own beams stay out of `lasers`, which the encoder takes for danger.
+    assert [(z["x"], z["y"]) for z in last["lasers"]] == [(100, 100)], last["lasers"]
+    assert [(z["spawner"], z["spawner_var"]) for z in last["own_lasers"]] == [(1, 0), (3, 61)]
+    assert [(f["var"], f["state"], f["cooldown"]) for f in last["familiars"]] == [(61, 1, 12)], \
+        "only the familiars that charge are sent"
+    assert [(k["charge"], k["flying"], k["dist"]) for k in last["knives"]] == [(0.5, True, 42.5)]
     pills = [p for p in last["pickups"] if p["var"] == 70]
     assert pills and "pill_effect" not in pills[0], "an unidentified pill's effect was sent"
     assert [(p["sub"], p["blind"], p["touched"]) for p in last["pickups"] if p["var"] == 100] == [
@@ -440,6 +453,18 @@ def _check_held(G, reg, br, inbox, sent) -> None:
     play(80)                                           # reconnects from the update callback
     assert any(m["t"] == "hello" for m in sent[n:]), "no reconnect"
     assert [m["held"] for m in sent[n:] if "held" in m] == now, "not resent after a reconnect"
+
+
+def _check_no_charge_items(G, reg, br, inbox, sent) -> None:
+    """Without them the lists of mod 0.4.3 aren't in the message at all."""
+    ents, G.ENTS = G.ENTS, G.NO_ENTS
+    G.FRAME = G.FRAME + 2
+    reg[1]()
+    G.ENTS = ents
+    last = [m for m in sent if m["t"] == "obs"][-1]
+    assert not {"own_lasers", "familiars", "knives"} & set(last), sorted(last)
+    G.FRAME = G.FRAME + 2
+    reg[1]()
 
 
 def _check_health(G, reg, inbox, sent) -> None:

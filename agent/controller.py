@@ -51,6 +51,8 @@ class AgentController(Controller):
         self.strategy = ScriptedStrategy(self.policy.allowed_rooms,
                                          self.policy if abilities else None, self.decider,
                                          weigh_explore=weigh_explore)
+        # Items that charge (agent/release.py): comes with the fighter, opt-in.
+        self.release = getattr(self.room.combat, "release", None)
         self.reset()
 
     def reset(self) -> None:
@@ -58,6 +60,8 @@ class AgentController(Controller):
         self.room.reset_run()
         self.strategy.reset()
         self.decider.reset()
+        if self.release is not None:
+            self.release.reset()
         self.damage = DamageLog()
         self.events: Counter = Counter()
         self.rooms_entered = 0
@@ -89,7 +93,10 @@ class AgentController(Controller):
                 self._walk_tile = None
         self.mode, self.tier, self._press = out.mode, out.tier, out.press
         self.dodged = None if out.wanted is None else [out.wanted, out.move]
-        return out.move, out.shoot
+        shoot = out.shoot
+        if self.release is not None:
+            shoot = self.release.steer(w, shoot, fighting=out.tier == "low")
+        return out.move, shoot
 
     def presses(self) -> list[str]:
         return [self._press] if self._press else []
@@ -165,6 +172,8 @@ class AgentController(Controller):
             if self.mode in ("combat", "wait"):
                 d["p"] = [round(getattr(cd, k, 0.0), 2) for k in ("p_move", "p_shoot")]
                 d.update(getattr(cd, "extra", None) or {})   # e.g. "shield": [policy, played]
+        if self.release is not None:
+            d.update(self.release.debug)                     # "charge", "release", "hold"
         if self.mode in ("combat", "wait") and cd.goal is not None:
             d["spot"] = [round(cd.goal[0]), round(cd.goal[1])]
             if cd.target is not None:
