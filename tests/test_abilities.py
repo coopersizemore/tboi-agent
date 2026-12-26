@@ -945,3 +945,59 @@ def test_flush_is_for_normal_enemies_and_the_straw_for_any_fight():
 def test_edens_soul_is_used_once_charged():
     assert not _due({"active": 490, "active_charge": 11, "active_max": 12})
     assert _due({"active": 490, "active_charge": 12, "active_max": 12})
+
+
+# ------------------------------------------------------------------ S35: teleport out of a fight
+
+HERMIT, EMPEROR, MOON = {"card": 10}, {"card": 5}, {"card": 19}
+TELEPORT = {"active": 44, "active_charge": 2, "active_max": 2}
+MOTHER = 912
+
+
+def _fight(held, hearts=2, hp=250.0, kind=20, room_=None, max_hp=250.0, **kw):
+    boss = npc(12, 1, type=kind, boss=True, hp=hp, max_hp=max_hp)
+    u, w = _user(player={**held, "hearts": hearts, "max_hearts": 6}, npcs=[boss], clear=False,
+                 room_=room_ or {}, **kw)
+    return _press(u, w, fighting=True)
+
+
+@pytest.mark.parametrize("held, press", [
+    (HERMIT, "pillcard"), ({"card": 18}, "pillcard"), (MOON, "pillcard"),
+    ({"card": 31}, "pillcard"), ({"card": 1}, "pillcard"), (TELEPORT, "item"),
+    ({"pill": 3, "pill_effect": 19}, "pillcard"), ({"card": 40}, None), ({}, None),
+])
+def test_teleports_out_of_a_tough_fight_that_would_kill_him(held, press):
+    assert _fight(held) == press
+    assert _fight(held, room_={"type": 5}) == press           # a boss room too
+    assert _fight(held, hearts=3) is None                    # not yet
+    assert _fight(held, hp=2.0) is None                      # nearly won
+
+
+def test_no_teleport_from_the_last_boss_or_to_where_he_is():
+    mother = {"type": 5, "idx": -10}
+    assert _fight(HERMIT, kind=MOTHER, room_=mother) is None
+    assert _fight(TELEPORT, kind=MOTHER, room_=mother) is None
+    assert _fight(HERMIT, room_={"type": 2}) is None          # a shop
+    assert _fight(MOON, room_={"type": 7}) is None            # a secret room
+    assert _fight(HERMIT, room_={"type": 7}) == "pillcard"
+
+
+def test_the_emperor_only_once_the_floors_boss_is_dead():
+    assert _fight(EMPEROR) is None                           # it would put him in that fight
+    u, w = _user(player={**EMPEROR, "hearts": 2}, room=2, room_={"type": 5})
+    w.update(obs(player={**EMPEROR, "hearts": 2}, room=1, clear=False,
+                 npcs=[npc(12, 1, type=20, boss=True, hp=250, max_hp=250)]))
+    assert _press(u, w, fighting=True) == "pillcard"
+
+
+@pytest.mark.parametrize("active", [TELEPORT, {"active": 422, "active_charge": 2,
+                                               "active_max": 2}])
+def test_one_way_out_at_a_time(active):
+    """The card is kept while the active he pressed takes him out, or takes the room back."""
+    u, w = _user(player={"hearts": 6, "max_hearts": 6}, clear=False)
+    rc = RoomController(use=u)
+    u.new_room(w)                                  # came in with 6: enough lost to rewind
+    w.update(obs(player={**active, **HERMIT, "hearts": 2, "max_hearts": 6}, clear=False,
+                 npcs=[npc(12, 1, type=20, boss=True, hp=250, max_hp=250)]))
+    pressed = [rc._button(w, Goal(), step, True) for step in range(1, 10)]
+    assert pressed == ["item"] + [None] * 8
