@@ -678,6 +678,87 @@ def test_the_strategy_layer_is_judged_against_the_same_fighter_without_it(tmp_pa
     assert store.job(job["id"])["status"] == "done" and v["old"]["call"] == "better"
 
 
+# ---------------------------------------------------------------- the protocols file
+
+def _toml(conf):
+    return "".join(f"[[{kind}]]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in x.items()
+                                              if k != "results")
+                   for kind, all_ in conf.items() for x in all_.values())
+
+
+def _from_file(store, tmp_path, monkeypatch):
+    """A store that reads a protocols file of its own, and `edit(suite)` to change that file."""
+    path = tmp_path / "protocols.toml"
+
+    def edit(suite):
+        conf = copy.deepcopy(CONF)
+        conf["protocol"]["smoke"]["suite"] = suite
+        path.write_text(_toml(conf))
+        return path
+    edit("s")
+    monkeypatch.setattr(Q, "PROTOCOLS", path)
+    monkeypatch.setattr(Q.protocols, "__defaults__", (path,))
+    return Q.Store(store.home, store.root), edit
+
+
+class Watching(Fake):
+    """Notes the suite each job is started with."""
+
+    def argv(self, job, code):
+        self.suites = [*getattr(self, "suites", []), self.protocol(job)["suite"]]
+        return super().argv(job, code)
+
+
+def test_a_changed_protocol_reaches_the_next_job(store, tmp_path, monkeypatch):
+    mine, edit = _from_file(store, tmp_path, monkeypatch)
+    mine.add("smoke", "runs/new")
+    mine.add("smoke", "runs/new")
+    r = Watching(mine, [_room(i) for i in range(12)])
+    _run(r)
+    edit("other")
+    _run(r)
+    assert r.suites == ["s", "other"]
+
+
+def test_a_playing_job_keeps_its_protocol_also_when_it_goes_on(store, tmp_path, monkeypatch):
+    mine, edit = _from_file(store, tmp_path, monkeypatch)
+    mine.add("smoke", "runs/new")
+    r = Watching(mine, [_room(i) for i in range(12)], pace=0.1)
+    during = []
+
+    def look(job, p):                       # asked after each room
+        if not during:
+            edit("other")
+            r.peers[0].store.reload()       # another game is about to start a job
+            mine.give()
+        during.append(r.protocol(job)["suite"])
+        return False
+    r.look = look
+    r.peers = [Q.Runner(mine, game=2)]
+    _run(r)
+    assert 0 < mine.jobs()[0]["done"] < 12
+    mine.resume()
+    r.pace = 0.01
+    _run(r)
+    assert mine.jobs()[0]["status"] == "done"
+    assert set(during) == {"s"} and r.suites == ["s", "s"]
+    assert mine.conf["protocol"]["smoke"]["suite"] == "other"
+
+
+@pytest.mark.parametrize("bad", ['[[protocol]]\nid = "smo', '[[protocol]]\nid = "smoke"\n', ""])
+def test_a_protocols_file_that_cannot_be_used_is_not_taken_up(store, tmp_path, monkeypatch,
+                                                              capsys, bad):
+    mine, edit = _from_file(store, tmp_path, monkeypatch)
+    [job] = mine.add("smoke", "runs/new")
+    edit("s").write_text(bad)
+    r = Watching(mine, [_room(i) for i in range(12)])
+    _run(r, 2)
+    assert mine.job(job["id"])["status"] == "done" and r.suites == ["s"]
+    assert capsys.readouterr().out.count("can't use protocols.toml") == 1
+    edit("other")
+    assert "changed" in mine.reload() and mine.conf["protocol"]["smoke"]["suite"] == "other"
+
+
 def test_port_busy_sees_a_listener():
     with socket.create_server(("127.0.0.1", 0)) as s:
         assert Q.port_busy(s.getsockname()[1])
