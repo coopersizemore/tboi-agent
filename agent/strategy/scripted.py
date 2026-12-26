@@ -737,7 +737,11 @@ class ScriptedStrategy:
             mem = rooms.get(u)
             if mem is None or not mem.visited or mem.type in leaves and u != start:
                 continue
+            barred = (mem.type == ROOM_CURSE and self.rooms is not None
+                      and self.rooms.door_barred(world, u, failed))
             for slot, (v, vtype) in sorted(mem.doors.items()):
+                if barred and vtype not in SECRET_TYPES:
+                    continue                         # out by the hole, or not at all
                 if v in dist or vtype not in allowed:
                     continue
                 if (u, slot) in failed or (slot in mem.locked

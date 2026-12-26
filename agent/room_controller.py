@@ -680,7 +680,8 @@ class RoomController:
             spins = reroll[0] == "item" and reroll[1][0] in use.rules.actives["spindown"]
             due[reroll[0]] = (reroll[1], "spin" if spins else "reroll")
         options = use.menu(world, fighting, step, self.state.breach is not None, goal.to_boss,
-                           swap=not fighting and self._other_card_here(world))
+                           swap=not fighting and self._other_card_here(world),
+                           trapped=self.rooms.trapped(world))
         if options:
             s = world.stats
             state = {"room": world.room_id, "type": world.room_type, "clear": world.room_clear,

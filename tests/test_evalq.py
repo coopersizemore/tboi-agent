@@ -745,6 +745,62 @@ def test_a_playing_job_keeps_its_protocol_also_when_it_goes_on(store, tmp_path, 
     assert mine.conf["protocol"]["smoke"]["suite"] == "other"
 
 
+def _half_played(store, tmp_path, monkeypatch):
+    """A job stopped part-way by one runner, and the file changed before the next."""
+    mine, edit = _from_file(store, tmp_path, monkeypatch)
+    [job] = mine.add("smoke", "runs/new")
+    r = Watching(mine, [_room(i) for i in range(12)], pace=0.1)
+    r.look = lambda job, p: mine.give() or False
+    _run(r)
+    assert 0 < mine.job(job["id"])["done"] < 12
+    mine.resume()
+    edit("other")
+    return job["id"], edit
+
+
+def _restarted(store):
+    again = Q.Store(store.home, store.root)
+    r = Watching(again, [_room(i) for i in range(12)])
+    _run(r)
+    assert again.jobs()[0]["status"] == "done"
+    return r
+
+
+def test_a_half_played_job_keeps_its_protocol_after_a_restart(store, tmp_path, monkeypatch):
+    jid, _ = _half_played(store, tmp_path, monkeypatch)
+    assert store.job(jid)["as_started"]["suite"] == "s"
+    assert _restarted(store).suites == ["s"]
+
+
+def test_a_half_played_job_without_a_recorded_protocol_goes_by_the_file(store, tmp_path,
+                                                                        monkeypatch):
+    jid, edit = _half_played(store, tmp_path, monkeypatch)
+    path = store.home / "state" / f"{jid}.json"     # as an older runner left it
+    state = json.loads(path.read_text())
+    state.pop("as_started", None)
+    path.write_text(json.dumps(state))
+    assert _restarted(store).suites == ["other"]
+    assert store.job(jid)["as_started"]["suite"] == "other"
+
+
+def test_a_job_with_nothing_played_takes_the_current_protocol(store, tmp_path, monkeypatch):
+    mine, edit = _from_file(store, tmp_path, monkeypatch)
+    [job] = mine.add("smoke", "runs/new")
+    mine.save_state(mine.job(job["id"]) | {"as_started": mine.conf["protocol"]["smoke"]})
+    edit("other")
+    assert _restarted(store).suites == ["other"]
+    assert store.job(job["id"])["as_started"]["suite"] == "other"
+
+
+def test_a_job_is_judged_by_the_protocol_it_was_played_by(store):
+    [job] = store.add("smoke", "runs/new")
+    _run(Fake(store, [_room(i) for i in range(12)]))
+    store.conf = copy.deepcopy(CONF)
+    store.conf["protocol"]["smoke"]["title"] = "Changed since"
+    Q.judge_again(store, job["id"])
+    assert (store.home / "verdicts" / f"{job['id']}.md").read_text().startswith("# Room check")
+
+
 @pytest.mark.parametrize("bad", ['[[protocol]]\nid = "smo', '[[protocol]]\nid = "smoke"\n', ""])
 def test_a_protocols_file_that_cannot_be_used_is_not_taken_up(store, tmp_path, monkeypatch,
                                                               capsys, bad):

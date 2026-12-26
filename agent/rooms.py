@@ -94,10 +94,41 @@ class Rooms:
             return Visit(not locked and self.tired(s), {})
         return Visit(keys <= spare, lock)            # library, vault
 
-    def curse_fee(self, world: World) -> int:
+    def door_fee(self, world: World) -> int:
+        """Half hearts a curse room's door takes, one way."""
         c = self.conf["curse"]
-        door = c["door_deep"] if world.stage >= c["deep"] else c["door"]
+        return c["door_deep"] if world.stage >= c["deep"] else c["door"]
+
+    def curse_fee(self, world: World) -> int:
+        """For a visit: in and out, or with flight only out."""
+        door = self.door_fee(world)
         return door if world.stats.get("can_fly") else 2 * door
+
+    # ---- and getting out of a curse room (S33)
+
+    def free_way(self, world: World, room: int, failed=frozenset()) -> bool:
+        """Is there an open wall out of this curse room that leads on? Into a secret room he
+        hasn't been in, or one with another way on. `failed`: (room, slot) doors to leave out."""
+        rooms = world.floor.rooms
+        for slot, (to, kind) in rooms[room].doors.items():
+            if kind not in SECRET_TYPES or (room, slot) in failed:
+                continue
+            secret = rooms[to]
+            if not secret.visited or any(v != room and t not in SPECIAL
+                                         for v, t in secret.doors.values()):
+                return True
+        return False
+
+    def door_barred(self, world: World, room: int, failed=frozenset()) -> bool:
+        """Not to leave this curse room by its door: there is a free way, or it kills him."""
+        return (health(world.stats) <= self.door_fee(world)
+                or self.free_way(world, room, failed))
+
+    def trapped(self, world: World) -> bool:
+        """In a curse room whose door kills him, with no other way out."""
+        return (world.room_type == ROOM_CURSE
+                and health(world.stats) <= self.door_fee(world)
+                and not self.free_way(world, world.room_id))
 
     def _curse(self, world: World, fee: int, around: int) -> bool:
         """Is a visit worth what the doors take?"""
