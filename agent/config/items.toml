@@ -50,6 +50,7 @@ blocklist = [
   394,  # MARKED: target reticle
   395,  # TECH_X: charge shot
   475,  # PLAN_C: kills the player a few seconds after use (already kept out of room suites)
+  569,  # BLOOD_OATH: takes his red hearts at every new floor (never take it: user, 2026-12-25)
   579,  # SPIRIT_SWORD: melee charge
   593,  # MARS: a double tap dashes, which he can't steer (the user's call, 2026-12-23)
   597,  # NEPTUNUS: charge shot
