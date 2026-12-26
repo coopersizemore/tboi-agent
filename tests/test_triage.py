@@ -122,6 +122,13 @@ def test_full_report_and_session_lookup(tmp_path):
                                session.parent) == other
     assert triage.find_session(res.with_name(f"{res.name[:15]}-p8126"), session.parent) is None
 
+    # Many lookups with one listing: the same answers, and the folder isn't read again.
+    listed = triage.list_sessions(session.parent)
+    gone = tmp_path / "not-there"
+    assert triage.find_session(res, gone, listed=listed) == session
+    assert triage.find_session(early, gone, listed=listed) is None
+    assert triage.find_session(res, session.parent, listed=[]) is None
+
     t = triage.triage([res], [session], [])
     assert [h.challenge for h in t["hits"]] == ["r001"] * 4
     assert t["failures"][0]["challenge"] == "r001"

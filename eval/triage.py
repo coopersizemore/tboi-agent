@@ -51,6 +51,7 @@ import json
 import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -486,26 +487,29 @@ def bucket(h: Hit, cover: Counter) -> str:
 # --------------------------------------------------------------------------- results
 
 
+def list_sessions(sessions_root: Path) -> list[tuple[datetime, str | None, Path]]:
+    """(start, port tag, folder) of everything named like a session, latest first."""
+    if not sessions_root.exists():
+        return []
+    out = [(datetime.strptime(m["ts"], "%Y%m%d-%H%M%S"), m["port"], d)
+           for d in sessions_root.iterdir() if (m := STAMP_RE.match(d.name))]
+    return sorted(out, key=lambda s: s[0], reverse=True)     # stable: ties stay in folder order
+
+
 def find_session(results_dir: Path, sessions_root: Path = ROOT / "data" / "eval",
-                 slack_s: int = 5) -> Path | None:
+                 slack_s: int = 5, listed: list | None = None) -> Path | None:
     """The eval session a results dir came from: the latest session that started no later
     than the results dir (+ a few seconds), from the same game (port): several can play at
-    once. --repeat runs share the first run's session."""
+    once. --repeat runs share the first run's session.
+    Looking up many: pass `listed=list_sessions(sessions_root)`, so the folder is read once."""
     m = STAMP_RE.match(results_dir.name)
-    if not m or not sessions_root.exists():
+    if not m:
         return None
-    from datetime import datetime, timedelta
-    t = datetime.strptime(m.group(1), "%Y%m%d-%H%M%S") + timedelta(seconds=slack_s)
-    best = None
-    for d in sessions_root.iterdir():
-        mm = STAMP_RE.match(d.name)
-        if not mm or mm["port"] != m["port"]:
-            continue
-        dt = datetime.strptime(mm.group(1), "%Y%m%d-%H%M%S")
-        # The file check last: it is the slow part, and most sessions are out by their time.
-        if dt <= t and (best is None or dt > best[0]) and (d / "raw.jsonl.gz").exists():
-            best = (dt, d)
-    return best[1] if best else None
+    t = datetime.strptime(m["ts"], "%Y%m%d-%H%M%S") + timedelta(seconds=slack_s)
+    for start, port, d in list_sessions(sessions_root) if listed is None else listed:
+        if port == m["port"] and start <= t and (d / "raw.jsonl.gz").exists():
+            return d
+    return None
 
 
 def read_results(d: Path) -> list[dict]:

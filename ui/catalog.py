@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from eval.suite_id import eval_name, suite_of
-from eval.triage import find_session
+from eval.triage import find_session, list_sessions
 from tools.names import copy_of, find, same_folder, stamp_of
 from ui.commands import ROOT
 
@@ -79,9 +79,15 @@ def session_entry(d: Path) -> dict:
     }
 
 
+def _listed() -> dict[str, list]:
+    """The folders `find_session` looks in, read once for a whole page of evals."""
+    return {kind: list_sessions(ROOT / "data" / kind) for kind in ("eval", "demos")}
+
+
 def sessions() -> list[dict]:
-    logged = {find_session(d, ROOT / "data" / kind) for kind in ("eval", "demos")
-              for d in eval_dirs() if (kind == "demos") == ("-human" in d.name)}
+    listed, dirs = _listed(), eval_dirs()
+    logged = {find_session(d, ROOT / "data" / kind, listed=listed[kind]) for kind in listed
+              for d in dirs if (kind == "demos") == ("-human" in d.name)}
     return [{**session_entry(d), "has_results": d in logged} for d in session_dirs()]
 
 
@@ -113,7 +119,7 @@ def read_results(d: Path) -> list[dict]:
 UNSCORED = ("empty", "setup_failed", "retried")
 
 
-def eval_entry(d: Path) -> dict:
+def eval_entry(d: Path, listed: dict[str, list] | None = None) -> dict:
     rs = read_results(d)
     summary = d / "summary.md"
     text = summary.read_text(encoding="utf-8") if summary.exists() else ""
@@ -126,7 +132,8 @@ def eval_entry(d: Path) -> dict:
     players = {r.get("player", "bot") for r in rs} or {"bot"}
     fighter = next((r.get("low_level") for r in rs if r.get("low_level")), None)
     is_base = d.parent.parent.name == "baselines"
-    found = find_session(d, ROOT / "data" / ("demos" if players == {"human"} else "eval"))
+    kind = "demos" if players == {"human"} else "eval"
+    found = find_session(d, ROOT / "data" / kind, listed=listed[kind] if listed else None)
     session = rel(found) if found and not is_base else None
     return {
         "name": d.name, "path": rel(d), "when": _when(d.name),
@@ -147,7 +154,8 @@ def eval_entry(d: Path) -> dict:
 
 
 def evals() -> list[dict]:
-    return sorted((eval_entry(d) for d in eval_dirs()),
+    listed = _listed()
+    return sorted((eval_entry(d, listed) for d in eval_dirs()),
                   key=lambda e: (e["group"] != "results", e["name"]), reverse=False)
 
 
@@ -315,6 +323,7 @@ def labels() -> dict[str, str]:
     from ui.groups import rows_of, split_fighter
     out: dict[str, str] = {}
     of: dict[str, list[str]] = {}
+    listed = _listed()
     for d in eval_dirs():
         rs = rows_of(d)
         if not rs:
@@ -326,7 +335,8 @@ def labels() -> dict[str, str]:
         layer = "" if room else ", strategy layer on" if rs[0].get("abilities") else ""
         text = f"{who} · {what}{layer} · {_when(d.name)} · {len(rs)} {'rooms' if room else 'runs'}"
         out[rel(d)] = text + (" · baseline" if d.parent.parent.name == "baselines" else "")
-        s = find_session(d, ROOT / "data" / ("demos" if human else "eval"))
+        kind = "demos" if human else "eval"
+        s = find_session(d, ROOT / "data" / kind, listed=listed[kind])
         if s and d.parent.parent.name != "baselines":
             of.setdefault(rel(s), []).append(text)
     for s in session_dirs():
