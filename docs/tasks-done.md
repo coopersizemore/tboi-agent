@@ -369,3 +369,10 @@ Questions put to the user, with the recommendation given. The answers are in `TA
 |---|---|---|---|---|---|
 | T3 | Boss signature moves: jump landing, long slide, dash, burrowed travel | 5 bosses (Dingle, Pin, Widow, Monstro, Famine) cause 72% of boss contact hits | Contact hits per fight with those bosses | dropped (user, 12-24). Was: todo | |
 | T5 | Takeover data on `rooms-focus-train`, then a fine-tune | Bosses, lasers, creeps, exploders | Rooms-wide | dropped (user, 12-24). Was: todo (needs the user to play) | |
+
+## Several games and faster games (moved 12-25)
+
+| ID | What | Evidence | Judge by | Status | Who |
+|---|---|---|---|---|---|
+| V9 | Run the game faster than real time: extra `Game():Update()` calls per frame (`agent_speed <n>`) | Game time is the bottleneck: 75 endless runs take about 19 h | Same movement per update and same hits per fight at 1x and 2x | **Tried 12-25: 2x plays worse.** v25, rooms-wide, game 1 at 1x beside game 2 at 2x, same code (`7454489`): rooms cleared 52/60 against 44/60 (p = 0.008), hits per room 1.18 against 1.95, deaths 8 against 15. Don't use `agent_speed` for evals. Why it differs isn't known. The mod resets the speed when its connection drops, so it must be sent on the eval's own input. 2x results are in `_archive/` | v25 session, 12-23 |
+| V10 | Two games at once: `scripts/launch_game.ps1`, `--game 2`, and a queue that plays a job in each (`docs/several-games.md`; mod 0.3.9) | Game time is the bottleneck; the user got two copies open on 12-23, each at about 0.23 of a core and 540 MB | Same policy on the room suite, one game open against two: fps, clears and hits per room within noise | done. **Checked 12-25**, v25 rooms-wide: game 1 alone 51/60 cleared, 1.57 hits per room; beside a second game 52/60, 1.18 (p = 1.0 and 0.014). Alone is in line with every other v25 room check (1.50 to 1.57, some alone, some beside others), so no sign that several games make play worse. The 1.18 run is the odd one, unexplained. Compare arms that play under the same conditions. The alone run froze for 5 h (black window, resumed on a keypress) | parallel games session, 12-23 |

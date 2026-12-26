@@ -65,25 +65,16 @@ An eval's size and stopping rule are fixed before it starts (`eval/protocols.tom
 
 | What | Since | Then |
 |---|---|---|
-| T18: v27 in the game | Room check and gauntlet done 12-25 | v27's game results (12-25): gauntlet 4.92 of 8 rooms against v25's 4.10 (p = 0.029) and v22's 4.00 (p = 0.019), **clearly better**; room check 1.38 hits per room against 1.57 and 1.67, no clear difference. Endless is due, on the new code after the merge |
+| Endless, strategy layer on: v25, v27, v28 (75 runs each, one per game, about 19 h) | 12-25 22:30 | Verdicts for v27 and v28 against v25 on the same code. Better than v25: propose it as the new default (ask). Room checks and gauntlets so far: v27 1.38 hits, 4.92 of 8 rooms (**clearly better** than v25 and v22 on the gauntlet); v28 1.40, 4.70 (no clear difference); v25 1.57, 4.10 |
 
-Both games were down from about 14:20 to 19:46 on 12-24. **The game updated itself from 1.9.7.20 to 1.9.7.21 in between**, so both 75-run evals are split over two versions of it.
+`mod-next` is merged into `main` (`9184f9b`, mod 0.4.2 in all games). Nobody watches the queue unless a session runs `/oversee`; the runner goes on by itself.
 
-**Handoff, 12-25 00:20** (the long session of 12-19 to 12-25 ended; nobody watches the queue until a session is started with `/oversee`). The queue runner is detached and goes on by itself: `python -m eval.evalq` shows status and verdicts. Game 3 plays the queued jobs, v27's last.
-
-**Branch `mod-next`** (local, not pushed, worktree `.claude/worktrees/mod-next`) holds finished work that isn't in `main`: mod 0.4.2 (V12), sim v1.19 (T16), one price for health (S28), the win rule (S29), the watchdog fix (V14), fixes for spiked rocks, items left behind after a boss and super secret rooms (C31, C32, S30). Its own TASKS.md has those rows. To use the queue from that worktree: `PYTHONPATH=<main checkout> <main checkout>/.venv/Scripts/python.exe -P -m eval.evalq`. Keep the local branch `evalq-win-fix`: both long evals play its commit.
-
-**Sim v1.19, 1024 rooms** (cleared / hits per room / deaths; then rooms of 8 on one health bar): v27 81.4% / 1.60 / 9.3%, 3.24; v26 80.7 / 1.84 / 12.1, 2.95; v25 79.0 / 1.87 / 13.4, 2.69; v22 75.0 / 2.12 / 14.5, 2.27. The sim tests on the merged branch were still running at the handoff: run them again before training or merging.
+**Sim v1.19, 1024 rooms** (cleared / hits per room / deaths; then rooms of 8 on one health bar): v28 81.8% / 1.54 / 8.8%, 3.17; v27 81.4 / 1.60 / 9.3, 3.26; v25 79.0 / 1.87 / 13.4, 2.69; v22 75.0 / 2.12 / 14.5, 2.27.
 
 Next:
-**User, 12-25:** see the strategy layer verdict through, add the new evals (v27's included) as they fall due, and **merge `mod-next` when it is safe** (that is the yes for step 4). Safe = the sim tests passed and the strategy run is finished, so no game is playing when `mod/` changes (strategy run: about 12-25 15:00).
-
-1. **v28 trained** (600M steps, sim v1.19, from v27). Sim, 1024 rooms: v28 81.8% cleared / 1.54 hits / 8.8% deaths, v27 81.4 / 1.60 / 9.3, v25 79.0 / 1.87 / 13.4, v22 75.0 / 2.12 / 14.5. Room check and gauntlet queued 12-25 08:02. **Game, 12-25 10:00:** gauntlet 4.70 of 8 against v25's 4.10 (p = 0.13) and v22's 4.00 (p = 0.067); room check 1.40 hits against 1.57 and 1.67. No clear difference, so not worse: endless is due after the merge, like v27's (v27: 4.92 and 1.38).
-2. v27 and v28 have both passed (neither worse than v25 or v22; v27 clearly better on the gauntlet). Their endless runs are due (standing rules) after step 4, on the new code, along with v25's: played before the merge, they couldn't be compared with later runs.
-3. Before the long endless runs: V9 and V10 (user, 12-24).
-4. Then pause the queue (`give`), merge `mod-next` into `main`, `luamod isaac_agent` in every open game (`hello` must say 0.4.2), check in the game what the branch's rows ask for, `resume`. After that endless for v25, and for v27 if step 2 allows it, on the new code; set `since`, because the bot plays differently.
-5. The user's review (V7) is ready: `reports/review-choices.html`. It gives a `review-answers.json`; adjust the values from it. Then V6.
-6. The user wants to go through this file afterwards: clean up, and decide the open tasks.
+1. The three endless runs above. Watch their first runs for crashes: they are the first full runs on the merged code, and check what the merged rows ask to see in the game.
+2. The user's review (V7) is ready: `reports/review-choices.html`. It gives a `review-answers.json`; adjust the values from it. Then V6.
+3. The user wants to go through this file afterwards: clean up, and decide the open tasks.
 
 ## Built, to be confirmed
 
@@ -112,7 +103,6 @@ Nothing open. The user's answers of 12-24 (the questions are word for word in `t
 | H20, H32 | One system for everything paid with health (deals, black markets, curse rooms, spikes, blood machines): a heart has a price in the points items are valued in, about 1 on floor 1 and 5 on floor 7, dearer the fewer he has. A trade is made when it brings more than it costs | S28 |
 | H21 | Seeing the whole floor before the boss is weighed against its health cost (12-25; before: stays as it is) | S31 |
 | H22 | Red Key parked | Parked |
-| H23 | Test the faster game and one game against two, before the next long endless runs | V9, V10 |
 | H24 | One mod update for held items, red poop and setting his health | V12 |
 | H25, H26, H27 | Drop T5 and T3 (T16 instead); T4 and T8 parked until v27 is judged | T16 |
 | H28 | Beam reflex: room check with v25, queued 12-24 | T9 |
@@ -212,8 +202,6 @@ One bet at a time, each judged on endless as well as rooms. The survival model t
 | V5 | Item trials: the same 20 rooms with and without an item | No way yet to tell whether a charge rule or an item helps | Finds a known strong item | todo, with C11 | |
 | V6 | The user plays the 24 gauntlets once | Shows where the bot is far from a person | – | todo, after V2 (needs the user, 1-2 h, can be split): `eval.run_rooms --human --suite eval/suites/gauntlet.toml` |  |
 | V7 | Offline review of the planner's choices, then the 2 x 2 test with `ppo-seq1` | One set of runs answers both questions | SPEC §14.4 | todo. The 2 x 2 test was dropped with `ppo-seq1`; the on/off test is the `strategy` protocol, playing since 12-24 (v25). Next: a blind review of about 100 decisions (needs the user) |  |
-| V9 | Run the game faster than real time: extra `Game():Update()` calls per frame (`agent_speed <n>`) | Game time is the bottleneck: 75 endless runs take about 19 h | Same movement per update and same hits per fight at 1x and 2x | **Tried 12-25: 2x plays worse.** v25, rooms-wide, game 1 at 1x beside game 2 at 2x, same code (`7454489`): rooms cleared 52/60 against 44/60 (p = 0.008), hits per room 1.18 against 1.95, deaths 8 against 15. Don't use `agent_speed` for evals. Why it differs isn't known. The mod resets the speed when its connection drops, so it must be sent on the eval's own input. 2x results are in `_archive/` | v25 session, 12-23 |
-| V10 | Two games at once: `scripts/launch_game.ps1`, `--game 2`, and a queue that plays a job in each (`docs/several-games.md`; mod 0.3.9) | Game time is the bottleneck; the user got two copies open on 12-23, each at about 0.23 of a core and 540 MB | Same policy on the room suite, one game open against two: fps, clears and hits per room within noise | built. Left: the user fills save slots 2 and 3 (`tools/save_slots.py`), a first connection of game 2 in the real game, then the check | parallel games session, 12-23 |
 | V13 | More than two games: up to four (`docs/several-games.md`; user's decision, 12-24). Games 3 and 4 keep their saves in Documents, outside Steam's three slots | More jobs at a time; about 0.3 of a core and 1.4 GB of reserved memory per game with its eval | The launcher's check finds the local saves in the real game; then fps of 3 and 4 games at least 28 updates/s | built 12-24, in `main`. Game 3 works in the real game: it loaded its own saves, and three games at once made 28.9, 28.3 and 29.4 updates/s (2.4 min, training in WSL going). Steam Cloud was still on after game 3 closed. Since 22:20 on 12-24 game 3 plays queue jobs, at 30.0 updates/s beside 29 in the other two. Left: a fourth game. After that, to gain more: play one long job in several games (now a job is never split) | parallel games session, 12-24 |
 | V14 | Queue watchdog: also unstick a game that died while the runner was restarting. `press_space.ps1` finds a game by its live connection and the runner only presses for a game it has seen connected, so a game on the death screen waits for ever; fall back on the process id in `data/games/<n>.json` | On 12-24 at 13:49 game 2 was in a fight when the runner was restarted; Isaac died and it stood still until a hand-sent space at 13:54 | Test: a restarted runner with a known process and no connection presses space, and never in another game's window | built, merged into `mod-next`; the script told games 1 and 2 apart when it was run (12-24 22:16). The case itself hasn't come up again. Until it is in `main`: pause with `give` and let the run end before restarting the runner | v25 session, 12-24 |
 | V17 | An interrupted eval counts on: "seed 21/75" instead of "1/55" | User, 12-24 | The status line after a restart | built on `mod-next` (`--played`, sent by the queue). Jobs added from older code still count from 1 | user (seen in run 13 of the v26 eval) and v25 session, 12-24 |
