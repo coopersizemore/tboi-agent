@@ -65,7 +65,7 @@ An eval's size and stopping rule are fixed before it starts (`eval/protocols.tom
 
 | What | Since | Then |
 |---|---|---|
-| **Running with the strategy layer OFF, against the plan** (the runner, up since 12-24, still holds the old protocols): endless v25, v27, v28. Waiting for the user's yes to restart the runner and queue them again | 12-25 22:30 | Verdicts for v27 and v28 against v25 on the same code. Better than v25: propose it as the new default (ask). Room checks and gauntlets so far: v27 1.38 hits, 4.92 of 8 rooms (**clearly better** than v25 and v22 on the gauntlet); v28 1.40, 4.70 (no clear difference); v25 1.57, 4.10 |
+| Endless, strategy layer on: v25, v27, v28 (75 runs each, one per game, about 19 h). Queued again after the first try played with the layer off; `--weigh-explore` stays off (S31) | 12-25 22:44 | Verdicts for v27 and v28 against v25 on the same code. Better than v25: propose it as the new default (ask). Room checks and gauntlets so far: v27 1.38 hits, 4.92 of 8 rooms (**clearly better** than v25 and v22 on the gauntlet); v28 1.40, 4.70 (no clear difference); v25 1.57, 4.10. After a change to `eval/protocols.toml`, restart the runner: it reads the file only when it starts |
 
 `mod-next` is merged into `main` (`9184f9b`, mod 0.4.2 in all games). Nobody watches the queue unless a session runs `/oversee`; the runner goes on by itself.
 
