@@ -138,6 +138,8 @@ UNHURTABLE = HARMLESS | {44, 96, 218, 302}
 DODGE_LIMIT = 300         # steps (20 s) of dodging per room before walking on through (never stuck)
 DODGE_GIVE_UP = 45        # steps (3 s) of dodging on the way to one pickup before leaving it
 PICKUP_REACH = 24.0       # world units: close enough that the pickup was collected
+PUSH_GIVE_UP = 45         # steps (3 s) of walking at a pickup without moving: can't reach it
+PUSH_MOVED = 10.0         # world units that count as having moved (a step's walk is about 8)
 BOMB_TRIES = 3            # presses that drop no bomb before giving up on it
 BOMB_WAIT = 8             # steps for a pressed bomb to show up
 BOMB_SETTLE = 6           # steps after the blast before judging it (rocks, doors, drops)
@@ -381,6 +383,9 @@ class _RoomState:
     puzzle_fails: int = 0               # tries at reaching the plate that got nowhere
     ignored: set[tuple[int, int, int]] = field(default_factory=set)   # pickups (var, col, row)
     pickup: tuple[int, int, int] | None = None   # the one being walked to
+    chosen: Pickup | None = None        # ... as last seen: kept until taken or given up
+    # Walking at a pickup: (it, where he was when he last moved, steps since)
+    pushing: tuple[tuple[int, int, int], tuple[float, float], int] | None = None
     crossing: tuple[int, int, int] | None = None   # the one spikes are being crossed for
     dodges: int = 0                     # steps dodged in this room
     bomb: _BombJob | None = None
@@ -434,6 +439,8 @@ class RoomController:
         self.shopping = None if use is None else Shopping(self.policy, self.values)
         self.rooms = None if use is None else Rooms(use=use.rules)
         self.beds: set[tuple[int, int]] = set()      # (stage, room) slept in this run
+        # (stage, room, var, col, row) of pickups he walked at and couldn't get to
+        self.unreachable: set[tuple[int, int, int, int, int]] = set()
         self.rng = random.Random(seed)
         self.counts: Counter = Counter()     # stuck, door_failed, wait_timeout, ...
         self.touched_items: set[int] = set()  # collectibles touched this run (active swaps)
@@ -451,6 +458,7 @@ class RoomController:
         self.touched_items.clear()
         self.touched_blind.clear()
         self.beds.clear()
+        self.unreachable.clear()
         self.touched_swaps.clear()
         self.state = _RoomState(-1, 0)
         self.nav.reset()
@@ -487,6 +495,8 @@ class RoomController:
         st = self.state
         if world.room_id != st.room_id:
             st = self.state = _RoomState(world.room_id, step)
+            st.ignored = {u[2:] for u in self.unreachable
+                          if u[:2] == (world.stage, world.room_id)}
             self.nav.reset()
             self.combat.reset()
             self.dodger.reset()
@@ -506,7 +516,27 @@ class RoomController:
             self._dodge(world, goal, out)
         if out.tier == "low" or out.mode in ("approach", "stuck"):
             self._keep_off(world, goal, out)
+        if out.mode == "cleanup":
+            self._push(world, out)
         return out
+
+    def _push(self, world: World, out: RoomOutput) -> None:
+        """Give up a pickup he walks at without getting anywhere: across a pit, behind a
+        pedestal. For the whole floor: he'd only push at it again on the next visit. Steps
+        with no move (a wait), or steered around something, don't count."""
+        st, p = self.state, world.player
+        if (st.pickup is None or not out.move or out.wanted is not None
+                or world.stats.get("holding")):
+            return
+        was = st.pushing
+        if was is None or was[0] != st.pickup or math.dist(was[1], (p.x, p.y)) > PUSH_MOVED:
+            st.pushing = st.pickup, (p.x, p.y), 0
+            return
+        st.pushing = st.pickup, was[1], was[2] + 1
+        if was[2] + 1 >= PUSH_GIVE_UP:
+            st.ignored.add(st.pickup)
+            self.unreachable.add((world.stage, world.room_id, *st.pickup))
+            self.counts["pickup_unreachable"] += 1
 
     def _keep_off(self, world: World, goal: Goal, out: RoomOutput) -> None:
         """While he fights, keep him off what costs something to touch, whoever fights."""
@@ -1090,7 +1120,19 @@ class RoomController:
         if not wanted:
             return None
         st.cleanup += 1
-        dist, pk, tile, over_spikes = min(wanted, key=lambda w: w[0])
+        # Stick to the one he set out for: with two at the same distance, each step towards one
+        # made the other nearer (80K2 79VR: 450 steps left and right). It may be sliding.
+        was = st.chosen
+
+        def moved(w) -> float:                  # from where the chosen one was last seen
+            return math.dist((was.x, was.y), (w[1].x, w[1].y))
+
+        same = [] if was is None else [
+            w for w in wanted
+            if (w[1].var, w[1].sub) == (was.var, was.sub) and moved(w) < S.TILE]
+        dist, pk, tile, over_spikes = (min(same, key=moved) if same
+                                       else min(wanted, key=lambda w: w[0]))
+        st.chosen = pk
         st.pickup = (pk.var, *tile)
         st.crossing = st.pickup if over_spikes else None
         if pk == buy and dist < PICKUP_REACH and not stats.get("holding"):
@@ -1100,6 +1142,9 @@ class RoomController:
                 st.ignored.add(st.pickup)
                 self.counts["buy_failed"] += 1
                 self.decider.outcome("offer", "buy_failed")
+        # Standing on what he buys or sleeps in has its own limit.
+        if pk == buy and dist < PICKUP_REACH or pk.var == PICKUP_BED and dist < BED_REACH:
+            st.pushing = None
         if pk.var == PICKUP_BED and dist < BED_REACH:
             st.bed_steps += 1
             if st.bed_steps > BED_WAIT:              # it works once, and doesn't show it
@@ -1126,6 +1171,11 @@ class RoomController:
         if out.event in ("no_path", "stuck"):
             st.ignored.add((pk.var, *tile))
         return out
+
+    def _forget_unreachable(self, world: World) -> None:
+        self.state.ignored.clear()
+        self.unreachable -= {u for u in self.unreachable
+                             if u[:2] == (world.stage, world.room_id)}
 
     def _tired(self, world: World) -> bool:
         return (self.rooms is not None and (world.stage, world.room_id) not in self.beds
@@ -1243,7 +1293,7 @@ class RoomController:
         """Push into the key block `goal.aim` from `goal.tile` until it is gone."""
         grid, p = world.grid, world.player
         if grid.walkable(*goal.aim):
-            self.state.ignored.clear()               # what was out of reach may not be now
+            self._forget_unreachable(world)          # what was out of reach may not be now
             return RoomOutput(0, 0, "open", "mid", "unlock_done")
         if grid.tile_of(p.x, p.y) != goal.tile:
             out = self._navigate(world, cost, goal.tile, step, "open", allow_spikes=False)
@@ -1322,7 +1372,7 @@ class RoomController:
         if st.bomb is None or st.bomb.pressed is None:
             if astar(avoid_spikes(grid, cost), grid.tile_of(p.x, p.y), goal.tile) is not None:
                 st.bomb = st.breach = None
-                st.ignored.clear()                   # it was out of reach until now
+                self._forget_unreachable(world)      # it was out of reach until now
                 return RoomOutput(0, 0, "bomb", "mid", "reach_done")
             if spent > goal.spend or spent == goal.spend > 0:
                 return RoomOutput(0, 0, "bomb", "mid", "reach_failed")
