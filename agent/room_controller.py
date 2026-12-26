@@ -381,6 +381,7 @@ class _RoomState:
     puzzle_fails: int = 0               # tries at reaching the plate that got nowhere
     ignored: set[tuple[int, int, int]] = field(default_factory=set)   # pickups (var, col, row)
     pickup: tuple[int, int, int] | None = None   # the one being walked to
+    chosen: Pickup | None = None        # ... as last seen: kept until taken or given up
     crossing: tuple[int, int, int] | None = None   # the one spikes are being crossed for
     dodges: int = 0                     # steps dodged in this room
     bomb: _BombJob | None = None
@@ -1090,7 +1091,19 @@ class RoomController:
         if not wanted:
             return None
         st.cleanup += 1
-        dist, pk, tile, over_spikes = min(wanted, key=lambda w: w[0])
+        # Stick to the one he set out for: with two at the same distance, each step towards one
+        # made the other nearer (80K2 79VR: 450 steps left and right). It may be sliding.
+        was = st.chosen
+
+        def moved(w) -> float:                  # from where the chosen one was last seen
+            return math.dist((was.x, was.y), (w[1].x, w[1].y))
+
+        same = [] if was is None else [
+            w for w in wanted
+            if (w[1].var, w[1].sub) == (was.var, was.sub) and moved(w) < S.TILE]
+        dist, pk, tile, over_spikes = (min(same, key=moved) if same
+                                       else min(wanted, key=lambda w: w[0]))
+        st.chosen = pk
         st.pickup = (pk.var, *tile)
         st.crossing = st.pickup if over_spikes else None
         if pk == buy and dist < PICKUP_REACH and not stats.get("holding"):

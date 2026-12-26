@@ -831,3 +831,26 @@ def test_friendly_chargers_do_not_keep_him_in_a_cleared_room():
     w = world_of(npcs=[friend, npc(4, 4)], room={"clear": False})
     assert [e.type for e in w.targets] == [10]
     assert world_of(npcs=[npc(4, 4, eflags=S.ENTITY_FLAG_CHARM)]).targets
+
+
+# --------------------------------------------------------------- C35, C36: which pickup, how long
+
+def test_keeps_the_pickup_he_set_out_for():
+    """80K2 79VR, stage 2 boss room: a heart and an item at about the same distance, and each
+    step towards one made the other nearer: 450 steps left and right."""
+    coin = {"var": 20, "sub": 1, "price": 0}
+    left, right = at(4, 4), at(10, 4)
+    both = [{**coin, "x": left["x"], "y": left["y"]}, {**coin, "x": right["x"], "y": right["y"]}]
+    rc = RoomController()
+
+    def act(col, step, pickups=both):
+        w = world_of(**clear_room(player=at(col, 4), pickups=pickups))
+        return S.MOVE_VEC[rc.act(w, Goal(), step=step).move][0]
+
+    first = act(6.9, 1)
+    assert first < 0                                     # the nearer one, on the left
+    assert [act(col, i) < 0 for i, col in enumerate((7.1, 6.9, 7.1), 2)] == [True] * 3
+    slid = [{**both[0], "x": both[0]["x"] + 8}, both[1]]
+    assert act(7.1, 5, slid) < 0                         # the same one, sliding
+    rc.state.ignored.add((20, 4, 4))                     # given up
+    assert act(6.9, 6) > 0                               # the next one
