@@ -385,7 +385,6 @@ class _RoomState:
     low_hp: float | None = None         # lowest total enemy health so far (C37)
     low_at: int = 0                     # step of the last new low
     low_kinds: set[tuple[int, int]] = field(default_factory=set)    # (type, var) counted in it
-    low_boss: bool = False              # it is the bosses' health alone
     focus: tuple[int, int, float, float, int] | None = None     # (type, var, x, y, of its kind)
     puzzle_fails: int = 0               # tries at reaching the plate that got nowhere
     ignored: set[tuple[int, int, int]] = field(default_factory=set)   # pickups (var, col, row)
@@ -994,24 +993,20 @@ class RoomController:
 
         Any damage resets the stall watchdogs, and Boils grow back: a fight can go on for
         4 minutes without getting anywhere. The total counts burrowed enemies too (or going
-        under would look like damage). With a boss there it is the bosses' alone (what they
-        spawn isn't progress or the lack of it). A kind not seen before adds its health to
-        the low: a second wave, a phase, what an enemy splits into.
+        under would look like damage). A kind not seen before adds its health to the low: a
+        second wave, what an enemy splits into.
         """
         st = self.state
         enemies = [e for e in world.enemies if e.type not in UNHURTABLE]
-        bosses = [e for e in enemies if e.boss]
-        counted = bosses or enemies
-        total = sum(e.hp for e in counted)
-        new = sum(e.hp for e in counted if (e.type, e.var) not in st.low_kinds)
-        st.low_kinds.update((e.type, e.var) for e in counted)
-        if st.low_hp is None or total == 0 or bool(bosses) != st.low_boss:
+        total = sum(e.hp for e in enemies)
+        new = sum(e.hp for e in enemies if (e.type, e.var) not in st.low_kinds)
+        st.low_kinds.update((e.type, e.var) for e in enemies)
+        if st.low_hp is None or total == 0:
             st.low_hp, st.low_at = total, step
         elif new:
             st.low_hp, st.low_at = min(st.low_hp + new, total), step
         elif total < st.low_hp - 0.5:
             st.low_hp, st.low_at = total, step
-        st.low_boss = bool(bosses)
         return step - st.low_at > NO_PROGRESS
 
     def _focus(self, world: World, step: int, move: int, shoot: int) -> RoomOutput | None:
@@ -1020,8 +1015,14 @@ class RoomController:
         "It dies": there is one fewer of its kind. The mod sends no id, so it is followed as
         the nearest of its kind to where it last was. Another NO_PROGRESS steps without a
         new low and another enemy is picked. None: fight as usual.
+
+        Never with a boss there: there is nothing to choose between, and the scripted approach
+        would stand in for the fighter until it died (COMBAT_DRY covers "nothing hurt").
         """
         st = self.state
+        if any(e.boss for e in world.enemies):
+            st.low_hp = None                          # the 30 s start when no boss is left
+            return None if st.focus is None else self._unfocus(step)
         stuck = self._no_progress(world, step)
         if st.focus is not None:
             kind, (x, y), count = st.focus[:2], st.focus[2:4], st.focus[4]

@@ -86,15 +86,31 @@ def test_the_target_stays_until_it_dies():
     assert died.state.focus is None and modes[-1] == "combat"
 
 
-def test_a_slow_boss_fight_that_is_being_won_is_left_alone():
-    def change(t, es):
-        if t % 300 == 299:
-            es[0]["hp"] -= 1                       # one hit in 20 s
-        es[1]["hp"] = 5 + t // 20                  # its spawn piles up: not what is judged
+def test_a_boss_fight_is_left_to_the_fighter():
+    """Regrowing adds and a boss nobody hurts: no new low, and still no focus."""
+    enemies = [npc(6, 1, type=BOSS, boss=True, hp=100), *boils()]
+    rc, modes = fight(enemies, 4 * NO_PROGRESS, lambda t, es: regrow(t, es[1:]))
+    assert rc.counts["no_progress"] == 0 and rc.state.focus is None
+    assert "approach" not in modes
 
-    rc, _ = fight([npc(6, 1, type=BOSS, boss=True, hp=100), npc(2, 1, type=FLY, hp=5)],
-                  4 * NO_PROGRESS, change)
-    assert rc.counts["no_progress"] == 0
+
+def test_a_boss_turning_up_drops_the_focus_and_the_30_s_start_after_it():
+    arrives, leaves = NO_PROGRESS + 100, NO_PROGRESS + 200
+
+    def change(t, es):
+        regrow(t, es[:2])
+        if t == arrives:
+            es.append(npc(6, 1, type=BOSS, boss=True, hp=100))
+        elif t == leaves:
+            es.pop()
+
+    there, modes = fight(boils(), arrives + 1, change)
+    assert there.counts["no_progress"] == 1 and there.state.focus is None
+    assert modes[-2:] == ["approach", "combat"]
+    soon, _ = fight(boils(), leaves + NO_PROGRESS, change)
+    assert soon.counts["no_progress"] == 1
+    later, _ = fight(boils(), leaves + NO_PROGRESS + 100, change)
+    assert later.counts["no_progress"] == 2
 
 
 def test_a_new_wave_of_another_kind_is_not_a_lack_of_progress():
