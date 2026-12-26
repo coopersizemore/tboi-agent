@@ -4,6 +4,7 @@
 
 [limits]
 low_health = 4        # half hearts, all kinds: "hurt"
+teleport_health = 2   # ... this few in a tough fight: teleport out, if he can (`escape`)
 # A fight is tough when the rest of it is likely to cost this many half hearts, going by
 # which enemies are left (danger.toml, learned from the logs by tools/danger.py). In 2,266
 # fights of full runs, 0.75 picks 19% of the normal rooms, with 53% of the damage taken in
@@ -83,7 +84,8 @@ clear = [
 ]
 # Out of a boss challenge room or boss rush once he has the item, or out of any challenge room
 # when hurt (rooms.toml says when he goes in with one of these). Also, like the cards and pills
-# under `escape`, out of a curse room whose door would kill him.
+# under `escape`, out of a curse room whose door would kill him, and out of any tough fight at
+# `teleport_health` (not Mother or Mega Satan; The Emperor only once the floor's boss is dead).
 escape = [44, 419]            # TELEPORT, TELEPORT_2
 pocket = [85, 102]            # DECK_OF_CARDS, MOMS_BOTTLE_OF_PILLS: only into a free slot
 heal = [45]                   # YUM_HEART: heals 2

@@ -18,10 +18,15 @@ from agent.danger import Danger, blast_near
 from agent.strategy.options import Option
 from agent.world import (
     PICKUP_COLLECTIBLE,
+    ROOM_ANGEL,
     ROOM_BOSS,
     ROOM_BOSSRUSH,
     ROOM_CHALLENGE,
+    ROOM_DEVIL,
     ROOM_LIBRARY,
+    ROOM_SECRET,
+    ROOM_SHOP,
+    ROOM_TREASURE,
     World,
 )
 
@@ -30,6 +35,10 @@ WAIT = 10                 # decision steps for a press to take effect before try
 TRIES = 3
 MAX_HEARTS = 24           # half hearts of all kinds Isaac can hold
 CURSE_LABYRINTH = 2       # LevelCurse: the floor is already laid out, removing it does nothing
+CARD_EMPEROR = 5          # to the boss room
+# Where these cards put him (Emperor, Hermit, Stars, Moon, Joker): pressed there they lead nowhere.
+CARD_LANDS_IN = {5: (ROOM_BOSS,), 10: (ROOM_SHOP,), 18: (ROOM_TREASURE,), 19: (ROOM_SECRET,),
+                 31: (ROOM_DEVIL, ROOM_ANGEL)}
 
 
 @dataclass
@@ -48,6 +57,7 @@ class UseRules:
     rewind: dict[str, int]                    # lost, left, per_floor: see use.toml [rewind]
     locked: frozenset[int]                    # items Spindown Dice skips
     low_health: int = 4
+    teleport_health: int = 2
     blast_range: float = 120.0
     tough_cost: float = 0.75
     tough_share: float = 0.15
@@ -157,6 +167,8 @@ class ItemUser:
                 what, known = "pill", effect is None or effect in self._listed(self.rules.pills)
             if known:
                 due = why(world, fighting, blocked, to_boss, swap, trapped) or ""
+                if button == "pillcard" and due == "escape" and self._leaving(step):
+                    due = ""                         # the active is doing it: keep the card
                 args = {"button": button, what: held[0], "due": due}
                 if what == "pill":
                     args["effect"] = s.get("pill_effect")
@@ -230,6 +242,12 @@ class ItemUser:
         t = self.pending.get(button)
         return t is None or t.held != held or step - t.step >= WAIT
 
+    def _leaving(self, step: int) -> bool:
+        """Was an active just pressed that takes him out of this room, or takes it back?"""
+        t = self.pending.get("item")
+        on = self.rules.actives
+        return t is not None and step - t.step < WAIT and t.held[0] in on["escape"] | on["rewind"]
+
     def press(self, button: str, held: tuple, why: str, step: int) -> str:
         t = self.pending.get(button)
         if t is None or t.held != held:
@@ -259,7 +277,7 @@ class ItemUser:
         if fighting:
             if item in on["rewind"]:
                 return "rewind" if self._rewind_due(world) else None
-            if item in on["escape"] and self._get_out(world):
+            if item in on["escape"] and (self._get_out(world) or self._flee(world)):
                 return "escape"
             if (item in on["any_fight"] and world.targets
                     and self._safe(world, self.rules.hurts["actives"].get(item))):
@@ -301,7 +319,8 @@ class ItemUser:
                                    or (red_missing(s) >= 2 and health(s) <= low)):
             return "heal"
         if fighting:
-            if kind in on["escape"] and self._get_out(world):
+            if kind in on["escape"] and (self._get_out(world)
+                                         or self._flee(world, kind if is_card else None)):
                 return "escape"
             damage = self.rules.hurts["cards"].get(kind) if is_card else None
             kills = self.rules.min_kills["cards"].get(kind, 0) if is_card else 0
@@ -333,6 +352,20 @@ class ItemUser:
             return False
         hard = world.room_type == ROOM_BOSSRUSH or world.stage % 2 == 0      # boss challenge
         return hard or health(world.stats) <= self.rules.low_health
+
+    def _flee(self, world: World, card: int | None = None) -> bool:
+        """Teleport out of a tough fight that is about to kill him? `card`: its id, if a card."""
+        if health(world.stats) > self.rules.teleport_health or not self._tough(world):
+            return False
+        # A boss room off the map is where the route ends (Mother, Mega Satan): no coming back.
+        if world.room_type == ROOM_BOSS and int(world.room.get("idx", 0)) < 0:
+            return False
+        if world.room_type in CARD_LANDS_IN.get(card, ()):
+            return False
+        if card == CARD_EMPEROR:                     # only if the boss there is dead
+            bosses = [m for m in world.floor.rooms.values() if m.type == ROOM_BOSS]
+            return bool(bosses) and all(m.visited and m.clear for m in bosses)
+        return True
 
     def _safe(self, world: World, damage: float | None) -> bool:
         """Won't it blow up an enemy next to him? `damage`: None if it does none."""
