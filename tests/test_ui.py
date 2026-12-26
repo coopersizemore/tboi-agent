@@ -459,6 +459,48 @@ def test_queue_api(tmp_path, monkeypatch):
     assert display(BY_ID["rooms"], {"game": "2"}) == "python -m eval.run_rooms --game 2"
 
 
+def test_a_changed_protocols_file_shows_without_a_restart(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from eval import evalq
+    from tests.test_evalq import CONF, _toml
+    from ui.server import create_app
+    (tmp_path / "runs" / "new").mkdir(parents=True)
+    (tmp_path / "runs" / "new" / "best.npz").write_bytes(b"x")
+    monkeypatch.setattr(evalq, "git", lambda *a, **kw: "abc1234")
+    path = tmp_path / "protocols.toml"
+
+    def write(units, when):
+        conf = CONF | {"protocol": CONF["protocol"] | {
+            "smoke": CONF["protocol"]["smoke"] | {"units": units}}}
+        path.write_text(_toml(conf))
+        os.utime(path, (when, when))        # two writes within a tick would look alike
+    write(12, 1000)
+    monkeypatch.setattr(evalq, "PROTOCOLS", path)
+    monkeypatch.setattr(evalq.protocols, "__defaults__", (path,))
+    store = evalq.Store(tmp_path / "q", tmp_path)
+    client = TestClient(create_app(jobs.JobManager(tmp_path / "jobs", store), store))
+    reads = []
+    real = store.reload
+    monkeypatch.setattr(store, "reload", lambda: reads.append(1) or real())
+
+    def units():
+        got = client.get("/api/queue").json()
+        return next(p["units"] for p in got["protocols"] if p["id"] == "smoke")
+
+    def added():
+        r = client.post("/api/queue/add", json={"what": "smoke", "policy": "runs/new"})
+        return store.job(r.json()["added"][0])["units"]
+
+    assert units() == 12 and not reads                    # an unchanged file isn't read again
+    write(7, 2000)
+    assert added() == 7 and units() == 7 and len(reads) == 1
+    path.write_text('[[protocol]]\nid = "smo')            # half written, or a mistake
+    assert units() == 7 and added() == 7
+    write(9, 3000)
+    assert units() == 9
+
+
 def test_queue_live_has_the_numbers_so_far_and_the_run_in_progress(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 

@@ -141,6 +141,7 @@ class Store:
     def __init__(self, home: Path = HOME, root: Path = ROOT, conf: dict | None = None) -> None:
         self.home, self.root = home, root
         self.path = None if conf else PROTOCOLS            # a conf that was given stays
+        self._stamp = stamp(self.path)                     # of the file `conf` is from
         self.conf = conf or protocols(self.path)
         self._unusable = ""
         self.started: dict[str, dict] = {}                 # job id -> the conf it started with
@@ -164,6 +165,18 @@ class Store:
             return ""
         self.conf = conf
         return f"{self.path.name} changed: the next job goes by the new one"
+
+    def refresh(self) -> str:
+        """`reload`, but only if the file was written since it was last taken up: cheap enough
+        for every request of the dashboard, which may make several at once."""
+        with self.lock:
+            now = stamp(self.path)
+            if self.path is None or (now is not None and now == self._stamp):
+                return ""
+            news = self.reload()
+            if not self._unusable:           # else looked at again: it may be half written
+                self._stamp = now
+            return news
 
     def for_job(self, job: dict) -> Store:
         """This store with the conf the job is played by: the one it started with if it has
@@ -378,6 +391,15 @@ class Store:
 
     def verdicts(self, jid: str) -> dict:
         return read_json(self.home / "verdicts" / f"{Path(jid).name}.json", {})
+
+
+def stamp(path: Path | None) -> tuple[int, int] | None:
+    """Tells one writing of a file from another. None: no file to look at."""
+    try:
+        s = path.stat() if path else None
+    except OSError:
+        return None
+    return s and (s.st_mtime_ns, s.st_size)
 
 
 def knows(code: Path, flag: str) -> bool:
