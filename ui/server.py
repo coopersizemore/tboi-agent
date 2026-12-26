@@ -166,6 +166,11 @@ def create_app(jobs: JobManager | None = None, queue: evalq.Store | None = None)
     def queue_get():
         return evalq.overview(store)
 
+    @app.get("/api/queue/live")
+    def queue_live():
+        """The numbers so far of the jobs being played."""
+        return groups.live(store)
+
     @app.post("/api/queue/add")
     def queue_add(body: JsonBody):
         try:

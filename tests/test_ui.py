@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import shlex
 import sys
@@ -456,3 +457,56 @@ def test_queue_api(tmp_path, monkeypatch):
     assert store.settings(2)["paused"] and not store.settings(1)["paused"]
     assert do("game", do="give", game=5).status_code == 400
     assert display(BY_ID["rooms"], {"game": "2"}) == "python -m eval.run_rooms --game 2"
+
+
+def test_queue_live_has_the_numbers_so_far_and_the_run_in_progress(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from eval import evalq
+    from tests.test_evalq import CONF
+    from ui.server import create_app
+    (tmp_path / "runs" / "new").mkdir(parents=True)
+    (tmp_path / "runs" / "new" / "best.npz").write_bytes(b"x")
+    monkeypatch.setattr(evalq, "git", lambda *a, **kw: "abc1234")
+    store = evalq.Store(tmp_path / "q", tmp_path, CONF)
+    client = TestClient(create_app(jobs.JobManager(tmp_path / "jobs", store), store))
+    jid = store.add("endless", "runs/new")[0]["id"]
+    assert client.get("/api/queue/live").json() == {}            # nothing played yet
+
+    name = "20260102-000001-new-endless"
+    job = store.job(jid) | {"status": "running", "results": [f"eval/results/{name}"], "game": 1}
+    store.save_state(job)
+    (tmp_path / "eval" / "results" / name).mkdir(parents=True)
+    d = client.get("/api/queue/live").json()[jid]                # before the first run ends
+    assert d["n"] == 0 and d["main"] is None and d["latest"] == [] and "now" not in d
+
+    (tmp_path / "eval" / "results" / name).rmdir()
+    _floor_results(tmp_path, name, "new-no-abilities", {f"S{i}": 1 + i for i in range(7)})
+    session = tmp_path / "data" / "eval" / name
+    session.mkdir(parents=True)
+    (session / "decisions.jsonl").write_text(
+        json.dumps({"state": {"stage": 3, "health": 5}}) + '\n{"state": {"sta', encoding="utf-8")
+    (session / "raw.jsonl.gz").write_bytes(b"")
+    results = tmp_path / "eval" / "results" / name / "results.jsonl"
+    os.utime(results, (1000, 1000))
+    status = ("updates/s 28.0 | steps/s 15.0 | seed 8/30 6VTC N723 | [new] play/combat room 4 "
+              "hits low:2,mid:1 -> door 1 (room 10) | logged 1954")
+    evalq.write_json(store.home / "runner.json", {
+        "time": time.time(), "state": "playing", "job": jid, "status": status})
+    d = client.get("/api/queue/live").json()[jid]
+    assert d["n"] == 7 and d["main"] == 4 and d["best"] == 7 and d["layer"] is False
+    assert d["group"] == "endless~new~plain~abc1234"
+    assert [r["seed"] for r in d["latest"]] == ["S6", "S5", "S4", "S3", "S2"]
+    assert d["now"] == {"fps": 28.0, "what": "6VTC N723", "nr": 8, "hits": 3, "doing": "combat",
+                        "stage": 3, "health": 5}
+    # A choice from before the last result belongs to the run before.
+    os.utime(session / "decisions.jsonl", (500, 500))
+    assert "stage" not in client.get("/api/queue/live").json()[jid]["now"]
+
+
+def test_live_reads_the_status_line_of_a_room_eval(tmp_path):
+    from ui import groups
+    status = ("updates/s 29.5 | run 1/3 g01-2 2/60 BOSS depth 4 s.boss.1 items 3 | running 12s "
+              "hits 2 | play/combat room 0 hits low:2 | 5/6 cleared")
+    assert groups._now(status, tmp_path, None) == {
+        "fps": 29.5, "what": "g01-2", "boss": True, "hits": 2, "doing": "combat"}

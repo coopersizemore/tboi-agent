@@ -1,6 +1,8 @@
 // The Queue page: who has the game, what's being measured, what comes next, and the verdicts.
-// Everything comes from GET /api/queue (eval/evalq.py `overview`); the runner is its own process.
+// Everything comes from GET /api/queue (eval/evalq.py `overview`), the numbers of unfinished jobs
+// from GET /api/queue/live (ui/groups.py `live`); the runner is its own process.
 import { esc } from "./md.js";
+import { num, pct, q, tile } from "./util.js";
 
 const HOW = { better: ["good", "better"], worse: ["bad", "worse"], unclear: ["", "no clear difference"], none: ["warn", "no verdict"] };
 const span = m => m < 1 ? "under a minute" : m < 90 ? `${Math.round(m)} min` : `${(m / 60).toFixed(1)} h`;
@@ -12,7 +14,7 @@ const clock = t => {
 const signed = (v, n) => v == null ? "–" : (v > 0 ? "+" : "") + v.toFixed(n);
 
 export function createQueue(el, { api, post, toast, policies }) {
-  let data = null, active = false, picked = "candidate", warned = "";
+  let data = null, live = {}, active = false, picked = "candidate", warned = "";
   const open = new Set();                    // verdicts unfolded by hand
   el.innerHTML = `
     <div id="q-now" class="card"></div>
@@ -54,6 +56,28 @@ export function createQueue(el, { api, post, toast, policies }) {
     warned = need;
   }
 
+  const range = d => d.ci ? `95% interval ${num(d.ci[0])} to ${num(d.ci[1])}` : "";
+  const ended = r => r.outcome === "success" ? "cleared" : r.outcome;
+
+  // A job's numbers so far; `now` is the run in progress, which isn't counted in them.
+  function stats(job) {
+    const d = live[job.id];
+    if (!d) return "";
+    const full = d.kind === "floors", n = d.now || {}, key = "latest" + job.id;
+    const playing = [n.what && `${full ? "Seed" : n.boss ? "Boss room" : "Room"} <span class="mono">${esc(n.what)}</span>`, n.stage != null && `stage ${n.stage}`,
+      n.health != null && `${n.health / 2} heart${n.health === 2 ? "" : "s"}`, n.hits != null && `${n.hits} hit${n.hits === 1 ? "" : "s"} taken`, n.doing && esc(n.doing), n.fps != null && `${n.fps.toFixed(0)} fps`].filter(Boolean).join(", ");
+    const tiles = !d.n ? "" : (full ? [tile("mean stage", num(d.main), range(d)), tile("furthest", d.best), tile("reached stage 4", pct((d.reached[4] || 0) / d.n)), tile("reached stage 6", pct((d.reached[6] || 0) / d.n)),
+      ...(d.wins != null ? [tile("won", d.wins)] : []), tile("stuck", d.stuck), tile("rooms per run", num(d.rooms_per_run, 0)), tile("lost per 10 rooms", num(d.lost_per_10, 1), "half hearts")]
+      : d.kind === "gauntlet" ? [tile("rooms cleared of 8", num(d.main), range(d)), tile("finished", pct(d.finished)), tile("lost per room", num(d.lost_per_room), "half hearts")]
+        : [tile("hits per room", num(d.main), range(d)), tile("cleared", pct(d.cleared / d.n)), tile("bosses", d.boss_n ? `${d.boss_cleared}/${d.boss_n}` : "–")]).join("");
+    const rows = d.latest.map(r => `<tr><td class="mono">${esc(r.seed)}${r.boss ? " boss" : ""}</td><td>${esc(full && r.outcome === "success" ? "won" : ended(r))}</td>${full ? `<td class="num">${r.stage_reached}</td><td class="num">${r.rooms_entered ?? "–"}</td>` : ""}
+      <td class="num">${r.hits_total ?? "–"}</td><td class="num">${num(r.half_hearts_lost, 0)}</td><td class="num">${num(r.wall_s / 60, 1)}</td></tr>`).join("");
+    return `<div class="q-stats">${playing ? `<div><b>Now:</b> ${playing}</div>` : ""}
+      ${tiles ? `<div class="tiles">${tiles}</div>` : `<div class="muted small">Numbers come with the first finished ${full ? "run" : d.kind === "gauntlet" ? "gauntlet" : "room"}.</div>`}
+      <div class="small">${d.layer == null ? "" : `<span class="badge">strategy layer ${d.layer ? "on" : "off"}</span> `}${d.n ? `<span class="muted">From ${d.n} finished ${esc(d.n === 1 ? d.unit.replace(/s$/, "") : d.unit)}${d.n < 10 ? ", too few to say much" : ""}.</span> ` : ""}${d.group ? `<a href="#evals?id=${q(d.group)}">All runs and comparisons</a>` : ""}</div>
+      ${rows ? `<details class="small" data-open="${esc(key)}" ${open.has(key) ? "open" : ""}><summary>Latest ${full ? "runs" : "rooms"}</summary><div class="tablewrap"><table><thead><tr><th>${full ? "seed" : "room"}</th><th>ended</th>${full ? '<th class="num">stage</th><th class="num">rooms</th>' : ""}<th class="num">hits</th><th class="num">half hearts lost</th><th class="num">minutes</th></tr></thead><tbody>${rows}</tbody></table></div></details>` : ""}</div>`;
+  }
+
   function one({ game, runner: r, settings: s, slot }, many) {
     const jobs = data.jobs, job = jobs.find(j => j.status === "running" && (j.game || 1) === game);
     const off = !data.runner.alive, at = many ? ` data-game="${game}"` : "", tail = "tail" + game;
@@ -90,6 +114,7 @@ export function createQueue(el, { api, post, toast, policies }) {
     const need = !off && r.needs_you;
     return `${need ? `<div class="q-alert"><b>Needs you.</b> ${esc(r.needs_you)}</div>` : ""}
       <div class="q-head"><div class="grow">${many ? `<div class="muted small">Game ${game}, save slot ${slot}</div>` : ""}<h2 style="margin:0 0 4px;font-size:18px">${head}</h2><div>${sub}</div></div><div class="q-buttons">${buttons}</div></div>
+      ${r.state === "playing" && job && !off ? stats(job) : ""}
       ${r.state === "playing" && r.tail?.length ? `<details class="small" ${open.has(tail) ? "open" : ""} data-open="${tail}"><summary>Last lines</summary><pre>${esc([...r.tail, r.status].filter(Boolean).join("\n"))}</pre></details>` : ""}`;
   }
 
@@ -98,7 +123,7 @@ export function createQueue(el, { api, post, toast, policies }) {
     $("#q-wait").innerHTML = js.map((j, i) => `
       <div class="q-job"><div class="grow"><b>${esc(j.title)}</b> ${esc(j.name)}
           ${j.hold ? '<span class="badge warn">on hold</span>' : ""}${j.done ? `<span class="badge accent">${j.done} of ${j.units} played</span>` : ""}
-          <div class="muted small">${j.blocked ? esc(j.blocked[0].toUpperCase() + j.blocked.slice(1)) + ". " : ""}${span(j.minutes_left)}${j.eta && !j.hold ? `, done around ${clock(j.eta)}` : ""}${j.against.length ? `, against ${esc(j.against.join(" and "))}` : ""}</div></div>
+          <div class="muted small">${j.blocked ? esc(j.blocked[0].toUpperCase() + j.blocked.slice(1)) + ". " : ""}${span(j.minutes_left)}${j.eta && !j.hold ? `, done around ${clock(j.eta)}` : ""}${j.against.length ? `, against ${esc(j.against.join(" and "))}` : ""}</div>${j.done ? stats(j) : ""}</div>
         <button data-job="${esc(j.id)}" data-do="up" ${i ? "" : "disabled"} aria-label="Play earlier">↑</button>
         <button data-job="${esc(j.id)}" data-do="down" ${i < js.length - 1 ? "" : "disabled"} aria-label="Play later">↓</button>
         <button data-job="${esc(j.id)}" data-do="${j.hold ? "release" : "hold"}">${j.hold ? "Release" : "Hold"}</button>
@@ -148,6 +173,7 @@ export function createQueue(el, { api, post, toast, policies }) {
 
   async function refresh() {
     try { data = await api("/api/queue"); } catch { return; }
+    if (active) try { live = await api("/api/queue/live"); } catch { live = {}; }     // the page works without
     if (active) render(); else if (data.runner.alive) now();
   }
 

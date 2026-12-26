@@ -10,6 +10,7 @@ baseline in eval/baselines is a copy of a results folder and counts once.
 - `why`: where the health went, for one group or two, from the logs (eval/run_report.py). The
   first pass over a long log takes a while, so the page asks for it apart.
 - `checks`: what a fighter has been through and what can still be run.
+- `live`: the queue's unfinished jobs so far, and the run each game is in now.
 """
 
 from __future__ import annotations
@@ -237,6 +238,85 @@ def moment(path: Path, row: int) -> dict:
     # The same seed again (retries, gauntlet rooms of one run): the n-th time, or the last.
     nth = sum(seed(r) == want for r in rows[:row])
     return {"session": catalog.rel(session), "step": eps[min(nth, len(eps) - 1)]["start"]}
+
+
+# --------------------------------------------------------------------------- the queue, live
+
+LATEST = 5                       # the newest runs (rooms) shown per job
+
+
+def _last_decision(session: Path) -> dict:
+    """The newest whole line of a session's decisions.jsonl, without reading all of it."""
+    with open(session / "decisions.jsonl", "rb") as f:
+        size = f.seek(0, 2)
+        f.seek(max(0, size - 65536))
+        lines = f.read().split(b"\n")[:-1]           # the last one may be half written
+    for x in reversed(lines):
+        try:
+            return json.loads(x)
+        except ValueError:
+            continue
+    return {}
+
+
+def _now(status: str, results: Path, session: Path | None) -> dict:
+    """The run being played: from the bot's status line, and on floors the stage and health at
+    its last choice of where to go."""
+    out: dict = {}
+    if m := re.search(r"updates/s\s+([\d.]+)", status):
+        out["fps"] = float(m[1])
+    if m := re.search(r"seed (\d+)(?:/\d+)? (\w{4} \w{4})", status):
+        out |= {"what": m[2], "nr": int(m[1])}
+    elif m := re.search(r"\b(\S+) \d+/\d+ (BOSS|room) depth", status):
+        out |= {"what": m[1], "boss": m[2] == "BOSS"}
+    if m := re.search(r"\bhits ((?:\w+:\d+,?)+|\d+)", status):
+        out["hits"] = sum(int(x) for x in re.findall(r"\d+", m[1]))
+    if m := re.search(r"\bplay/(\w+)", status):
+        out["doing"] = m[1]
+    try:
+        # Older than the last result: it was made in the run before this one.
+        rows = results / "results.jsonl"
+        if session and "nr" in out and not (rows.exists() and rows.stat().st_mtime
+                                            > (session / "decisions.jsonl").stat().st_mtime):
+            state = _last_decision(session).get("state", {})
+            out |= {k: state[k] for k in ("stage", "health") if k in state}
+    except OSError:                              # no choice made yet
+        pass
+    return out
+
+
+def live(store: evalq.Store) -> dict[str, dict]:
+    """Job id -> what an unfinished job has so far. Only its own folders, so it's quick enough
+    to ask for every few seconds. `now` is there while a game plays the job."""
+    runners = {n: store.runner(n) for n in evalq.games.PORTS}
+    out = {}
+    for j in store.jobs():
+        p = store.conf["protocol"].get(j["protocol"])
+        if p is None or j["status"] not in evalq.OPEN or not j["results"]:
+            continue
+        dirs = [store.root / d for d in j["results"]]
+        having = [d for d in dirs if (d / "results.jsonl").exists()]
+        rows = [(d, i, r) for d in having for i, r in enumerate(rows_of(d))]
+        kind = ("gauntlet" if p["measure"] == "gauntlet" else
+                "rooms" if p["runner"] == "rooms" else "floors")
+        g = {"kind": kind, "dirs": having, "rows": rows, "eval": p["suite"]}
+        e = {"kind": kind, "group": None, "layer": None, **numbers(g)}
+        if rows:
+            d, _, r = rows[0]
+            e["layer"] = bool(r.get("abilities", False)) if kind == "floors" else None
+            e["group"] = group_id(eval_name(d, rows_of(d)) or "unknown",
+                                  split_fighter(r.get("low_level")), e["layer"],
+                                  j.get("commit", ""))
+        keep = ("seed", "outcome", "stage_reached", "rooms_entered", "hits_total",
+                "half_hearts_lost", "wall_s", "boss")
+        e["latest"] = [{k: r[k] for k in keep if k in r} for r in played(g)[:-LATEST - 1:-1]]
+        runner = runners.get(j.get("game") or 1, {})
+        if j["status"] == "running" and runner.get("alive") and runner.get("state") == "playing" \
+                and runner.get("job") == j["id"]:
+            e["now"] = _now(runner.get("status") or "", dirs[-1],
+                            find_session(dirs[-1], store.root / "data" / "eval"))
+        out[j["id"]] = e
+    return out
 
 
 # --------------------------------------------------------------------------- comparing
