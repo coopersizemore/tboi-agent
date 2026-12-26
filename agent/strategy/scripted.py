@@ -12,6 +12,7 @@ On the menu:
     finish    the big chest of a last boss (World.big_chest)
     climb     out of a crawl space
     wait      always there, always last
+A room that killed him (he revived) is left out of all of these until no other way on is left.
 and in cleared rooms, for ERRAND_BUDGET steps per floor, the errands:
     tinted    bomb a tinted rock (soul hearts), or go where a held Hagalaz would break some
               (once there, agent/use_items.py uses it)
@@ -135,10 +136,12 @@ class ScriptedStrategy:
         self.stage = -1
         self.floor_start = 0
         self.blacklist: set[tuple[int, int]] = set()   # (room list index, door slot)
+        self._health = 0
         self._new_floor()
 
     def _new_floor(self) -> None:
         self.blacklist.clear()
+        self.killers: set[int] = set()       # rooms that cost him a life
         self.no_trapdoor: tuple[int, int] | None = None   # (room, first step) waited in vain
         self.dry: set[int] = set()       # cleared boss rooms where no trapdoor came
         self.dead: set[tuple[int, int]] = set()      # doors that failed even with a breach
@@ -171,6 +174,10 @@ class ScriptedStrategy:
             self.stage, self.floor_start = world.stage, step
             self._new_floor()
         here, stats = world.room_id, world.stats
+        now = health(stats)
+        if self._health > 0 and now == 0:            # if he goes on from here, he revived
+            self.killers.add(here)
+        self._health = now
         timer = self.no_trapdoor
         waited = (here in self.dry
                   or bool(timer and timer[0] == here and step - timer[1] >= TRAPDOOR_WAIT))
@@ -303,12 +310,19 @@ class ScriptedStrategy:
         if world.room_type == ROOM_CRAWLSPACE:
             return [Option("climb", plan=Goal("climb", target_room=here, why="climb")),
                     Option("wait", plan=Goal("idle", target_room=here))]
-        first_hop, dist = self._bfs(world)
+        # Round the rooms that killed him. Through one only when that leaves nowhere to go. The
+        # room he is in counts: else a dead boss's room and the one next to it take turns.
+        avoid = self._killers(world)
+        if avoid:
+            reach = self._bfs(world, failed=None if self.policy is None else self.dead)[0]
+            if not any(worth(r) and r not in self.dry for r in (here, *reach)):
+                avoid = set()
+        first_hop, dist = self._bfs(world, avoid=avoid)
         out = [goto(r, first_hop, dist) for r in first_hop if worth(r)]
         if self.policy is not None and self.blacklist - self.dead:
             # Doors that couldn't be reached, clearing rocks out of the way this time. (Run 67
             # of the endless eval stood idle with 16 bombs.)
-            first_hop, dist = self._bfs(world, failed=self.dead)
+            first_hop, dist = self._bfs(world, failed=self.dead, avoid=avoid)
             out += [goto(r, first_hop, dist, breach=True) for r in first_hop
                     if worth(r) and r not in self.dry]
         # Into the big chest: the run ends by the game's own ending, or (with the photo) goes on.
@@ -388,6 +402,7 @@ class ScriptedStrategy:
                len(world.floor.rooms), len(self.walls),
                sum(self.rocks.values()), sum(self.trips.values()), len(self.blacklist),
                s.get("golden_key"), s.get("golden_bomb"), sum(self.opened.values()),
+               len(self.killers),
                sum(self.plays.values()), sum(self.taps.values()), s.get("pill_effect"),
                tuple((m.get("var"), m.get("coll")) for m in world.raw.get("slots", [])),
                tuple((p.get("var"), p.get("sub")) for p in world.raw.get("pickups", [])))
@@ -713,8 +728,13 @@ class ScriptedStrategy:
 
     # ------------------------------------------------------------------ search
 
+    def _killers(self, world: World) -> set[int]:
+        """Rooms that cost him a life and still hold what did it."""
+        rooms = world.floor.rooms
+        return {r for r in self.killers if r in rooms and not rooms[r].clear}
+
     def _bfs(self, world: World, failed: set[tuple[int, int]] | None = None,
-             ) -> tuple[dict[int, int], dict[int, int]]:
+             avoid: set[int] | None = None) -> tuple[dict[int, int], dict[int, int]]:
         """For every reachable room: the door slot to leave by from here, and its distance.
 
         Rooms are expanded only once visited (their doors are known); unvisited
@@ -723,15 +743,18 @@ class ScriptedStrategy:
         Special rooms are leaves too, unless they are the only way out of a deal or secret room:
         a red chest in a curse room can send him to the devil room, whose door leads back there,
         and a secret room may be open only towards a library.
+
+        `avoid`: rooms not to enter (default: the ones that killed him).
         """
-        first_hop, dist = self._search(world, failed, SPECIAL)
+        avoid = self._killers(world) if avoid is None else avoid
+        first_hop, dist = self._search(world, failed, SPECIAL, avoid)
         if (world.room_type in BEHIND and first_hop
                 and all(world.floor.rooms[r].type in SPECIAL for r in first_hop)):
-            return self._search(world, failed, frozenset())
+            return self._search(world, failed, frozenset(), avoid)
         return first_hop, dist
 
     def _search(self, world: World, failed: set[tuple[int, int]] | None, leaves: frozenset[int],
-                ) -> tuple[dict[int, int], dict[int, int]]:
+                avoid: set[int]) -> tuple[dict[int, int], dict[int, int]]:
         """`_bfs` with these room types as leaves."""
         failed, allowed = self.blacklist if failed is None else failed, self._allowed
         if self.policy is not None:
@@ -751,7 +774,7 @@ class ScriptedStrategy:
             for slot, (v, vtype) in sorted(mem.doors.items()):
                 if barred and vtype not in SECRET_TYPES:
                     continue                         # out by the hole, or not at all
-                if v in dist or vtype not in allowed:
+                if v in dist or vtype not in allowed or v in avoid:
                     continue
                 if (u, slot) in failed or (slot in mem.locked
                                            and not can_pay_door(vtype, world.stats)):

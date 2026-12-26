@@ -670,3 +670,52 @@ def test_no_teleport_while_the_curse_door_is_safe():
     agent.act(obs(player={**HEARTS, "hearts": 3, "card": 10}, stage=7, room_={"type": CURSE},
                   doors=[door(2, 10)]), 1)
     assert agent.presses() == []
+
+
+# ------------------------------------------------------------------ after a revive (S34)
+
+RIGHT, LEFT = door(2, 2, cell=CELL + 1), door(0, 6, cell=CELL - 1)
+
+
+def _revived(left=True):
+    """Room 2, on the right, leads on to room 4 and costs him a life. With `left` there is
+    also room 6 (been there), which leads on to room 7: as far, and a higher number."""
+    s, w = ScriptedStrategy(POLICY.allowed_rooms, POLICY), World()
+    ways = [RIGHT, LEFT] if left else [RIGHT]
+    killer = (2, CELL + 1, False, [door(0, 1, cell=CELL), door(2, 4, cell=CELL + 2)])
+    steps = [(1, CELL, True, ways)]
+    if left:
+        steps += [(6, CELL - 1, True, [door(2, 1, cell=CELL), door(0, 7, cell=CELL - 2)]),
+                  (1, CELL, True, ways)]
+    steps = [(*v, 6) for v in steps] + [(*killer, 4), (*killer, 0), (1, CELL, True, ways, 2)]
+    for step, (room, cell, clear, doors, health) in enumerate(steps):
+        w.update(obs(player={**HEARTS, "hearts": health}, room=room, cell=cell, clear=clear,
+                     doors=doors))
+        goal = s.goal(w, step)
+    return goal, s, w
+
+
+def test_the_room_that_killed_him_comes_last():
+    goal, _, _ = _revived()
+    assert (goal.kind, goal.target_room) == ("door", 7)
+
+
+def test_he_goes_back_when_it_is_the_only_way_on():
+    goal, _, _ = _revived(left=False)
+    assert (goal.kind, goal.target_room) == ("door", 4)
+
+
+def test_a_new_floor_forgets_who_killed_him():
+    _, s, w = _revived()
+    w.update(obs(player={**HEARTS, "hearts": 2}, stage=3, doors=[RIGHT]))
+    s.goal(w, 20)
+    assert not s.killers
+
+
+def test_in_the_boss_room_it_does_not_go_back_the_other_way():
+    """A dead boss is somewhere to go from the next room, so it is from in there too."""
+    _, s, w = _revived()
+    w.update(obs(player={**HEARTS, "hearts": 2}, room=8, cell=CELL + 13, type=5,
+                 doors=[door(1, 1, cell=CELL)], room_={"type": 5}))
+    w.floor.rooms[6].visited = w.floor.rooms[7].visited = True
+    assert s.goal(w, 20).target_room != 4
