@@ -56,7 +56,10 @@ def create_app(jobs: JobManager | None = None, queue: evalq.Store | None = None)
 
     @app.middleware("http")
     async def check_for_newer(request, call_next):
-        """The page itself has no version in its address: the browser must ask for it."""
+        """The page itself has no version in its address: the browser must ask for it. And an
+        edit of eval/protocols.toml counts from the next request, without a restart."""
+        if request.url.path.startswith("/api/") and (news := store.refresh()):
+            print(news, flush=True)
         response = await call_next(request)
         response.headers.setdefault("Cache-Control", "no-cache")
         return response
