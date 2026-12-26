@@ -20,7 +20,13 @@ from agent.damage import (
 )
 from agent.navigation import Navigator, direction_to_move, direction_to_shoot
 from agent.physics import MAX_VEL_PER_SPEED, predict
-from agent.room_controller import Goal, ItemPolicy, RoomController
+from agent.room_controller import (
+    Goal,
+    ItemPolicy,
+    RoomController,
+    fight_mode,
+    new_room_state,
+)
 from agent.strategy.scripted import RETRY_WAIT, TRAPDOOR_WAIT, ScriptedStrategy
 from agent.world import ROOM_BOSS, ROOM_TREASURE, Pickup, World
 from bridge import schema as S
@@ -813,3 +819,15 @@ def test_world_keeps_what_he_holds():
     w.reset()                                              # a new run
     assert w.items is None and w.trinkets is None
 
+
+def test_friendly_chargers_do_not_keep_him_in_a_cleared_room():
+    """My Shadow's chargers (23.0.1, flags as logged 2026-12-25) stay when the fight is over:
+    he fought them for up to 40 s in every cleared room."""
+    friend = npc(9, 4, type=23, sub=1, eflags=536871168)
+    w = world_of(npcs=[friend], room={"clear": True})
+    assert not w.targets and not w.threats
+    assert fight_mode(w, new_room_state(1, 0), 0) is None
+    # Next to a real enemy only that one counts, and a charm that wears off is still an enemy.
+    w = world_of(npcs=[friend, npc(4, 4)], room={"clear": False})
+    assert [e.type for e in w.targets] == [10]
+    assert world_of(npcs=[npc(4, 4, eflags=S.ENTITY_FLAG_CHARM)]).targets

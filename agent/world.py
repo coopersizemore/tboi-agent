@@ -559,9 +559,12 @@ class World:
 
     @property
     def enemies(self) -> list[Enemy]:
+        """Every NPC but fires and those on his side for good (My Shadow's chargers, Friendly
+        Ball). A charm that wears off leaves an enemy that still has to die, so it stays in."""
         out = []
         for n in self.raw.get("npcs", []):
-            if n.get("type") == ENTITY_FIREPLACE:
+            if (n.get("type") == ENTITY_FIREPLACE
+                    or int(n.get("eflags", 0)) & S.ENTITY_FLAG_FRIENDLY):
                 continue
             out.append(Enemy(n["x"], n["y"], n["vx"], n["vy"], n["size"], type=n["type"],
                              var=n.get("var", 0), hp=n.get("hp", 0), max_hp=n.get("max_hp", 0),
