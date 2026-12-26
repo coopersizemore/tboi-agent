@@ -167,8 +167,11 @@ class Dodger:
                 if wait <= 0 or times < SAME_SHOT or 2 * times < self._volleys[key]:
                     continue                                  # fired, or aimed: never the same
                 t = (_T - wait)[:, None]
-                track = np.array([n["x"] + dx, n["y"] + dy]) + t * np.array(v)
-                fly = _flying(world, {"x": n["x"], "y": n["y"]}, track)
+                muzzle, v = np.array([n["x"] + dx, n["y"] + dy]), np.array(v)
+                track = muzzle + t * v
+                # Walls only stop it from the muzzle on: traced backwards too, the wall behind
+                # the shooter did, and nothing was foreseen (C38).
+                fly = _flying(world, {"x": n["x"], "y": n["y"]}, muzzle + np.maximum(t, 0) * v)
                 out.append((track, SHOT_SIZE + SHOT_MARGIN, fly & (_T >= wait - 1)))
         return out
 
