@@ -854,3 +854,25 @@ def test_keeps_the_pickup_he_set_out_for():
     assert act(7.1, 5, slid) < 0                         # the same one, sliding
     rc.state.ignored.add((20, 4, 4))                     # given up
     assert act(6.9, 6) > 0                               # the next one
+
+
+def test_gives_up_on_a_pickup_he_cannot_get_to():
+    """Y796 7W6Q: 450 steps of walking at a coin across a pit, on each of three visits."""
+    x, y = tile_center(11, 4)
+    coin = {"x": x, "y": y, "var": 20, "sub": 1, "price": 0}
+    rc = RoomController()
+
+    def act(step, col=10.1, idx=71, **player):
+        w = world_of(**clear_room(player=at(col, 4, **player), pickups=[coin],
+                                  room={"clear": True, "idx": idx}))
+        return rc.act(w, Goal(), step=step).mode
+
+    # A dodge or an enemy stops him for a while, then he gets on: not the same thing.
+    assert {act(i, col=8) for i in range(1, 41)} == {"cleanup"}
+    assert {act(i, col=9) for i in range(41, 81)} == {"cleanup"}
+    modes = [act(i) for i in range(81, 141)]             # not moving any more
+    assert modes[:45] == ["cleanup"] * 45 and modes[-1] == "idle"
+    assert act(141, col=3, idx=72) == "cleanup"          # another room's coin
+    assert act(142) == "idle"                            # back: still given up
+    rc.reset_run()
+    assert act(143) == "cleanup"
