@@ -4,7 +4,7 @@ import pytest
 
 from tests.floor_sim import Floor, walk
 
-# (seed, strategy layer, no time left, teleports): floors the planner got wrong before 12-24.
+# (seed, strategy layer, no time left, teleports): floors the planner once got wrong.
 FOUND = {
     "the only door on failed once, he stood still for good": (1, True, False, True),
     "the same without the strategy layer": (1, False, False, True),
@@ -15,6 +15,7 @@ FOUND = {
     "the door from a Labyrinth's first boss to the second failed": (66, True, False, True),
     "a secret room opened from a special room only": (2604, True, False, True),
     "from the first boss room to the room next to it and back": (20, True, True, True),
+    "the same, with the failed door retried from that room": (2085, True, False, True),
 }
 
 

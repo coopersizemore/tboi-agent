@@ -224,7 +224,9 @@ def way_through(s: dict, options: list[Option]) -> tuple[int, str]:
     alive = [(i, o) for i, o in bosses if not o.args["clear"]]
     # Not the ones he has waited in for a trapdoor that never came.
     open_ = [(i, o) for i, o in bosses if not o.args.get("dry")]
-    left = [(i, o) for i, o in rooms if o.args["type"] not in SECRET_TYPES]
+    # A failed door gets its retry before an ordinary room, from the boss room as from anywhere
+    # else: else he leaves it for one and comes back to try the door (floor_sim seed 2085).
+    left = [] if retry else [(i, o) for i, o in rooms if o.args["type"] not in SECRET_TYPES]
     if s["type"] == ROOM_BOSS and s["clear"]:
         # The user's rule (12-24): with the Polaroid always the Cathedral, with the Negative
         # always Sheol. Each opens the floor after it (the Chest, the Dark Room).
