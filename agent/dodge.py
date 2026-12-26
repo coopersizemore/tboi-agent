@@ -70,6 +70,9 @@ HUGGER_SPEEDS = (7.5, 4.5)  # world units per update: straight on, and slowed by
 # Entities that are "active" but don't hurt to touch (EntityType): the stone turrets (their
 # tile is already an obstacle), frozen enemies.
 HARMLESS = frozenset({42, 201, 202, 203, 235, 236, 804, 809, 963})
+# ... and those that can't be killed but hurt to touch as they move about (Poky and Slide,
+# Eternal Fly, Wall Hugger, Stoney): they stay in cleared rooms.
+ROAMING = frozenset({44, 96, 218, 302})
 
 _DIRS = np.array([physics.move_dir(m) for m in range(S.N_MOVE)], np.float64)
 _T = np.arange(1, HORIZON + 1, dtype=np.float64)

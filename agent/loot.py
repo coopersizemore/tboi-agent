@@ -21,6 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
+from agent import health_value
 from agent.astar import INF, astar, distance_field, room_cost
 from agent.bombing import (
     BREACH_COST,
@@ -33,6 +34,7 @@ from agent.bombing import (
     spiked_bridges,
     walk_field,
 )
+from agent.dodge import ROAMING
 from agent.navigation import avoid_spikes
 from agent.shopping import ONE_SLOT, Shopping, off_limits, value_of
 from agent.use_items import health
@@ -178,11 +180,13 @@ class Loot:
             return []
         stats, keys, pickups = world.stats, keys_held(world.stats), view.pickups
         out = self._chests(view, stats, bombs, spare) if chests else []
+        left = unsafe(view, stats)                  # coins behind the rocks stay where they are
         for o in openings:
             b, k = (0, o.n) if o.kind == "block" else (o.n, 0)
             if b > bombs or k > spare:
                 continue
-            gain = self.worth(world, [pickups[i] for i in o.opens], phase, _left(bombs, b),
+            opens = [pickups[i] for i in o.opens if not (left and pickups[i].var == PICKUP_COIN)]
+            gain = self.worth(world, opens, phase, _left(bombs, b),
                               _left(spare, k), _left(keys, k))
             net = gain - self.spent("bombs", bombs, b) - self.spent("keys", keys, k)
             if gain > 0:
@@ -346,6 +350,13 @@ def _key_way(view: World, tile: tuple[int, int]):
     if not near:
         return None
     return _without(view, blocks), "block", len(blocks), min(near)[1], blocks[0]
+
+
+def unsafe(view: World, stats: dict) -> bool:
+    """Is this room, as last seen, no place for coins, bombs and secret walls just now? Something
+    that can't be killed roams it and he is low (config/health.toml, TASKS C34)."""
+    return (health(stats) <= health_value.default().conf["roaming"]["skip_at"]
+            and any(e.type in ROAMING for e in view.enemies))
 
 
 def load_config(path: Path | str = CONFIG) -> dict:

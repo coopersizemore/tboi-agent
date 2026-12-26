@@ -25,6 +25,11 @@ red_left = 2            # user (12-24): a red heart always stays ...
 soul_plenty = 6         # ... unless this much of soul hearts is left and the item is worth
 very_good = 8           # this or more
 
+[roaming]
+# In a cleared room with things that can't be killed but hurt (Slides, Wall Huggers, Eternal
+# Flies, Stoneys), with this much health or less: no coins, bombs or secret walls (TASKS C34).
+skip_at = 6
+
 [spikes]
 crossing = 2            # walking over spikes to a pickup
 # A price paid with spikes (-10, -5) can hurt twice before the item comes (seen once, 12-24).
