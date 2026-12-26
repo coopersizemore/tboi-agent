@@ -29,6 +29,8 @@ hurt = [[0.104, 0.040, 0.008, 0.002], [0.104, 0.040, 0.008, 0.002],
 death = 15             # points the rest of the run is worth, on top of his health: a guess
 
 [curse]
+# Out again (S33): by an open wall that leads on, if there is one; never by a door that takes all
+# he has left. With neither he teleports (use.toml, `escape`), or else waits there.
 door = 1               # what the door takes each way (logs, stages 1-4); flying, only the way out
 door_deep = 2          # ... from `deep` on [VERIFY]
 deep = 7

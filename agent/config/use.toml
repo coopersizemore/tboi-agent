@@ -82,7 +82,8 @@ clear = [
   712,  # LEMEGETON
 ]
 # Out of a boss challenge room or boss rush once he has the item, or out of any challenge room
-# when hurt (rooms.toml says when he goes in with one of these).
+# when hurt (rooms.toml says when he goes in with one of these). Also, like the cards and pills
+# under `escape`, out of a curse room whose door would kill him.
 escape = [44, 419]            # TELEPORT, TELEPORT_2
 pocket = [85, 102]            # DECK_OF_CARDS, MOMS_BOTTLE_OF_PILLS: only into a free slot
 heal = [45]                   # YUM_HEART: heals 2

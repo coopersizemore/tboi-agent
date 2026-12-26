@@ -135,10 +135,12 @@ class ItemUser:
     # ------------------------------------------------------------------ main
 
     def menu(self, world: World, fighting: bool, step: int, blocked: bool = False,
-             to_boss: bool = False, swap: bool = False) -> list[Option]:
+             to_boss: bool = False, swap: bool = False,
+             trapped: bool = False) -> list[Option]:
         """An option per button that would do something the rules know about. `due`: why it
         should be used now, or "". `blocked`: rocks are in the only way out. `to_boss`: he is
-        on his way to a boss room. `swap`: a card or pill he wants lies here."""
+        on his way to a boss room. `swap`: a card or pill he wants lies here. `trapped`: the only
+        door out of this curse room would kill him."""
         s, out = world.stats, []
         if not self.free(world):
             return out
@@ -154,7 +156,7 @@ class ItemUser:
                 effect = s.get("pill_effect")        # None: nobody has tried it yet
                 what, known = "pill", effect is None or effect in self._listed(self.rules.pills)
             if known:
-                due = why(world, fighting, blocked, to_boss, swap) or ""
+                due = why(world, fighting, blocked, to_boss, swap, trapped) or ""
                 args = {"button": button, what: held[0], "due": due}
                 if what == "pill":
                     args["effect"] = s.get("pill_effect")
@@ -252,7 +254,7 @@ class ItemUser:
 
     # ------------------------------------------------------------------ why now
 
-    def _active_why(self, world, fighting, blocked, to_boss, swap) -> str | None:
+    def _active_why(self, world, fighting, blocked, to_boss, swap, trapped) -> str | None:
         item, on, s = int(world.stats["active"]), self.rules.actives, world.stats
         if fighting:
             if item in on["rewind"]:
@@ -272,6 +274,8 @@ class ItemUser:
             return None
         if not world.room_clear:
             return None
+        if trapped and item in on["escape"]:
+            return "escape"
         if self.once(world, item):
             return None if self._better_room(world, item) else "once"
         if item in on["clear"] or world.room_type == ROOM_LIBRARY and item in self.rules.library:
@@ -285,7 +289,7 @@ class ItemUser:
             return "after_boss"
         return None
 
-    def _pocket_why(self, world, fighting, blocked, to_boss, swap) -> str | None:
+    def _pocket_why(self, world, fighting, blocked, to_boss, swap, trapped) -> str | None:
         s, low = world.stats, self.rules.low_health
         is_card = bool(s.get("card", 0))
         kind = int(s.get("card", 0)) if is_card else s.get("pill_effect")
@@ -305,6 +309,8 @@ class ItemUser:
                     and world.kills >= kills and self._safe(world, damage) else None)
         if not world.room_clear:
             return None
+        if trapped and kind in on["escape"]:
+            return "escape"
         if kind in on["clear"]:
             need = self.rules.needs_room["cards" if is_card else "pills"].get(kind, 0)
             return "clear" if heart_room(s) >= need else None
