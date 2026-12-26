@@ -101,6 +101,7 @@ from agent.world import (
     ROOM_CRAWLSPACE,
     ROOM_LIBRARY,
     TROLL_BOMBS,
+    Enemy,
     Pickup,
     World,
     bombs_held,
@@ -130,6 +131,7 @@ COMBAT_DRY = 225          # steps (15 s) with targets and nothing hurt, however 
                           # (6 times in 669 logged rooms, never against a boss)
 APPROACH_STEPS = 150      # steps (10 s) at most walking to where the enemies can be shot
 APPROACH_TRIES = 3        # approaches in a row that hurt nothing before walking right up to them
+NO_PROGRESS = 450         # steps (30 s) without a new low of enemy health: one target
 GUARDED_STANDOFF = 2.5    # tiles from an enemy that can't be hurt now (a Host opens up close by)
 SPOT_REACH = 6.0          # world units off the firing line that are close enough
 # EntityType: can never be hurt, so walking up to them gets nothing but hits (Poky, Eternal
@@ -380,6 +382,10 @@ class _RoomState:
     approach_fails: int = 0             # approaches in a row that hurt nothing
     approach_at: tuple[float, float] | None = None      # the enemy approached
     approach_spot: tuple[float, float] | None = None    # where to shoot it from
+    low_hp: float | None = None         # lowest total enemy health so far (C37)
+    low_at: int = 0                     # step of the last new low
+    low_kinds: set[tuple[int, int]] = field(default_factory=set)    # (type, var) counted in it
+    focus: tuple[int, int, float, float, int] | None = None     # (type, var, x, y, of its kind)
     puzzle_fails: int = 0               # tries at reaching the plate that got nowhere
     ignored: set[tuple[int, int, int]] = field(default_factory=set)   # pickups (var, col, row)
     pickup: tuple[int, int, int] | None = None   # the one being walked to
@@ -948,6 +954,9 @@ class RoomController:
         st = self.state
         move, shoot = self.combat.act(world)
         p = world.player
+        focused = self._focus(world, step, move, shoot)
+        if focused is not None:
+            return focused
         hp = sum(e.hp for e in world.threats)   # damage to anything, guarded or not
         if st.dry_since is None or not world.targets or hp < st.last_hp - 0.5:
             st.dry_since = step
@@ -979,11 +988,83 @@ class RoomController:
             return self._approach(world, step, move, shoot)
         return RoomOutput(move, shoot, "combat", "low")
 
-    def _approach(self, world: World, step: int, move: int, shoot: int) -> RoomOutput:
+    def _no_progress(self, world: World, step: int) -> bool:
+        """No new low of the enemies' total health for NO_PROGRESS steps.
+
+        Any damage resets the stall watchdogs, and Boils grow back: a fight can go on for
+        4 minutes without getting anywhere. The total counts burrowed enemies too (or going
+        under would look like damage). A kind not seen before adds its health to the low: a
+        second wave, what an enemy splits into.
+        """
+        st = self.state
+        enemies = [e for e in world.enemies if e.type not in UNHURTABLE]
+        total = sum(e.hp for e in enemies)
+        new = sum(e.hp for e in enemies if (e.type, e.var) not in st.low_kinds)
+        st.low_kinds.update((e.type, e.var) for e in enemies)
+        if st.low_hp is None or total == 0:
+            st.low_hp, st.low_at = total, step
+        elif new:
+            st.low_hp, st.low_at = min(st.low_hp + new, total), step
+        elif total < st.low_hp - 0.5:
+            st.low_hp, st.low_at = total, step
+        return step - st.low_at > NO_PROGRESS
+
+    def _focus(self, world: World, step: int, move: int, shoot: int) -> RoomOutput | None:
+        """A fight that gets nowhere: APPROACH one enemy, and no other until it dies.
+
+        "It dies": there is one fewer of its kind. The mod sends no id, so it is followed as
+        the nearest of its kind to where it last was. Another NO_PROGRESS steps without a
+        new low and another enemy is picked. None: fight as usual.
+
+        Never with a boss there: there is nothing to choose between, and the scripted approach
+        would stand in for the fighter until it died (COMBAT_DRY covers "nothing hurt").
+        """
+        st = self.state
+        if any(e.boss for e in world.enemies):
+            st.low_hp = None                          # the 30 s start when no boss is left
+            return None if st.focus is None else self._unfocus(step)
+        stuck = self._no_progress(world, step)
+        if st.focus is not None:
+            kind, (x, y), count = st.focus[:2], st.focus[2:4], st.focus[4]
+            same = [e for e in world.enemies if (e.type, e.var) == kind]
+            if len(same) < count:                     # dead
+                return self._unfocus(step)
+            target = min(same, key=lambda e: math.hypot(e.x - x, e.y - y))
+            st.focus = (*kind, target.x, target.y, len(same))
+        if stuck and world.targets:
+            others = world.targets
+            if st.focus is not None:                  # that one can't be killed: another
+                others = [e for e in others if e != target]
+                if not others:                        # no other: the usual fight for a while
+                    return self._unfocus(step)
+            grid, p = world.grid, world.player
+            field = distance_field(avoid_spikes(grid, self._cost(world)), grid.tile_of(p.x, p.y))
+            spot = firing_spot(world, field, others)          # the quickest to get a shot at
+            target = spot[0] if spot else min(others, key=lambda e: walk_dist(grid, field, e))
+            count = sum((e.type, e.var) == (target.type, target.var) for e in world.enemies)
+            st.focus = (target.type, target.var, target.x, target.y, count)
+            st.low_at, st.approach_fails = step, 0
+            st.approach_spot, self.nav.goal = None, None
+            self.counts["no_progress"] += 1
+        if st.focus is None or not (target.active and target.tangible and target.vulnerable):
+            return None                               # burrowed, shut: the usual fight
+        st.stall, st.dry_since, st.approach_until = None, step, -1      # theirs start after
+        return self._approach(world, step, move, shoot, target)
+
+    def _unfocus(self, step: int) -> None:
+        """Back to the usual fight, with its watchdogs and the 30 s started afresh."""
+        st = self.state
+        st.focus = st.stall = st.approach_spot = None
+        st.approach_until, st.dry_since, st.low_at = -1, step, step
+
+    def _approach(self, world: World, step: int, move: int, shoot: int,
+                  only: Enemy | None = None) -> RoomOutput:
         grid, p, st = world.grid, world.player, self.state
         cost = self._cost(world)
         field = distance_field(avoid_spikes(grid, cost), grid.tile_of(p.x, p.y))
         enemies = world.targets or [e for e in world.threats if e.type not in UNHURTABLE]
+        if only is not None:                  # it can be hurt, so there are targets
+            enemies = [only]
         if not enemies:
             return RoomOutput(move, shoot, "combat", "low")
         if st.approach_fails <= APPROACH_TRIES:
