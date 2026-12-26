@@ -31,11 +31,16 @@ scripts/launch_game.ps1 has opened one and it's in a run, it takes the next job 
 Files, in data/evalq/: jobs/<id>.json (the order; the page and this CLI write it),
 state/<id>.json, runner.json, runner-2.json... (only the runner writes them), settings.json,
 verdicts/.
+
+The runner reads protocols.toml again before it takes a job. A job keeps what it started with,
+also when it goes on after an interruption; a restarted runner has only the file, so it goes on
+by what that says then. A file that can't be used is logged and the last good one stays.
 """
 
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -80,6 +85,28 @@ def protocols(path: Path = PROTOCOLS) -> dict:
     return {k: {x["id"]: x for x in c.get(k, [])} for k in ("protocol", "plan", "fighter")}
 
 
+NEEDED = {"protocol": ("title", "unit", "units", "minutes", "runner", "suite", "measure"),
+          "plan": ("steps",), "fighter": ("policy",)}
+
+
+def check(conf: dict, jobs: list[dict]) -> None:
+    """Raises ValueError if the runner can't go by this: a file that is half written can still
+    be good TOML."""
+    for kind, keys in NEEDED.items():
+        if kind != "plan" and not conf[kind]:
+            raise ValueError(f"no [[{kind}]]")
+        for name, x in conf[kind].items():
+            if missing := [k for k in keys if k not in x]:
+                raise ValueError(f"{kind} {name} has no {', '.join(missing)}")
+    for j in jobs:
+        if j["status"] not in OPEN:
+            continue
+        if j["protocol"] not in conf["protocol"]:
+            raise ValueError(f"no protocol {j['protocol']}, which {j['id']} needs")
+        if missing := [a for a in j["against"] if a not in conf["fighter"]]:
+            raise ValueError(f"no fighter {', '.join(missing)}, which {j['id']} needs")
+
+
 # --------------------------------------------------------------------------- files
 
 def read_json(path: Path, default=None):
@@ -112,9 +139,39 @@ class Store:
 
     def __init__(self, home: Path = HOME, root: Path = ROOT, conf: dict | None = None) -> None:
         self.home, self.root = home, root
-        self.conf = conf or protocols()
+        self.path = None if conf else PROTOCOLS            # a conf that was given stays
+        self.conf = conf or protocols(self.path)
+        self._unusable = ""
+        self.started: dict[str, dict] = {}                 # job id -> the conf it started with
         self.lock = threading.RLock()        # between the games' players, in the runner
         self._since: dict[tuple[str, str], bool] = {}
+
+    def reload(self) -> str:
+        """Take up the protocols file as it is now. Returns what there is to log, if anything.
+        `conf` is replaced, never changed: whoever holds the old one keeps it."""
+        if self.path is None:
+            return ""
+        try:
+            conf = protocols(self.path)
+            check(conf, self.jobs())
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            why = f"can't use {self.path.name}, going on with the last good one: {e}"
+            said, self._unusable = self._unusable, why
+            return "" if said == why else why
+        self._unusable = ""
+        if conf == self.conf:
+            return ""
+        self.conf = conf
+        return f"{self.path.name} changed: the next job goes by the new one"
+
+    def for_job(self, job: dict) -> Store:
+        """This store with the conf the job is played by: the one it started with if it has
+        results already, else the current one. Only known as long as this process runs."""
+        view = copy.copy(self)
+        if job["done"]:
+            view.conf = self.started.get(job["id"], self.conf)
+        self.started[job["id"]] = view.conf
+        return view
 
     # ------------------------------------------------------------ jobs
 
@@ -551,6 +608,8 @@ class Runner:
             self.beat("paused")
             return False
         with self.store.lock:
+            if news := self.store.reload():
+                self.say(news)
             job, closed, reasons = self.pick()
         if closed:
             return True                                 # skipped: look at the next one
@@ -576,11 +635,12 @@ class Runner:
                 return True
             job |= {"status": "running", "pid": 0, "reason": "", "game": self.game}
             self.store.save_state(job)
+            shared, self.store = self.store, self.store.for_job(job)
         self.playing = True
         try:
             self.play(job)
         finally:
-            self.playing = False
+            self.playing, self.store = False, shared
         return True
 
     def _heard(self) -> None:
@@ -607,6 +667,8 @@ class Runner:
             if job["status"] != "queued" or job["hold"]:
                 continue
             try:
+                if job["protocol"] not in self.store.conf["protocol"]:
+                    raise Blocked(f"no protocol {job['protocol']} in the protocols file")
                 if not self.ready(job):
                     return None, True, reasons
                 if not self.fits(job["commit"]):
