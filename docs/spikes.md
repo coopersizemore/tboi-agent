@@ -808,3 +808,12 @@ M2 planned. Games 1 to 3 are on hard, so results compare with each other.
 - **Costs**, half hearts lost per room on stages 1 to 6: 0.26, 0.18, 0.40, 0.36, 0.49, 0.37. Nothing at all in about three of four. Not less with few hearts: 0.40 with 1 or 2 half hearts left, and 8 of those 50 rooms killed him; with 3 to 5, 2 of 358.
 - **The "item per 11 extra rooms" comes from special rooms**, which are errands with a price of their own. Rooms he entered after knowing boss, treasure room and shop: 174 of 423 were ordinary ones, with one item among them.
 - **Weighed against the fixed rule** (`explore_from = 6`), four of those sessions replayed, at every moment with all three known and an ordinary room left (194): both go on 122, both stop 27, only the weighing goes on 45, only the fixed rule 0. The logged run itself doesn't change in a replay, so this says what he would choose, not how it would end.
+
+## The Frail's beams and the beam reflex (T19, 2026-12-26)
+
+Five logged fights of 12-24, 20 beams, 27 hits. The logged fighter was replayed closed loop, with a turn rate fitted to the same beams: without the reflex it gives the logged totals (19 of 20 beams touch him, 27 hits), though not every hit's timing. With `--beams`: 18 beams, 24 hits. Five fights are too few to call that a difference.
+
+- **Short beams, in pairs** (12 beams, 11 hits): state 10, on for about 28 updates, no turning, the second one 50 updates after the first. The charge shows 48 or more updates ahead. Every hit landed as the beam appeared.
+- **Long beams** (8 beams, 16 hits): state 8, charge 28 updates ahead (animation from 40), on for about 75 updates, turning towards him. Hits repeat about every 31 updates.
+- **Why the reflex doesn't help:** `pin/2` is not among its charge triggers (`BEAM_EMITTERS`, `CHARGE` in `agent/beams.py`), so it only reacts once the beam is there, and it takes a turning beam for a line that stays put.
+- **Smallest missing piece:** a charge trigger for The Frail with the line aimed at him, not along an axis. The aim looked settled about 28 updates ahead (long) and 16 (short). The repeat hits also need the turn to be foreseen. Untested.
