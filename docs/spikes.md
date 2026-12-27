@@ -817,7 +817,29 @@ First 20,000 decisions each of two endless runs of 12-25 (v25 and v27, hard), fi
 - He shoots on 72% (v25) and 79% (v27) of them, but in short holds: 80 to 105 a minute end before 70 updates, the charge of Maw of the Void. Mostly pauses of a single decision.
 - Holds of 70 updates or more, per minute of fight, if pauses up to this many decisions are bridged: 0: 2.0 / 3.1; 1: 5.2 / 6.3; 2: 6.5 / 7.6; 4: 8.0 / 8.0; 8: 7.1 / 8.0. So a rule that only lets go has little to let go of; `agent/release.py` also holds fire through pauses of up to 4.
 - **He rarely has such an item.** In the 6 endless runs with the strategy layer of 12-25 (213,000 decisions logged so far), he never held Maw of the Void, Montezuma's Revenge or Lil Brimstone.
-- Not known: whether a pause of one decision really loses the charge in the game. `tools/charge_spike.py` tests it.
+- A pause of one decision does lose the charge (next section).
+
+## What items that charge do (12-27, C11, H18, T11)
+
+`tools/charge_spike.py` in game 3, mod 0.4.3: Isaac's starting stats, one item at a time, empty room. A first look at 8 items, then `--fine` at 6. Times are updates (30/s), distances units.
+
+| Item | Full after | When he lets go | Charges again |
+|---|---|---|---|
+| Maw of the Void 399 | 76 (75: nothing) | Ring around him, radius 80, for 58; follows him | At once |
+| Montezuma's Revenge 680 | 76 (75: nothing) | Beam for 36, 136 long from 14 in front of him, size 16 | At once |
+| Lil Brimstone 275 | 34 (32: nothing) | Beam from the familiar the way he shot, to the wall, size 8, for 14 | After 22 |
+| Lil Abaddon 679 | 34 (32: nothing) | Ring around the familiar, radius 80, for 28 | After 22 |
+| Lil Gurdy 384 | No need | Dashes the way he shot after any hold, 10 included, and bounces. Speed 19 after 60, 26 after 120; dash 20 after 10, 80 after 60, about 110 after 120 | After the dash |
+| Brimstone 118 (MaxFireDelay 32) | 34 (32: nothing) | Beam the way he shot, size 16, for 14 | At once |
+| Monstro's Lung 229 (MaxFireDelay 46.3) | 50 (48: nothing) | 14 tears | At once |
+| Mom's Knife 114 | 45 (30: 70%) | Flies 168 far at full charge, 45 at a quarter | Not looked at |
+
+- **Letting go sets off all of them** (H18), and one decision without fire is enough. A one-decision pause at 60 lost Maw's and Montezuma's charge.
+- **Turning keeps the charge.** The attack goes the way he shot last.
+- **Except Montezuma's Revenge:** its beam goes opposite to the way he last *moved*, whatever he shoots. Shooting N, S, E or W while standing changed nothing; walking a few steps did each time.
+- **Shooting again cuts Brimstone's beam short**, from 14 updates to about the length of the pause. The rings, Montezuma's and Lil Brimstone's beam go on.
+- **Familiars trail:** 40 to 55 behind him after 10 updates of walking.
+- Not measured: damage (no enemies), other fire rates, and whether the rings hurt all the way inside.
 
 ## The Frail's beams and the beam reflex (T19, 2026-12-26)
 

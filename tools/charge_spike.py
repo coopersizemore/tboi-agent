@@ -1,12 +1,15 @@
 """Measure in the game how the items that charge behave (tasks C11, T11, H18).
 
-    python -m tools.charge_spike [--game 2] [--items 399 680 275]
+    python -m tools.charge_spike [--game 2] [--items 399 680 275] [--fine]
 
 For each item it starts a new run, gives the item, stands still in the empty first room and
 holds fire for different times, then lets go and notes what comes out: beams and rings of his
 own, the knife, and what the charging familiars do. It also turns while charging, and lets go for
 only 1, 2 or 4 decisions. About a minute per item. The report goes to data/spikes/, and the
 session is logged like any other (data/agent/).
+
+`--fine` is the second look: the charge time to 2 updates, every direction, letting go while he
+walks, and how soon it is charged again. About two minutes per item.
 
 It answers what agent/config/charge.toml marks [VERIFY]. Needs mod 0.4.3. Take the game from the
 eval queue first (`python -m eval.evalq give --game <n>`).
@@ -29,7 +32,10 @@ ITEMS = {399: "Maw of the Void", 680: "Montezuma's Revenge", 275: "Lil Brimstone
          384: "Lil Gurdy", 679: "Lil Abaddon",
          118: "Brimstone", 114: "Mom's Knife", 229: "Monstro's Lung"}
 E, SOUTH = S.SHOOT.index("E"), S.SHOOT.index("S")
+FINE = {399: (76, 90), 680: (76, 90), 275: (30, 46), 679: (30, 46), 118: (30, 46),
+        229: (46, 62)}     # updates between which the first look put the full charge
 SETTLE = 90                # updates after a restart or a new item before anything counts
+WALK = 10                  # updates of walking before a release
 WATCH = 100                # updates without fire after each trial
 GIVE_UP = 300              # updates to wait for the item to show up in `held`
 
@@ -39,6 +45,7 @@ class Trial:
     what: str
     plan: tuple[tuple[int, int], ...]      # (shot, updates), then WATCH without fire
     release: int                           # the part of the plan where he lets go; len = the end
+    walk: int = 0                          # he moves this way in the last WALK updates of fire
 
 
 def trials() -> list[Trial]:
@@ -47,6 +54,17 @@ def trials() -> list[Trial]:
     out += [Trial(f"hold 120, off {n}, on 40", ((E, 120), (0, n), (E, 40)), 1) for n in (2, 4, 8)]
     # A short pause half way: if it loses the charge, nothing comes out at the end.
     out += [Trial(f"hold 60, off {n}, hold 60", ((E, 60), (0, n), (E, 60)), 3) for n in (2, 4)]
+    return out
+
+
+def fine_trials(item: int) -> list[Trial]:
+    low, high = FINE[item]
+    out = [Trial(f"hold {n}", ((E, n),), 1) for n in range(low, high, 2)]
+    out += [Trial(f"hold 100 {d}", ((S.SHOOT.index(d), 100),), 1) for d in "NSW"]
+    out += [Trial(f"hold 100 E, walking {d}", ((E, 100),), 1, S.MOVE.index(d)) for d in "NSEW"]
+    # The first release sets it off. When does the next one?
+    out += [Trial(f"hold 120, off 2, hold {n}", ((E, 120), (0, 2), (E, n)), 3)
+            for n in (50, 70, 90, 110, 150)]
     return out
 
 
@@ -98,8 +116,8 @@ class Seen:
 class ChargeSpike(Controller):
     HOTKEYS: dict[str, str] = {}
 
-    def __init__(self, items: list[int], out: Path | None) -> None:
-        self.items, self.out = list(items), out
+    def __init__(self, items: list[int], out: Path | None, fine: bool = False) -> None:
+        self.items, self.out, self.fine = list(items), out, fine
         self.seen: dict[int, list[Seen]] = {}
         self.stats: dict[int, dict] = {}
         self.missing: list[int] = []
@@ -154,31 +172,32 @@ class ChargeSpike(Controller):
         elif self.phase == "wait" and frame - self.since >= SETTLE:
             p = msg["player"]
             self.stats[item] = {k: p.get(k) for k in ("max_fire_delay", "damage", "range")}
-            self.seen[item] = [Seen(t) for t in trials()]
+            self.seen[item] = [Seen(t) for t in (fine_trials(item) if self.fine else trials())]
             self.phase, self.since, self.trial = "trials", frame, 0
         if self.phase == "trials":
-            return 0, self._trial(msg, frame, item)
+            return self._trial(msg, frame, item)
         return 0, 0
 
     @staticmethod
     def _holds(held: dict, item: int) -> bool:
         return any(x.split(":")[0] == str(item) for x in held["items"].split(","))
 
-    def _trial(self, msg: dict, frame: int, item: int) -> int:
+    def _trial(self, msg: dict, frame: int, item: int) -> tuple[int, int]:
         seen = self.seen[item][self.trial]
         plan, t = seen.trial.plan, frame - self.since
         release = sum(n for _, n in plan[:seen.trial.release])
         seen.note(msg, t - release)
         self.dbg = {"spike": item, "trial": seen.trial.what, "t": t - release}
+        move = seen.trial.walk if -WALK <= t - release < 0 else 0
         for shot, n in plan:
             if t < n:
-                return shot
+                return move, shot
             t -= n
         if t >= WATCH:
             self.trial, self.since = self.trial + 1, frame
             if self.trial >= len(self.seen[item]):
                 self.phase = "next"
-        return 0
+        return 0, 0
 
     def _finish(self) -> None:
         self.done = True
@@ -221,15 +240,20 @@ def report(seen: dict[int, list[Seen]], stats: dict[int, dict], missing: list[in
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Measure the items that charge, in the game")
-    p.add_argument("--items", nargs="+", type=int, default=list(ITEMS), metavar="ID")
+    p.add_argument("--items", nargs="+", type=int, metavar="ID")
+    p.add_argument("--fine", action="store_true", help="the second, closer look")
     p.add_argument("--port", type=int, default=S.DEFAULT_PORT)
     p.add_argument("--game", dest="port", type=game_port, default=argparse.SUPPRESS,
                    metavar=CHOICES, help="which open copy of the game (docs/several-games.md)")
     args = p.parse_args(argv)
+    items = args.items or list(FINE if args.fine else ITEMS)
+    if args.fine and (no := [i for i in items if i not in FINE]):
+        p.error(f"--fine doesn't cover {no}")
     args.mode, args.out, args.no_log, args.delay_ms = "control", "data/agent", False, 0.0
     args.session_label = label("charge-spike", "")
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    serve(args, ChargeSpike(args.items, OUT / f"{stamp}-charge.md"))
+    serve(args, ChargeSpike(items, OUT / f"{stamp}-charge{'-fine' if args.fine else ''}.md",
+                            args.fine))
 
 
 if __name__ == "__main__":

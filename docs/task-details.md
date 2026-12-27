@@ -49,19 +49,16 @@ Today `shoot` is a direction or nothing, which is enough: holding charges, `none
 | Item | How it works | Idea |
 |---|---|---|
 | Maw of the Void (399) | 2.35 s of shooting, then a black ring around him for about 2 s, 30 ticks of his damage | Keep the charge until an enemy is within ring range, then let go for a step or two. Don't walk up to enemies for it at first |
-| Montezuma's Revenge (680) | Same 2.35 s, then a short beam **behind** him for about 1.3 s | Let go when an enemy is close behind him on the line. It suits running away: turn to shoot away from the chaser, then let go |
+| Montezuma's Revenge (680) | Same 2.35 s, then a short beam for about 1.2 s, opposite to the way he last **moved** | Let go when an enemy is close behind him on that line. It suits running away: no need to turn |
 | Lil Brimstone (275) | Charges while he shoots, fires when he lets go: 24 damage in a thin beam | Let go when charged and an enemy is on the familiar's line, not his own: it trails behind him |
-| Lil Gurdy (384) | Charges, then dashes the way he shoots and bounces; 5 to 20 damage by charge | [VERIFY] whether it needs a release. If so, let go at full charge, aimed at any enemy |
-| Lil Abaddon (679) | 1 s charge, then a ring around the familiar: up to 52 damage | [VERIFY] what sets it off. The ring is where the familiar is, so what counts is an enemy near it |
+| Lil Gurdy (384) | Charges, then dashes the way he shoots and bounces; 5 to 20 damage by charge | Letting go sets it off, after any hold. Let go at full charge, aimed at any enemy |
+| Lil Abaddon (679) | 1 s charge, then a ring around the familiar: up to 52 damage | Letting go sets it off. The ring is where the familiar is, so what counts is an enemy near it |
 
 With several of these, one release sets off all that are charged: let go when their summed worth beats the tears lost.
 
-**State (12-26):** parts 1 to 3 are built on branch `charge-items` and tested offline only. What is left, in this order:
-- Pause the queue, load mod 0.4.3 (merge the branch, `luamod isaac_agent` in every game).
-- `python -m tools.charge_spike --game <n>`: about 8 minutes for all 8 items, nobody has to watch. It answers H18 too. Report in `data/spikes/`.
-- Put the numbers in `agent/config/charge.toml` (every [VERIFY] there), and turn Lil Gurdy and Lil Abaddon on if letting go sets them off.
-- Measure `--release` with the item given, against the same fighter without it (V5). An ordinary eval shows nothing: he hardly ever finds these items (docs/spikes.md).
-- Then part 4 for the main weapons, with the charge times and the turning test from the same report.
+**State (12-27):** parts 1 to 3 are on `main`, mod 0.4.3 has run in the game, and both looks of `tools.charge_spike` are done (docs/spikes.md, "What items that charge do"). `charge.toml` has the measured times and shapes; damage is still from the wiki. What is left:
+- Measure `--release` with the item given, against the same fighter without it (V5). An ordinary eval shows nothing: he hardly ever finds these items.
+- Then part 4 for the main weapons. Full charge: MaxFireDelay + 2 for Brimstone, + 4 for the Lung (one fire rate each). Turning is free. Brimstone needs about 14 updates without fire, or its beam is cut short.
 
 **Parts, in this order**
 1. **Spike in the game** (tool built)**:** give each item, hold fire, let go after different times, log what comes out. Settles the [VERIFY]s, the charge times, whether he can turn while charging, and how many steps `none` must last. Vanilla has no charge for the main weapon, so count the steps held against `MaxFireDelay`; `EntityKnife.Charge` covers the Knife, and REPENTOGON has `Weapon:GetCharge()`.

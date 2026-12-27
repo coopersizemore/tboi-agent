@@ -1,69 +1,73 @@
 # Items that charge while he shoots and go off when he stops (agent/release.py, task C11).
 # Times are game updates (30 a second), distances world units (a tile is 40).
-# UNMEASURED: everything marked [VERIFY] is from wiki.gg or a careful guess. Run
-# `python -m tools.charge_spike` in the game and put in what it reports.
+# Measured in the game with `python -m tools.charge_spike [--fine]` on 2026-12-27 (docs/spikes.md):
+# charge, rest, reach, half, aim. NOT measured, since the room was empty: damage (mult, flat),
+# marked [VERIFY]; it is from wiki.gg.
 
 [release]
-steps = 2          # decisions without fire that set the charge off [VERIFY]
+steps = 1          # decisions without fire that set the charge off (one was always enough)
 hold_gap = 4       # hold fire through pauses of the policy up to this many decisions. It pauses for
                    # one 80-100 times a minute of fight, so a 70-update charge fills 2-3 times a
                    # minute by itself and about 8 times with this (v25, v27; docs/spikes.md)
 min_tears = 2.0    # let go only for a hit worth at least this many of his tears
 
-# kind: "ring" around him, "beam" along the line he shoots. from: who it starts at.
-# dir: 1 the way he shoots, -1 the other way. damage: `mult` x his own, or `flat`.
-# on = false: known about, not used.
+# charge: updates of fire until it is full, 2 more than the shortest hold that always worked.
+# rest: updates after it went off before it charges again.
+# kind: "ring" around him, "beam" along a line. from: who it starts at.
+# aim: "shot", the way he shoots, or "behind", opposite to how he last moved.
+# damage: `mult` x his own, or `flat`. on = false: known about, not used.
 
 [item.399]         # MAW_OF_THE_VOID
 name = "Maw of the Void"
 on = true
-charge = 71        # 2.35 s
+charge = 78        # 76 worked, 75 didn't
 kind = "ring"
 from = "player"
-reach = 60.0       # [VERIFY] radius of the ring
-mult = 15.0        # 30 ticks of his damage if they stay in it; half of that counted
+reach = 80.0       # follows him for 58 updates, also while he shoots again
+mult = 15.0        # [VERIFY] 30 ticks of his damage if they stay in it; half of that counted
 
 [item.680]         # MONTEZUMAS_REVENGE
 name = "Montezuma's Revenge"
 on = true
-charge = 71        # 2.35 s
+charge = 78        # 76 worked, 75 didn't
 kind = "beam"
 from = "player"
-dir = -1
-reach = 160.0      # [VERIFY] length: "short"
-half = 12.0        # [VERIFY] half its width
+aim = "behind"     # not opposite to the shot: that changed nothing
+reach = 122.0      # 136 long, starting 14 in front of him
+half = 16.0
 mult = 5.0         # [VERIFY]
 
 [item.275]         # LIL_BRIMSTONE
 name = "Lil Brimstone"
 on = true
-charge = 90        # [VERIFY] a guess on the long side
+charge = 36        # 34 worked, 32 didn't
+rest = 22
 kind = "beam"
 from = "familiar"
 familiar = 61      # FamiliarVariant
-dir = 1
-reach = 400.0
-half = 8.0         # [VERIFY]
-flat = 24.0
+reach = 400.0      # to the wall
+half = 8.0
+flat = 24.0        # [VERIFY]
 
-[item.384]         # LIL_GURDY: does it need the release at all? [VERIFY, H18]
+[item.384]         # LIL_GURDY: dashes after any hold, faster and longer the longer it was
 name = "Lil Gurdy"
-on = false
-charge = 90        # [VERIFY]
+on = true
+charge = 90        # about where the dash stops getting better
+rest = 116         # the dash itself
 kind = "beam"
 from = "familiar"
 familiar = 87
-dir = 1
-reach = 300.0
-half = 16.0
-flat = 20.0
+reach = 300.0      # it bounces off the walls: this is the first leg
+half = 16.0        # [VERIFY]
+flat = 20.0        # [VERIFY]
 
-[item.679]         # LIL_ABADDON: what sets it off? [VERIFY, H18]
+[item.679]         # LIL_ABADDON
 name = "Lil Abaddon"
-on = false
-charge = 30        # 1 s
+on = true
+charge = 36        # 34 worked, 32 didn't
+rest = 22
 kind = "ring"
 from = "familiar"
 familiar = 230
-reach = 50.0       # [VERIFY]
-flat = 26.0        # up to 52 if they stay in it; half of that counted
+reach = 80.0
+flat = 26.0        # [VERIFY] up to 52 if they stay in it; half of that counted

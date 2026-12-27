@@ -15,9 +15,9 @@ from tests.fixtures import npc, raw_obs, tile_center
 from tests.test_policy_combat import _policy_file
 from tools.charge_spike import ITEMS, WATCH, ChargeSpike
 
-MAW, MONTEZUMA, LIL_BRIM = 399, 680, 275
+MAW, MONTEZUMA, LIL_BRIM, GURDY, ABADDON = 399, 680, 275, 384, 679
 E, W_, N = (S.SHOOT.index(d) for d in ("E", "W", "N"))
-FULL = 36                  # decisions of two updates that fill Maw (71)
+FULL = 39                  # decisions of two updates that fill Maw (78)
 
 
 class Fight:
@@ -52,7 +52,7 @@ def test_maw_lets_go_once_full_and_an_enemy_is_near():
     f = Fight(MAW)
     out = f.run(FULL, E, NEAR)
     assert out == [E] * FULL, "let go before it was full"
-    assert f.run(3, E, NEAR) == [0, 0, E]             # two decisions, then it charges again
+    assert f.run(2, E, NEAR) == [0, E]                # one decision, then it charges again
     assert f.reflex.debug["charge"] == {"399": 0.0}
     assert f.run(FULL - 1, E, NEAR) == [E] * (FULL - 1)
 
@@ -97,18 +97,55 @@ def test_a_nearly_dead_enemy_is_not_worth_it():
     assert f.step(E, [npc(8, 4 + d, hp=4) for d in (0, 0.5)]) == 0      # two of them are
 
 
-def test_montezuma_fires_behind_him():
+def _moving(vx, vy):
+    return {"player": {**raw_obs()["player"], "vx": vx, "vy": vy}}
+
+
+@pytest.mark.parametrize("shoot", [E, W_, N])
+def test_montezuma_fires_behind_the_way_he_moved_whatever_he_shoots(shoot):
     f = Fight(MONTEZUMA)
-    front, behind = [npc(9, 4, hp=50)], [npc(5, 4, hp=50)]
-    assert 0 not in f.run(50, E, front)
-    assert 0 not in f.run(5, E, [npc(5, 6, hp=50)])                     # behind, off the line
-    assert f.step(E, behind) == 0
+    east, west = [npc(9, 4, hp=50)], [npc(5, 4, hp=50)]
+    assert 0 not in f.run(50, shoot, west, **_moving(0.0, 0.0)), "he has yet to move"
+    f.step(shoot, [], **_moving(4.0, 0.0))
+    still = _moving(0.1, 0.0)                                           # the last way counts
+    assert 0 not in f.run(5, shoot, east, **still)
+    assert 0 not in f.run(5, shoot, [npc(5, 6, hp=50)], **still)        # behind, off the line
+    assert 0 not in f.run(5, shoot, [npc(3, 4, hp=50)], **still)        # out of reach
+    assert f.step(shoot, west, **still) == 0
 
 
 def test_the_aim_is_the_direction_held_not_the_next_one():
-    f = Fight(MONTEZUMA)
-    f.run(50, E, FAR)
-    assert f.step(N, [npc(5, 4, hp=50)]) == 0
+    familiars = [dict(zip(("x", "y"), tile_center(5, 4), strict=True), var=61)]
+    f = Fight(LIL_BRIM)
+    f.run(50, E, [npc(5, 1, hp=50)], familiars=familiars)
+    assert f.step(N, FAR, familiars=familiars) == 0
+
+
+def test_a_familiar_rests_before_it_charges_again():
+    familiars = [dict(zip(("x", "y"), tile_center(5, 4), strict=True), var=61)]
+    item = ReleaseConfig.load().items[LIL_BRIM]
+    f = Fight(LIL_BRIM)
+    out = f.run(100, E, FAR, familiars=familiars)
+    first, second = [i for i, s in enumerate(out) if s == 0][:2]
+    assert first == item.charge // 2
+    assert (second - first) * 2 >= item.rest + item.charge
+
+
+def test_a_resting_item_does_not_hold_the_others_up():
+    f = Fight(MAW, GURDY)
+    out = f.run(100, E, NEAR)
+    first, second = [i for i, s in enumerate(out) if s == 0][:2]
+    assert first == 45 and second - first == FULL + 1, "waited for Gurdy's dash to end"
+
+
+def test_gurdy_and_abaddon_are_let_go_too():
+    x, y = tile_center(5, 4)
+    f = Fight(GURDY)
+    assert f.run(60, E, FAR, familiars=[{"var": 87, "x": x, "y": y}]).index(0) == 45
+    g = Fight(ABADDON)
+    familiars = [{"var": 230, "x": x, "y": y}]
+    assert 0 not in g.run(30, E, FAR, familiars=familiars)
+    assert g.step(E, [npc(5, 5, hp=50)], familiars=familiars) == 0
 
 
 def test_lil_brimstone_uses_the_familiars_line():
@@ -125,7 +162,7 @@ def test_with_two_items_both_must_be_full():
     conf = ReleaseConfig.load()
     f = Fight(MAW, LIL_BRIM)
     out = f.run(60, E, NEAR)
-    assert out.index(0) == conf.items[LIL_BRIM].charge // 2
+    assert out.index(0) == conf.items[MAW].charge // 2
 
 
 def test_a_new_run_starts_empty():
@@ -190,5 +227,5 @@ def test_the_spike_measures_an_item():
 def test_config_covers_the_items():
     items = ReleaseConfig.load().items
     assert set(items) <= set(ITEMS)
-    assert {i.id for i in items.values() if i.on} == {MAW, MONTEZUMA, LIL_BRIM}
+    assert all(i.on and i.aim in ("shot", "behind") for i in items.values())
     assert all(i.source == "player" or i.familiar for i in items.values())

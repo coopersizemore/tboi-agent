@@ -109,6 +109,7 @@ T1 is under "Runs".
 | H1 | Merge `strategy-abilities` into `main` | Nothing in S1-S7, S9-S11, S13, S14, S16 has run in the real game | done, 12-23 (`fcffa34`) | On `main`, mod 0.4.0. The game still runs the old mod until `luamod isaac_agent` or a restart: not while an eval is playing. Endless runs in the eval queue leave the strategy layer off (`abilities` in `eval/protocols.toml`) |
 | H2 | Give him an active, a card and bombs. **Do this one first** | He really presses the buttons: the item goes off, the card is used, a bomb is laid, each once and not twice | S1; everything below depends on it | done, 12-24 | Active and bombs work: D6 pressed once, full to empty, Ipecac became Seraphim; 11 bombs laid, one per press. The card was used in the next run |
 | H4 | Let him into a shop with 15+ coins, and into a devil room | Walking onto it buys it. He takes the best thing, leaves 2 full hearts after a deal, and doesn't brush against deals he doesn't want | S6 | done, 12-24 | Shop: a heart for 5 coins. Devil room: took Guppy's Collar, kept 3 hearts, left the other deal. **Bug, fixed:** he then stood there 6 minutes, as the door back calls the boss room an ordinary one |
+| H18 | Lil Gurdy and Lil Abaddon: hold fire, then let go after different times | Whether letting go sets them off, or full charge does | C11 | done, 12-27 | Measured by `tools.charge_spike`, not by hand. Letting go sets off both: Gurdy dashes after any hold, better the longer it was; Abaddon's ring needs 34 updates of fire (docs/spikes.md) |
 
 ## Older
 
