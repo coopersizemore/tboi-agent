@@ -65,7 +65,7 @@ An eval's size and stopping rule are fixed before it starts (`eval/protocols.tom
 
 | What | Since | Then |
 |---|---|---|
-| Endless, strategy layer on: v25, v27, v28 (75 runs each, one per game, about 19 h). Restarted on `6e7e540` with the friendly-NPC fix (C33, user); the stopped tries (3 finished runs) are not pooled; `--weigh-explore` stays off (S31) | 12-25 23:42; runs take 27-32 min, so expected 12-27: v25 about 10:00, v27 and v28 about 15:00-16:00 | Verdicts for v27 and v28 against v25 on the same code. Better than v25: propose it as the new default (ask). Room checks and gauntlets so far: v27 1.38 hits, 4.92 of 8 rooms (**clearly better** than v25 and v22 on the gauntlet); v28 1.40, 4.70 (no clear difference); v25 1.57, 4.10. After a change to `eval/protocols.toml`, restart the runner: it reads the file only when it starts |
+| Endless, strategy layer on, all on `6e7e540` (75 runs each). v25 done 12-27 09:15: mean stage 6.27, stage 4 in 73%, 6 in 53%, 5 wins. v27 and v28 about 15:00; v22 (the missing baseline, game 1) about 04:00 on 12-28. `--weigh-explore` stays off (S31) | 12-25 23:42; v22 12-27 09:17 | Verdicts for v27 and v28 against v25, and against v22 once its run is in. Better than both: propose it as the new default (ask). `chest_unopened` is frequent (C39). Room checks and gauntlets so far: v27 1.38 hits, 4.92 of 8 rooms (**clearly better** than v25 and v22 on the gauntlet); v28 1.40, 4.70 (no clear difference); v25 1.57, 4.10. The code on `main` has moved on since: new jobs don't play the same bot |
 
 `mod-next` is merged into `main` (`9184f9b`, mod 0.4.2 in all games). Nobody watches the queue unless a session runs `/oversee`; the runner goes on by itself.
 
