@@ -132,8 +132,8 @@ escape = [19]                 # TELEPILLS (see [actives])
 fight = [36, 45]              # POWER, SUNSHINE
 
 # Items that hurt enemies all over the room, and by how much (999: enough for anything small).
-# They wait while an enemy that would die of it and explode (Boom Fly, Mulliboom, Ticking
-# Spider, some Leeches) is within blast_range: he is hit by half of the explosions less than
+# They wait while an enemy that would die of it and explode (EXPLODING_ENEMIES in
+# bridge/schema.py: Boom Fly, Ticking Spider, Poison Mind, ...) is within blast_range: he is hit by half of the explosions less than
 # 2 tiles away, 14% at 2-3 tiles, 3% beyond. So they go off at the start of a room, or in the
 # next safe moment. Enemies that burst into shots are not waited for: 1-6% of those hit him.
 # Not listed: what only stuns, slows or protects, and flies, spiders and ordinary tears.
