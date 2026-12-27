@@ -36,7 +36,7 @@ Last full review: 2026-12-24.
 
 ## Where things stand
 
-- **Default fighter:** v25. Endless without the strategy layer (75 runs): mean stage 3.48, stage 4 reached in 45%, stage 6 in 15%. v22 on the same code: 3.13, 36%, 9%.
+- **Default fighter:** v28, since 12-27 (user's decision). Endless with the strategy layer: mean stage 6.93 against v25's 6.27 on the same seeds and code, p = 0.085: likely better, not shown. Older: v25 without the layer, 3.48.
 - **The strategy layer helps, decided 12-25:** same 75 seeds, mean stage 5.43 against 3.48 with v25 (baseline from older code), 3.87 for v26 without it on the same code. Endless has it on from `9184f9b`.
 - **v26 is level with v25:** room check, gauntlet, and endless (75 runs, same seeds: stage 3.87 against 3.48, p = 0.10). Ahead of v22 in endless (p = 0.02), though v22's runs are other seeds and older code. v25 stays the default.
 - **The sim was too easy on bosses and too hard on lasers.** Fitted to the logs in v1.18, on which v27 was trained.
@@ -65,7 +65,7 @@ An eval's size and stopping rule are fixed before it starts (`eval/protocols.tom
 
 | What | Since | Then |
 |---|---|---|
-| Endless, strategy layer on, all on `6e7e540` (75 runs each). Mean stage: v25 6.27 (done), v28 6.93 (p = 0.085 against v25, limit 0.045) and v27 6.77 (p = 0.251): both **no clear difference**, so v25 stays the default. Games 2 and 3 idle since 12-27 13:40; asked the user about a v25 run on newer code under an eval type of its own. v22 (the missing baseline, game 1) about 07:00 on 12-28. `--weigh-explore` stays off (S31) | 12-25 23:42; v22 12-27 09:17 | Verdicts against v22 once its run is in. Better than both: propose it as the new default (ask). Don't queue a v25 endless run on newer code before then: it would be pooled into this baseline (same `since`). Room checks and gauntlets so far: v27 1.38 hits, 4.92 of 8 rooms (**clearly better** than v25 and v22 on the gauntlet); v28 1.40, 4.70 (no clear difference); v25 1.57, 4.10 |
+| Endless, strategy layer on, all on `6e7e540` (75 runs each). Mean stage: v25 6.27 (done), v28 6.93 (p = 0.085 against v25, limit 0.045) and v27 6.77 (p = 0.251): both **no clear difference**, the user made v28 the default anyway (12-27). Games 2 and 3 idle since 12-27 13:40; asked the user about a baseline run on newer code under an eval type of its own. v22 (the missing baseline, game 1) about 07:00 on 12-28. `--weigh-explore` stays off (S31) | 12-25 23:42; v22 12-27 09:17 | Verdicts against v22 once its run is in. Don't queue a v25 or v28 endless run on newer code before then: it would be pooled into the finished one (same `since`). Restart the runner before queueing anything: it started before v28 was a fighter. Room checks and gauntlets so far: v27 1.38 hits, 4.92 of 8 rooms (**clearly better** than v25 and v22 on the gauntlet); v28 1.40, 4.70 (no clear difference); v25 1.57, 4.10 |
 
 `mod-next` is merged into `main` (`9184f9b`, mod 0.4.2 in all games). Nobody watches the queue unless a session runs `/oversee`; the runner goes on by itself.
 
