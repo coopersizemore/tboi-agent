@@ -726,3 +726,37 @@ def test_a_flat_face_stops_him_a_radius_away():
     assert path[-1] == pytest.approx((7.25, 4.0), abs=0.01)  # 10 units from its edge
     along = _path(7.25, 4, 0.0, 0.0, 4, rocks)               # against it and down: slides on
     assert along[-1, 0] == pytest.approx(7.25, abs=0.01) and along[-1, 1] > 6
+
+
+def shooter_with_its_back_to_a_wall(cells=None):
+    """A stone shooter in column 1, the wall right behind it, seen firing east twice: the shot
+    shows 20 units in front of it at frame 14 of its animation, every 28 updates."""
+    d, world, grid = dodge.Dodger(), World(), grid_1x1(cells)
+    stone = npc(1, 4, type=202, sub=2, vuln=False, invinc=True, vx=0.0, vy=0.0,
+                anim="ShootRight", anim_frame=0)
+
+    def see(frame):
+        stone["anim_frame"] = frame % 28
+        flown = frame % 28 - 14                               # updates since it was fired
+        shots = [projectile(1.5 + 7.5 * flown / 40, 4, 7.5, 0.0, size=5)] if flown >= 0 else []
+        world.update(raw_obs(frame=100 + frame, room={"clear": True, "grid": grid},
+                             npcs=[stone], projectiles=shots))
+        d.watch(world)
+
+    for frame in range(0, 58, 2):
+        see(frame)
+    see(58)                                                   # the next volley winds up
+    (track, _, live), = d._coming(world)
+    return track[live, 0]
+
+
+def test_foresees_a_shot_from_a_shooter_with_a_wall_behind_it():
+    """Traced back from the muzzle, the path ran into that wall: nothing was foreseen for the
+    first half of each cycle (C38)."""
+    xs = shooter_with_its_back_to_a_wall()
+    assert xs.size and xs.max() > tile_center(3, 4)[0]
+
+
+def test_a_wall_in_front_of_a_shooter_stops_the_foreseen_shot():
+    xs = shooter_with_its_back_to_a_wall({(4, 4): (GRID_ROCK, 1, COLL_SOLID)})
+    assert xs.size and xs.max() < tile_center(4, 4)[0] - 20

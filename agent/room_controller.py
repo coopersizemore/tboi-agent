@@ -52,10 +52,10 @@ from agent.bombing import (
     standing,
     tnt_tiles,
 )
-from agent.dodge import HARMLESS, Dodger
+from agent.dodge import HARMLESS, ROAMING, Dodger
 from agent.firing import aimed_shot, firing_spot
 from agent.item_values import ItemValues
-from agent.loot import COINS
+from agent.loot import COINS, unsafe
 from agent.loot import load_config as loot_config
 from agent.machines import held as amount
 from agent.navigation import (
@@ -101,6 +101,7 @@ from agent.world import (
     ROOM_CRAWLSPACE,
     ROOM_LIBRARY,
     TROLL_BOMBS,
+    Enemy,
     Pickup,
     World,
     bombs_held,
@@ -130,14 +131,23 @@ COMBAT_DRY = 225          # steps (15 s) with targets and nothing hurt, however 
                           # (6 times in 669 logged rooms, never against a boss)
 APPROACH_STEPS = 150      # steps (10 s) at most walking to where the enemies can be shot
 APPROACH_TRIES = 3        # approaches in a row that hurt nothing before walking right up to them
+NO_PROGRESS = 450         # steps (30 s) without a new low of enemy health: one target
 GUARDED_STANDOFF = 2.5    # tiles from an enemy that can't be hurt now (a Host opens up close by)
 SPOT_REACH = 6.0          # world units off the firing line that are close enough
 # EntityType: can never be hurt, so walking up to them gets nothing but hits (Poky, Eternal
 # Fly, Wall Hugger, Stoney, and the stone turrets).
-UNHURTABLE = HARMLESS | {44, 96, 218, 302}
+UNHURTABLE = HARMLESS | ROAMING
 DODGE_LIMIT = 300         # steps (20 s) of dodging per room before walking on through (never stuck)
 DODGE_GIVE_UP = 45        # steps (3 s) of dodging on the way to one pickup before leaving it
 PICKUP_REACH = 24.0       # world units: close enough that the pickup was collected
+PUSH_GIVE_UP = 45         # steps (3 s) of walking at a pickup without moving: can't reach it
+# The big chest (C39). After Isaac and ???, a touch as it appears does nothing for as long as he
+# stays on it: only a new one opens it. Seen in the game 12-27.
+CHEST_ON = 30.0                    # this near, he is touching it
+CHEST_WAIT = 45                    # steps (3 s) on it with nothing happening, then step off
+CHEST_OFF = 2 * S.TILE             # this far, the next touch is a new one
+CHEST_BACK = 90                    # steps to get that far, then walk in again anyway
+PUSH_MOVED = 10.0         # world units that count as having moved (a step's walk is about 8)
 BOMB_TRIES = 3            # presses that drop no bomb before giving up on it
 BOMB_WAIT = 8             # steps for a pressed bomb to show up
 BOMB_SETTLE = 6           # steps after the blast before judging it (rocks, doors, drops)
@@ -378,9 +388,18 @@ class _RoomState:
     approach_fails: int = 0             # approaches in a row that hurt nothing
     approach_at: tuple[float, float] | None = None      # the enemy approached
     approach_spot: tuple[float, float] | None = None    # where to shoot it from
+    low_hp: float | None = None         # lowest total enemy health so far (C37)
+    low_at: int = 0                     # step of the last new low
+    low_kinds: set[tuple[int, int]] = field(default_factory=set)    # (type, var) counted in it
+    focus: tuple[int, int, float, float, int] | None = None     # (type, var, x, y, of its kind)
     puzzle_fails: int = 0               # tries at reaching the plate that got nowhere
     ignored: set[tuple[int, int, int]] = field(default_factory=set)   # pickups (var, col, row)
     pickup: tuple[int, int, int] | None = None   # the one being walked to
+    on_chest: int | None = None         # the step he got onto the big chest
+    off_chest: int | None = None        # ... or began to step off it again
+    chosen: Pickup | None = None        # ... as last seen: kept until taken or given up
+    # Walking at a pickup: (it, where he was when he last moved, steps since)
+    pushing: tuple[tuple[int, int, int], tuple[float, float], int] | None = None
     crossing: tuple[int, int, int] | None = None   # the one spikes are being crossed for
     dodges: int = 0                     # steps dodged in this room
     bomb: _BombJob | None = None
@@ -434,6 +453,8 @@ class RoomController:
         self.shopping = None if use is None else Shopping(self.policy, self.values)
         self.rooms = None if use is None else Rooms(use=use.rules)
         self.beds: set[tuple[int, int]] = set()      # (stage, room) slept in this run
+        # (stage, room, var, col, row) of pickups he walked at and couldn't get to
+        self.unreachable: set[tuple[int, int, int, int, int]] = set()
         self.rng = random.Random(seed)
         self.counts: Counter = Counter()     # stuck, door_failed, wait_timeout, ...
         self.touched_items: set[int] = set()  # collectibles touched this run (active swaps)
@@ -451,6 +472,7 @@ class RoomController:
         self.touched_items.clear()
         self.touched_blind.clear()
         self.beds.clear()
+        self.unreachable.clear()
         self.touched_swaps.clear()
         self.state = _RoomState(-1, 0)
         self.nav.reset()
@@ -487,6 +509,8 @@ class RoomController:
         st = self.state
         if world.room_id != st.room_id:
             st = self.state = _RoomState(world.room_id, step)
+            st.ignored = {u[2:] for u in self.unreachable
+                          if u[:2] == (world.stage, world.room_id)}
             self.nav.reset()
             self.combat.reset()
             self.dodger.reset()
@@ -506,7 +530,27 @@ class RoomController:
             self._dodge(world, goal, out)
         if out.tier == "low" or out.mode in ("approach", "stuck"):
             self._keep_off(world, goal, out)
+        if out.mode == "cleanup":
+            self._push(world, out)
         return out
+
+    def _push(self, world: World, out: RoomOutput) -> None:
+        """Give up a pickup he walks at without getting anywhere: across a pit, behind a
+        pedestal. For the whole floor: he'd only push at it again on the next visit. Steps
+        with no move (a wait), or steered around something, don't count."""
+        st, p = self.state, world.player
+        if (st.pickup is None or not out.move or out.wanted is not None
+                or world.stats.get("holding")):
+            return
+        was = st.pushing
+        if was is None or was[0] != st.pickup or math.dist(was[1], (p.x, p.y)) > PUSH_MOVED:
+            st.pushing = st.pickup, (p.x, p.y), 0
+            return
+        st.pushing = st.pickup, was[1], was[2] + 1
+        if was[2] + 1 >= PUSH_GIVE_UP:
+            st.ignored.add(st.pickup)
+            self.unreachable.add((world.stage, world.room_id, *st.pickup))
+            self.counts["pickup_unreachable"] += 1
 
     def _keep_off(self, world: World, goal: Goal, out: RoomOutput) -> None:
         """While he fights, keep him off what costs something to touch, whoever fights."""
@@ -643,7 +687,8 @@ class RoomController:
             spins = reroll[0] == "item" and reroll[1][0] in use.rules.actives["spindown"]
             due[reroll[0]] = (reroll[1], "spin" if spins else "reroll")
         options = use.menu(world, fighting, step, self.state.breach is not None, goal.to_boss,
-                           swap=not fighting and self._other_card_here(world))
+                           swap=not fighting and self._other_card_here(world),
+                           trapped=self.rooms.trapped(world))
         if options:
             s = world.stats
             state = {"room": world.room_id, "type": world.room_type, "clear": world.room_clear,
@@ -917,6 +962,9 @@ class RoomController:
         st = self.state
         move, shoot = self.combat.act(world)
         p = world.player
+        focused = self._focus(world, step, move, shoot)
+        if focused is not None:
+            return focused
         hp = sum(e.hp for e in world.threats)   # damage to anything, guarded or not
         if st.dry_since is None or not world.targets or hp < st.last_hp - 0.5:
             st.dry_since = step
@@ -948,11 +996,83 @@ class RoomController:
             return self._approach(world, step, move, shoot)
         return RoomOutput(move, shoot, "combat", "low")
 
-    def _approach(self, world: World, step: int, move: int, shoot: int) -> RoomOutput:
+    def _no_progress(self, world: World, step: int) -> bool:
+        """No new low of the enemies' total health for NO_PROGRESS steps.
+
+        Any damage resets the stall watchdogs, and Boils grow back: a fight can go on for
+        4 minutes without getting anywhere. The total counts burrowed enemies too (or going
+        under would look like damage). A kind not seen before adds its health to the low: a
+        second wave, what an enemy splits into.
+        """
+        st = self.state
+        enemies = [e for e in world.enemies if e.type not in UNHURTABLE]
+        total = sum(e.hp for e in enemies)
+        new = sum(e.hp for e in enemies if (e.type, e.var) not in st.low_kinds)
+        st.low_kinds.update((e.type, e.var) for e in enemies)
+        if st.low_hp is None or total == 0:
+            st.low_hp, st.low_at = total, step
+        elif new:
+            st.low_hp, st.low_at = min(st.low_hp + new, total), step
+        elif total < st.low_hp - 0.5:
+            st.low_hp, st.low_at = total, step
+        return step - st.low_at > NO_PROGRESS
+
+    def _focus(self, world: World, step: int, move: int, shoot: int) -> RoomOutput | None:
+        """A fight that gets nowhere: APPROACH one enemy, and no other until it dies.
+
+        "It dies": there is one fewer of its kind. The mod sends no id, so it is followed as
+        the nearest of its kind to where it last was. Another NO_PROGRESS steps without a
+        new low and another enemy is picked. None: fight as usual.
+
+        Never with a boss there: there is nothing to choose between, and the scripted approach
+        would stand in for the fighter until it died (COMBAT_DRY covers "nothing hurt").
+        """
+        st = self.state
+        if any(e.boss for e in world.enemies):
+            st.low_hp = None                          # the 30 s start when no boss is left
+            return None if st.focus is None else self._unfocus(step)
+        stuck = self._no_progress(world, step)
+        if st.focus is not None:
+            kind, (x, y), count = st.focus[:2], st.focus[2:4], st.focus[4]
+            same = [e for e in world.enemies if (e.type, e.var) == kind]
+            if len(same) < count:                     # dead
+                return self._unfocus(step)
+            target = min(same, key=lambda e: math.hypot(e.x - x, e.y - y))
+            st.focus = (*kind, target.x, target.y, len(same))
+        if stuck and world.targets:
+            others = world.targets
+            if st.focus is not None:                  # that one can't be killed: another
+                others = [e for e in others if e != target]
+                if not others:                        # no other: the usual fight for a while
+                    return self._unfocus(step)
+            grid, p = world.grid, world.player
+            field = distance_field(avoid_spikes(grid, self._cost(world)), grid.tile_of(p.x, p.y))
+            spot = firing_spot(world, field, others)          # the quickest to get a shot at
+            target = spot[0] if spot else min(others, key=lambda e: walk_dist(grid, field, e))
+            count = sum((e.type, e.var) == (target.type, target.var) for e in world.enemies)
+            st.focus = (target.type, target.var, target.x, target.y, count)
+            st.low_at, st.approach_fails = step, 0
+            st.approach_spot, self.nav.goal = None, None
+            self.counts["no_progress"] += 1
+        if st.focus is None or not (target.active and target.tangible and target.vulnerable):
+            return None                               # burrowed, shut: the usual fight
+        st.stall, st.dry_since, st.approach_until = None, step, -1      # theirs start after
+        return self._approach(world, step, move, shoot, target)
+
+    def _unfocus(self, step: int) -> None:
+        """Back to the usual fight, with its watchdogs and the 30 s started afresh."""
+        st = self.state
+        st.focus = st.stall = st.approach_spot = None
+        st.approach_until, st.dry_since, st.low_at = -1, step, step
+
+    def _approach(self, world: World, step: int, move: int, shoot: int,
+                  only: Enemy | None = None) -> RoomOutput:
         grid, p, st = world.grid, world.player, self.state
         cost = self._cost(world)
         field = distance_field(avoid_spikes(grid, cost), grid.tile_of(p.x, p.y))
         enemies = world.targets or [e for e in world.threats if e.type not in UNHURTABLE]
+        if only is not None:                  # it can be hurt, so there are targets
+            enemies = [only]
         if not enemies:
             return RoomOutput(move, shoot, "combat", "low")
         if st.approach_fails <= APPROACH_TRIES:
@@ -1051,6 +1171,7 @@ class RoomController:
         held_known = "trinket0" in stats
         holes = () if self.shopping is None else [
             *grid.tiles_of_type(GRID_TRAPDOOR), *(grid.tile_of(*at) for at in world.lights)]
+        no_coins = unsafe(world, stats)
         wanted = []
         for pk in world.pickups:
             col, row = grid.tile_of(pk.x, pk.y)
@@ -1059,6 +1180,8 @@ class RoomController:
                      else self._tired(world) if pk.var == PICKUP_BED
                      else self.policy.wants(pk, stats, hearts))
             if (pk.var, col, row) in st.ignored or not wants:
+                continue
+            if no_coins and pk.var == PICKUP_COIN and pk.price == 0:
                 continue
             if (col, row) in holes:
                 continue                         # he gets it on the way down
@@ -1090,7 +1213,19 @@ class RoomController:
         if not wanted:
             return None
         st.cleanup += 1
-        dist, pk, tile, over_spikes = min(wanted, key=lambda w: w[0])
+        # Stick to the one he set out for: with two at the same distance, each step towards one
+        # made the other nearer (80K2 79VR: 450 steps left and right). It may be sliding.
+        was = st.chosen
+
+        def moved(w) -> float:                  # from where the chosen one was last seen
+            return math.dist((was.x, was.y), (w[1].x, w[1].y))
+
+        same = [] if was is None else [
+            w for w in wanted
+            if (w[1].var, w[1].sub) == (was.var, was.sub) and moved(w) < S.TILE]
+        dist, pk, tile, over_spikes = (min(same, key=moved) if same
+                                       else min(wanted, key=lambda w: w[0]))
+        st.chosen = pk
         st.pickup = (pk.var, *tile)
         st.crossing = st.pickup if over_spikes else None
         if pk == buy and dist < PICKUP_REACH and not stats.get("holding"):
@@ -1100,6 +1235,9 @@ class RoomController:
                 st.ignored.add(st.pickup)
                 self.counts["buy_failed"] += 1
                 self.decider.outcome("offer", "buy_failed")
+        # Standing on what he buys or sleeps in has its own limit.
+        if pk == buy and dist < PICKUP_REACH or pk.var == PICKUP_BED and dist < BED_REACH:
+            st.pushing = None
         if pk.var == PICKUP_BED and dist < BED_REACH:
             st.bed_steps += 1
             if st.bed_steps > BED_WAIT:              # it works once, and doesn't show it
@@ -1126,6 +1264,11 @@ class RoomController:
         if out.event in ("no_path", "stuck"):
             st.ignored.add((pk.var, *tile))
         return out
+
+    def _forget_unreachable(self, world: World) -> None:
+        self.state.ignored.clear()
+        self.unreachable -= {u for u in self.unreachable
+                             if u[:2] == (world.stage, world.room_id)}
 
     def _tired(self, world: World) -> bool:
         return (self.rooms is not None and (world.stage, world.room_id) not in self.beds
@@ -1217,8 +1360,35 @@ class RoomController:
             cost[tile[1], tile[0]] = 1.0
             return self._navigate(world, cost, tile, step, "navigate")
         if goal.kind == "tile" and goal.tile is not None:
+            chest = world.big_chest
+            if chest is not None and goal.tile == world.grid.tile_of(chest.x, chest.y):
+                away = self._off_the_chest(world, cost, chest, step)
+                if away is not None:
+                    return self._navigate(world, cost, away, step, "navigate")
             return self._navigate(world, cost, goal.tile, step, "navigate")
         return RoomOutput(0, 0, "idle", "mid")
+
+    def _off_the_chest(self, world: World, cost: np.ndarray, chest: Pickup,
+                       step: int) -> tuple[int, int] | None:
+        """Where to step while the big chest he stood on did nothing; None: walk into it."""
+        st, p, grid = self.state, world.player, world.grid
+        d = p.dist(chest.x, chest.y)
+        if st.off_chest is not None and (d >= CHEST_OFF or step - st.off_chest > CHEST_BACK):
+            st.on_chest = st.off_chest = None
+        if st.off_chest is None:
+            if d >= CHEST_ON:
+                return None
+            if st.on_chest is None:
+                st.on_chest = step
+            if step - st.on_chest <= CHEST_WAIT:
+                return None
+            st.off_chest = step
+            self.counts["chest_retry"] += 1
+        # The nearest open tile far enough from it (a hole beside it has no finite cost).
+        spots = [(math.dist(grid.center(c, r), (p.x, p.y)), (c, r))
+                 for r, c in np.argwhere(cost < INF).tolist()
+                 if math.dist(grid.center(c, r), (chest.x, chest.y)) >= CHEST_OFF + S.TILE / 2]
+        return min(spots)[1] if spots else None
 
     def _open(self, world: World, cost: np.ndarray, goal: Goal, step: int,
               spent: int) -> RoomOutput:
@@ -1243,7 +1413,7 @@ class RoomController:
         """Push into the key block `goal.aim` from `goal.tile` until it is gone."""
         grid, p = world.grid, world.player
         if grid.walkable(*goal.aim):
-            self.state.ignored.clear()               # what was out of reach may not be now
+            self._forget_unreachable(world)          # what was out of reach may not be now
             return RoomOutput(0, 0, "open", "mid", "unlock_done")
         if grid.tile_of(p.x, p.y) != goal.tile:
             out = self._navigate(world, cost, goal.tile, step, "open", allow_spikes=False)
@@ -1322,7 +1492,7 @@ class RoomController:
         if st.bomb is None or st.bomb.pressed is None:
             if astar(avoid_spikes(grid, cost), grid.tile_of(p.x, p.y), goal.tile) is not None:
                 st.bomb = st.breach = None
-                st.ignored.clear()                   # it was out of reach until now
+                self._forget_unreachable(world)      # it was out of reach until now
                 return RoomOutput(0, 0, "bomb", "mid", "reach_done")
             if spent > goal.spend or spent == goal.spend > 0:
                 return RoomOutput(0, 0, "bomb", "mid", "reach_failed")

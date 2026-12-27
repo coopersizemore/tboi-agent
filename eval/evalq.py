@@ -33,8 +33,9 @@ state/<id>.json, runner.json, runner-2.json... (only the runner writes them), se
 verdicts/.
 
 The runner reads protocols.toml again before it takes a job. A job keeps what it started with,
-also when it goes on after an interruption; a restarted runner has only the file, so it goes on
-by what that says then. A file that can't be used is logged and the last good one stays.
+also when it goes on after an interruption: its state records its protocol, so a restarted runner
+has that too (a job half-played before this was recorded goes on by the file). It is judged by it
+as well. A file that can't be used is logged and the last good one stays.
 """
 
 from __future__ import annotations
@@ -140,6 +141,7 @@ class Store:
     def __init__(self, home: Path = HOME, root: Path = ROOT, conf: dict | None = None) -> None:
         self.home, self.root = home, root
         self.path = None if conf else PROTOCOLS            # a conf that was given stays
+        self._stamp = stamp(self.path)                     # of the file `conf` is from
         self.conf = conf or protocols(self.path)
         self._unusable = ""
         self.started: dict[str, dict] = {}                 # job id -> the conf it started with
@@ -164,13 +166,37 @@ class Store:
         self.conf = conf
         return f"{self.path.name} changed: the next job goes by the new one"
 
+    def refresh(self) -> str:
+        """`reload`, but only if the file was written since it was last taken up: cheap enough
+        for every request of the dashboard, which may make several at once."""
+        with self.lock:
+            now = stamp(self.path)
+            if self.path is None or (now is not None and now == self._stamp):
+                return ""
+            news = self.reload()
+            if not self._unusable:           # else looked at again: it may be half written
+                self._stamp = now
+            return news
+
     def for_job(self, job: dict) -> Store:
         """This store with the conf the job is played by: the one it started with if it has
-        results already, else the current one. Only known as long as this process runs."""
+        results already, else the current one. The job's own protocol is noted in `job`, for
+        the caller to save: after a restart only that is left of what it started with."""
         view = copy.copy(self)
         if job["done"]:
-            view.conf = self.started.get(job["id"], self.conf)
+            view.conf = self.started[job["id"]] if job["id"] in self.started \
+                else self.as_played(job).conf
         self.started[job["id"]] = view.conf
+        job["as_started"] = view.conf["protocol"][job["protocol"]]
+        return view
+
+    def as_played(self, job: dict) -> Store:
+        """This store with the job's protocol as its state records it, if it does."""
+        if not job.get("as_started"):
+            return self
+        view = copy.copy(self)
+        view.conf = self.conf | {"protocol": self.conf["protocol"]
+                                 | {job["protocol"]: job["as_started"]}}
         return view
 
     # ------------------------------------------------------------ jobs
@@ -192,7 +218,7 @@ class Store:
 
     def save_state(self, job: dict) -> None:
         keys = ("status", "done", "results", "seconds", "started", "ended", "reason", "verdicts",
-                "tries", "pid", "early", "game", "beside")
+                "tries", "pid", "early", "game", "beside", "as_started")
         write_json(self.home / "state" / f"{job['id']}.json", {k: job[k] for k in keys if k in job})
 
     def edit(self, jid: str, **changes) -> None:
@@ -365,6 +391,15 @@ class Store:
 
     def verdicts(self, jid: str) -> dict:
         return read_json(self.home / "verdicts" / f"{Path(jid).name}.json", {})
+
+
+def stamp(path: Path | None) -> tuple[int, int] | None:
+    """Tells one writing of a file from another. None: no file to look at."""
+    try:
+        s = path.stat() if path else None
+    except OSError:
+        return None
+    return s and (s.st_mtime_ns, s.st_size)
 
 
 def knows(code: Path, flag: str) -> bool:
@@ -634,8 +669,8 @@ class Runner:
             if job is None or closed:
                 return True
             job |= {"status": "running", "pid": 0, "reason": "", "game": self.game}
-            self.store.save_state(job)
             shared, self.store = self.store, self.store.for_job(job)
+            self.store.save_state(job)
         self.playing = True
         try:
             self.play(job)
@@ -950,6 +985,8 @@ class Runner:
                     self.judge(j, self.protocol(j))
 
     def judge(self, job: dict, p: dict) -> None:
+        store = self.store.as_played(job)       # also long after, or while another job plays
+        p = job.get("as_started") or p
         cand = [self.store.root / d for d in job["results"]]
         out, text = {}, [f"# {p['title']}: {job['name']}", ""]
         if job.get("beside"):
@@ -957,7 +994,7 @@ class Runner:
                      "results isn't checked yet).", ""]
         limit = max((float(x) for n, x in p.get("looks", []) if n <= job["done"]), default=V.ALPHA)
         for name in job["against"]:
-            base = self.store.baseline(name, job)
+            base = store.baseline(name, job)
             if not base:
                 continue
             try:

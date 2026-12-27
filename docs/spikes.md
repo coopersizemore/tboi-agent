@@ -817,3 +817,12 @@ First 20,000 decisions each of two endless runs of 12-25 (v25 and v27, hard), fi
 - Holds of 70 updates or more, per minute of fight, if pauses up to this many decisions are bridged: 0: 2.0 / 3.1; 1: 5.2 / 6.3; 2: 6.5 / 7.6; 4: 8.0 / 8.0; 8: 7.1 / 8.0. So a rule that only lets go has little to let go of; `agent/release.py` also holds fire through pauses of up to 4.
 - **He rarely has such an item.** In the 6 endless runs with the strategy layer of 12-25 (213,000 decisions logged so far), he never held Maw of the Void, Montezuma's Revenge or Lil Brimstone.
 - Not known: whether a pause of one decision really loses the charge in the game. `tools/charge_spike.py` tests it.
+
+## The Frail's beams and the beam reflex (T19, 2026-12-26)
+
+Five logged fights of 12-24, 20 beams, 27 hits. The logged fighter was replayed closed loop, with a turn rate fitted to the same beams: without the reflex it gives the logged totals (19 of 20 beams touch him, 27 hits), though not every hit's timing. With `--beams`: 18 beams, 24 hits. Five fights are too few to call that a difference.
+
+- **Short beams, in pairs** (12 beams, 11 hits): state 10, on for about 28 updates, no turning, the second one 50 updates after the first. The charge shows 48 or more updates ahead. Every hit landed as the beam appeared.
+- **Long beams** (8 beams, 16 hits): state 8, charge 28 updates ahead (animation from 40), on for about 75 updates, turning towards him. Hits repeat about every 31 updates.
+- **Why the reflex doesn't help:** `pin/2` is not among its charge triggers (`BEAM_EMITTERS`, `CHARGE` in `agent/beams.py`), so it only reacts once the beam is there, and it takes a turning beam for a line that stays put.
+- **Smallest missing piece:** a charge trigger for The Frail with the line aimed at him, not along an axis. The aim looked settled about 28 updates ahead (long) and 16 (short). The repeat hits also need the turn to be foreseen. Untested.

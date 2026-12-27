@@ -831,3 +831,48 @@ def test_friendly_chargers_do_not_keep_him_in_a_cleared_room():
     w = world_of(npcs=[friend, npc(4, 4)], room={"clear": False})
     assert [e.type for e in w.targets] == [10]
     assert world_of(npcs=[npc(4, 4, eflags=S.ENTITY_FLAG_CHARM)]).targets
+
+
+# --------------------------------------------------------------- C35, C36: which pickup, how long
+
+def test_keeps_the_pickup_he_set_out_for():
+    """80K2 79VR, stage 2 boss room: a heart and an item at about the same distance, and each
+    step towards one made the other nearer: 450 steps left and right."""
+    coin = {"var": 20, "sub": 1, "price": 0}
+    left, right = at(4, 4), at(10, 4)
+    both = [{**coin, "x": left["x"], "y": left["y"]}, {**coin, "x": right["x"], "y": right["y"]}]
+    rc = RoomController()
+
+    def act(col, step, pickups=both):
+        w = world_of(**clear_room(player=at(col, 4), pickups=pickups))
+        return S.MOVE_VEC[rc.act(w, Goal(), step=step).move][0]
+
+    first = act(6.9, 1)
+    assert first < 0                                     # the nearer one, on the left
+    assert [act(col, i) < 0 for i, col in enumerate((7.1, 6.9, 7.1), 2)] == [True] * 3
+    slid = [{**both[0], "x": both[0]["x"] + 8}, both[1]]
+    assert act(7.1, 5, slid) < 0                         # the same one, sliding
+    rc.state.ignored.add((20, 4, 4))                     # given up
+    assert act(6.9, 6) > 0                               # the next one
+
+
+def test_gives_up_on_a_pickup_he_cannot_get_to():
+    """Y796 7W6Q: 450 steps of walking at a coin across a pit, on each of three visits."""
+    x, y = tile_center(11, 4)
+    coin = {"x": x, "y": y, "var": 20, "sub": 1, "price": 0}
+    rc = RoomController()
+
+    def act(step, col=10.1, idx=71, **player):
+        w = world_of(**clear_room(player=at(col, 4, **player), pickups=[coin],
+                                  room={"clear": True, "idx": idx}))
+        return rc.act(w, Goal(), step=step).mode
+
+    # A dodge or an enemy stops him for a while, then he gets on: not the same thing.
+    assert {act(i, col=8) for i in range(1, 41)} == {"cleanup"}
+    assert {act(i, col=9) for i in range(41, 81)} == {"cleanup"}
+    modes = [act(i) for i in range(81, 141)]             # not moving any more
+    assert modes[:45] == ["cleanup"] * 45 and modes[-1] == "idle"
+    assert act(141, col=3, idx=72) == "cleanup"          # another room's coin
+    assert act(142) == "idle"                            # back: still given up
+    rc.reset_run()
+    assert act(143) == "cleanup"

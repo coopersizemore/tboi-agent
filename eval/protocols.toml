@@ -90,6 +90,11 @@ steps = ["smoke", "gauntlet", "endless"]
 
 # The first is the policy to beat (and whose seeds the endless runs replay). Results of jobs
 # the queue has played are found by themselves; `results` lists the older ones.
+# The default since 12-27 (user's decision). v25 and v22 stay, to compare with.
+[[fighter]]
+id = "v28"
+policy = "runs/ppo-v28-600m/best.npz"
+
 [[fighter]]
 id = "v25"
 policy = "runs/ppo-v25-1200m/best.npz"
