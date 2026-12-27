@@ -65,7 +65,7 @@ An eval's size and stopping rule are fixed before it starts (`eval/protocols.tom
 
 | What | Since | Then |
 |---|---|---|
-| Endless, strategy layer on, all on `6e7e540` (75 runs each). Mean stage: v25 6.27 (done), v28 6.93 (p = 0.085 against v25, limit 0.045) and v27 6.77 (p = 0.251): both **no clear difference**, the user made v28 the default anyway (12-27). Games 2 and 3 idle since 12-27 13:40; asked the user about a baseline run on newer code under an eval type of its own. v22 (the missing baseline, game 1) about 07:00 on 12-28. `--weigh-explore` stays off (S31) | 12-25 23:42; v22 12-27 09:17 | Verdicts against v22 once its run is in. Don't queue a v25 or v28 endless run on newer code before then: it would be pooled into the finished one (same `since`). Restart the runner before queueing anything: it started before v28 was a fighter. Room checks and gauntlets so far: v27 1.38 hits, 4.92 of 8 rooms (**clearly better** than v25 and v22 on the gauntlet); v28 1.40, 4.70 (no clear difference); v25 1.57, 4.10 |
+| Nothing queued. The user stopped v22's endless run on 12-27 about 15:00 (18 of 75) and wants to do other things before any long eval. Finished, all on `6e7e540`: mean stage v25 6.27, v27 6.77, v28 6.93 | 12-27 15:00 | The charge-items session merges its branch and measures in one game. Later, when the user says: move the endless `since` past the merge, then v28, v25 and v22 on the same code, one per game. Restart the runner first: it started before v28 was a fighter |
 
 `mod-next` is merged into `main` (`9184f9b`, mod 0.4.2 in all games). Nobody watches the queue unless a session runs `/oversee`; the runner goes on by itself.
 
