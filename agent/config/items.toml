@@ -46,6 +46,7 @@ blocklist = [
   316,  # CURSED_EYE: charge shot, teleports when hit mid-charge
   329,  # LUDOVICO_TECHNIQUE: steered tear
   358,  # THE_WIZ: diagonal tears
+  371,  # CURSE_OF_THE_TOWER: every hit drops six troll bombs around him (user, 2026-12-27)
   378,  # NUMBER_TWO: No. 2 (judged bad for the bot, 2026-12-21)
   394,  # MARKED: target reticle
   395,  # TECH_X: charge shot
