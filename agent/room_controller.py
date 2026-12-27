@@ -141,6 +141,12 @@ DODGE_LIMIT = 300         # steps (20 s) of dodging per room before walking on t
 DODGE_GIVE_UP = 45        # steps (3 s) of dodging on the way to one pickup before leaving it
 PICKUP_REACH = 24.0       # world units: close enough that the pickup was collected
 PUSH_GIVE_UP = 45         # steps (3 s) of walking at a pickup without moving: can't reach it
+# The big chest (C39). After Isaac and ???, a touch as it appears does nothing for as long as he
+# stays on it: only a new one opens it. Seen in the game 12-27.
+CHEST_ON = 30.0                    # this near, he is touching it
+CHEST_WAIT = 45                    # steps (3 s) on it with nothing happening, then step off
+CHEST_OFF = 2 * S.TILE             # this far, the next touch is a new one
+CHEST_BACK = 90                    # steps to get that far, then walk in again anyway
 PUSH_MOVED = 10.0         # world units that count as having moved (a step's walk is about 8)
 BOMB_TRIES = 3            # presses that drop no bomb before giving up on it
 BOMB_WAIT = 8             # steps for a pressed bomb to show up
@@ -389,6 +395,8 @@ class _RoomState:
     puzzle_fails: int = 0               # tries at reaching the plate that got nowhere
     ignored: set[tuple[int, int, int]] = field(default_factory=set)   # pickups (var, col, row)
     pickup: tuple[int, int, int] | None = None   # the one being walked to
+    on_chest: int | None = None         # the step he got onto the big chest
+    off_chest: int | None = None        # ... or began to step off it again
     chosen: Pickup | None = None        # ... as last seen: kept until taken or given up
     # Walking at a pickup: (it, where he was when he last moved, steps since)
     pushing: tuple[tuple[int, int, int], tuple[float, float], int] | None = None
@@ -1352,8 +1360,35 @@ class RoomController:
             cost[tile[1], tile[0]] = 1.0
             return self._navigate(world, cost, tile, step, "navigate")
         if goal.kind == "tile" and goal.tile is not None:
+            chest = world.big_chest
+            if chest is not None and goal.tile == world.grid.tile_of(chest.x, chest.y):
+                away = self._off_the_chest(world, cost, chest, step)
+                if away is not None:
+                    return self._navigate(world, cost, away, step, "navigate")
             return self._navigate(world, cost, goal.tile, step, "navigate")
         return RoomOutput(0, 0, "idle", "mid")
+
+    def _off_the_chest(self, world: World, cost: np.ndarray, chest: Pickup,
+                       step: int) -> tuple[int, int] | None:
+        """Where to step while the big chest he stood on did nothing; None: walk into it."""
+        st, p, grid = self.state, world.player, world.grid
+        d = p.dist(chest.x, chest.y)
+        if st.off_chest is not None and (d >= CHEST_OFF or step - st.off_chest > CHEST_BACK):
+            st.on_chest = st.off_chest = None
+        if st.off_chest is None:
+            if d >= CHEST_ON:
+                return None
+            if st.on_chest is None:
+                st.on_chest = step
+            if step - st.on_chest <= CHEST_WAIT:
+                return None
+            st.off_chest = step
+            self.counts["chest_retry"] += 1
+        # The nearest open tile far enough from it (a hole beside it has no finite cost).
+        spots = [(math.dist(grid.center(c, r), (p.x, p.y)), (c, r))
+                 for r, c in np.argwhere(cost < INF).tolist()
+                 if math.dist(grid.center(c, r), (chest.x, chest.y)) >= CHEST_OFF + S.TILE / 2]
+        return min(spots)[1] if spots else None
 
     def _open(self, world: World, cost: np.ndarray, goal: Goal, step: int,
               spent: int) -> RoomOutput:

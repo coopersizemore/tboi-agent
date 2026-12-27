@@ -548,6 +548,24 @@ def test_walks_into_the_big_chest(abilities):
     assert steps < 300
 
 
+@pytest.mark.parametrize("start", [(4, 5), (9, 3)])      # walking up, or under it as it spawns
+def test_steps_off_a_big_chest_that_ignored_him_and_walks_in_again(start):
+    """After Isaac and ??? a chest touched as it appears does nothing, however long he stands
+    on it: only a new touch opens it (C39; 31 of 204 runs, reproduced in the game 12-27)."""
+    chest = pickup(9, 3, 340, 0)
+    sim = Sim(obs(room_={"type": 5}, stage=11, doors=[door(0, 20)], pickups=[chest]), {}, start)
+    act = agent_act(AgentController("play"))
+    touches = [False]
+
+    def opened():
+        on = math.dist((sim.x, sim.y), (chest["x"], chest["y"])) < 30
+        if on != touches[-1]:
+            touches.append(on)
+        return touches.count(True) == 2
+
+    assert play(sim, act, 300, opened) < 300
+
+
 def test_takes_the_big_chest_over_the_void_portal():
     """From the Cathedral and Sheol on, a hole beside the chest leads to the Void."""
     agent = AgentController("play")
