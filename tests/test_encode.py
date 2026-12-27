@@ -218,6 +218,13 @@ def test_exploders_are_told_by_type_and_variant():
     assert e[:4, EF["explodes_on_death"]].tolist() == [1, 1, 0, 0]
 
 
+def test_poison_mind_black_maw_and_black_bony_explode():
+    raw = raw_obs(npcs=[npc(8, 4, type=301), npc(9, 4, type=225), npc(10, 4, type=277),
+                        npc(11, 4, type=227, var=1)])     # another bony: doesn't
+    e = enc(raw)[0]["enemies"]
+    assert e[:4, EF["explodes_on_death"]].tolist() == [1, 1, 1, 0]
+
+
 def test_v5_charmed_and_friendly_npcs_are_not_enemies():
     raw = raw_obs(npcs=[npc(8, 4, eflags=S.ENTITY_FLAG_FRIENDLY | 4),
                         npc(9, 4, eflags=S.ENTITY_FLAG_CHARM),

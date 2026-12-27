@@ -248,6 +248,10 @@ EXPLODING_ENEMIES = (
     (55, 1), (55, 2),      # Leech variants (Kamikaze, Holy): 55/55, 15/15
     (16, 2),               # Mulliboom: 40/40
     (250, 0),              # Ticking Spider: 56/56
+    # Added 2026-12-27 (C40), from 129 sessions:
+    (301, 0),              # Poison Mind: 170/176
+    (225, 0),              # Black Maw: 20/22
+    (277, 0),              # Black Bony: 175/185 (227.1 is another enemy)
 )
 
 # Enemies that charge a beam along the axis (row or column) nearest the player when the charge
