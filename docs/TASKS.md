@@ -65,7 +65,7 @@ An eval's size and stopping rule are fixed before it starts (`eval/protocols.tom
 
 | What | Since | Then |
 |---|---|---|
-| Nothing queued. The user stopped v22's endless run on 12-27 about 15:00 (18 of 75) and wants to do other things before any long eval. Finished, all on `6e7e540`: mean stage v25 6.27, v27 6.77, v28 6.93 | 12-27 15:00 | The charge-items session merges its branch and measures in one game. Later, when the user says: move the endless `since` past the merge, then v28, v25 and v22 on the same code, one per game. Restart the runner first: it started before v28 was a fighter |
+| Nothing queued. The user stopped v22's endless run on 12-27 about 15:00 (18 of 75) and wants to do other things before any long eval. Finished, all on `6e7e540`: mean stage v25 6.27, v27 6.77, v28 6.93 | 12-27 15:00 | `charge-items` is merged (`a38db1c`, mod 0.4.3, raw fields only; `--release` is opt-in) and measured. Later, when the user says: move the endless `since` past the merge, then v28, v25 and v22 on the same code, one per game. Restart the runner first: it started before v28 was a fighter |
 
 `mod-next` is merged into `main` (`9184f9b`, mod 0.4.2 in all games). Nobody watches the queue unless a session runs `/oversee`; the runner goes on by itself.
 
