@@ -91,7 +91,6 @@ FINISHED = ("eval finished: type `quit`", "room eval finished: type `quit`")
 OPEN = ("queued", "running")
 GPU = "gpu"                    # the lane of training and sim comparisons
 BOT = ("agent", "bridge", "mod", "eval/run_eval.py", "eval/run_rooms.py")   # what a release is of
-GPU_STATE = ("policy", "run", "runs", "left", "continued", "resumed")     # of eval/gpu.py's jobs
 SHOWN = 8                      # ended jobs that `status` lists
 RELEASE_DAYS = 2.0             # changes to the bot that wait longer than this are worth a release
 
@@ -304,8 +303,7 @@ class Store:
 
     def save_state(self, job: dict) -> None:
         keys = ("status", "done", "results", "seconds", "started", "ended", "reason", "verdicts",
-                "tries", "pid", "early", "game", "beside", "as_started", "looked", "filling",
-                *GPU_STATE)
+                "tries", "pid", "early", "game", "beside", "as_started", "looked", "filling")
         write_json(self.home / "state" / f"{job['id']}.json", {k: job[k] for k in keys if k in job})
 
     def edit(self, jid: str, **changes) -> None:
@@ -1430,11 +1428,15 @@ def run_all(store: Store) -> None:
                 time.sleep(60)
     for r in players[1:]:
         threading.Thread(target=keep_going, args=(r,), daemon=True).start()
+    from eval import gpu  # it uses this module
+    lane = gpu.Gpu(store, store.root)
+    threading.Thread(target=gpu.run, args=(lane,), daemon=True).start()
     try:
         players[0].run()
     finally:
         for r in players[1:]:
             r.beat("stopped", force=True)
+        lane.beat("stopped")
 
 
 def commit_file(root: Path, paths: list[str], message: str) -> None:

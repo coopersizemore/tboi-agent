@@ -541,6 +541,67 @@ class Gpu:
         self.close(job, "done")
 
 
+def start_recipes(store: Store, root: Path = ROOT) -> list[str]:
+    """Queues every approved recipe whose batch is complete. Returns the new jobs' ids."""
+    conf = recipes(root / "train" / "recipes.toml")
+    known = {j["recipe"]["id"] for j in store.jobs() if j.get("kind") == "train"}
+    return [store.add_training(x)["id"] for i, x in conf["recipe"].items()
+            if i not in known and not due(x, conf["batch"], root=root)]
+
+
+def queue_checks(lane: Gpu, job: dict) -> None:
+    """What training made goes through `candidate`: the sim first, on the code it trained on."""
+    first = lane.record(job)["segments"][0].get("init", "")
+    try:
+        lane.store.add("candidate", job["policy"], commit=job["commit"], init=first)
+    except (ValueError, KeyError) as e:
+        lane.store.tell(f"{job['name']} is trained, but its checks aren't queued: {e}",
+                        decide=True)
+    else:
+        lane.store.tell(f"{job['name']} is trained; its checks are queued.")
+
+
+def run(lane: Gpu, once: bool = False) -> None:
+    """The lane's loop, in the runner."""
+    lane.on_trained = lambda job: queue_checks(lane, job)
+    said, looked = "", 0.0
+    lane.recover()
+    while True:
+        try:
+            if time.time() - looked > 60:
+                looked = time.time()
+                try:
+                    for jid in start_recipes(lane.store, lane.root):
+                        lane.say(f"{jid} queued: its recipe is approved and complete")
+                    said = ""
+                except (OSError, ValueError) as e:       # half written, or a mistake in it
+                    if str(e) != said:
+                        said = str(e)
+                        lane.say(f"can't use recipes.toml: {e}")
+            busy = lane.turn()
+        except Exception as e:                           # as for the games: not the end of it
+            lane.say(f"stopped, trying again in a minute: {e!r}")
+            time.sleep(60)
+            continue
+        if once and not busy:
+            return
+        if not busy:
+            time.sleep(lane.poll)
+
+
+def text(store: Store) -> str:
+    """The recipes and what each waits for, for `evalq train`."""
+    conf = recipes(store.root / "train" / "recipes.toml")
+    jobs = {j["recipe"]["id"]: j for j in store.jobs() if j.get("kind") == "train"}
+    out = [f"{i} ({x['name']}): " + (
+        f"{jobs[i]['status']}, {jobs[i]['done']}/{jobs[i]['units']} million steps"
+        if i in jobs else due(x, conf["batch"], root=store.root)
+        or "starts within a minute, if the runner is going")
+        + f"\n    {', '.join(c['what'] for c in x['changes'])}"
+        for i, x in conf["recipe"].items()]
+    return "\n".join(out) or "no recipes yet (train/recipes.toml says how to write one)"
+
+
 def compare(names: list[str], rooms: list[dict], sequences: list[dict], margin: dict
             ) -> tuple[str, str]:
     """"worse" or "unclear", judged against the first of the others (what it was trained from).

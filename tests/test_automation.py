@@ -218,6 +218,75 @@ def test_a_job_waits_for_the_mod_it_needs(auto, monkeypatch):
     assert not r.turn() and "needs mod 0.4.3" in auto.runner()["blocked"][job["id"]]
 
 
+# ---------------------------------------------------------------- from a recipe to the evals
+
+def test_an_approved_recipe_is_trained_and_checked_with_nobody_stepping_in(auto, monkeypatch):
+    from eval import gpu
+    root, day = auto.root, time.strftime("%Y-%m-%d")
+    auto.conf["protocol"]["sim"] = {
+        "id": "sim", "title": "Sim", "unit": "comparisons", "units": 1, "minutes": 1,
+        "runner": "sim", "measure": "sim", "margin": {"rooms_cleared": 0.25, "clear_rate": 0.03}}
+    auto.conf["plan"]["candidate"]["steps"] = ["sim", "endless"]
+    (root / "train").mkdir()
+    recipe = f"""
+[[recipe]]
+id = "v30"
+name = "ppo-v30-2m"
+init = "default"
+set = ["ppo.total_steps=2000000"]
+changes = [{{ what = "a", since = {day} }}, {{ what = "b", since = {day} }}CHANGES]
+APPROVED
+"""
+
+    def write(approved, third):
+        (root / "train" / "recipes.toml").write_text(
+            recipe.replace("APPROVED", f"approved = {day}" if approved else "")
+            .replace("CHANGES", f', {{ what = "c", since = {day} }}' if third else ""))
+    launched = []
+
+    class Done:
+        def poll(self):
+            return 0
+
+    def launch(script):
+        text = script.read_text()
+        launched.append("train.ppo" if "train.ppo" in text else "train.sim_eval")
+        if launched[-1] == "train.ppo":
+            run = root / "runs" / "ppo-v30-2m"
+            run.mkdir()
+            (run / "config.json").write_text('{"ppo": {"total_steps": 2000000}}')
+            (run / "best.npz").write_bytes(b"new")
+            (run / "summary.md").write_text("done")
+        else:
+            for kind, value in (("rooms", {"clear_rate": 0.8}),
+                                ("sequences", {"rooms_cleared": 3.0})):
+                (script.parent / f"{script.stem}.{kind}.json").write_text(
+                    json.dumps({"policies": [value] * 3}))
+        return Done()
+
+    lane = gpu.Gpu(auto, root, launch=launch, poll=0)
+    monkeypatch.setattr(lane, "alive", lambda pattern: False)
+    monkeypatch.setattr(lane, "code", lambda commit: root)
+    for approved, third in ((False, True), (True, False)):   # not approved; not a full batch
+        write(approved, third)
+        gpu.run(lane, once=True)
+        assert launched == [] and "v30" in gpu.text(auto)
+    write(True, True)
+    gpu.run(lane, once=True)
+    assert launched == ["train.ppo", "train.sim_eval"]
+    jobs = auto.wholes()
+    assert [(j["protocol"], j["status"]) for j in jobs] == [
+        ("train", "done"), ("sim", "done"), ("endless", "queued"), ("endless", "queued")]
+    assert jobs[1]["versus"][0] == "runs/old/best.npz"       # what it was trained from
+    assert auto.verdicts(jobs[1]["id"])["sim"]["call"] == "unclear"
+    assert "queued" in Q.text_overview(auto)
+    r = Q.Runner(auto)
+    r._mods = {"abc1234": None}
+    assert r.pick()[0]["protocol"] == "endless"              # the games take it from here
+    gpu.run(lane, once=True)
+    assert len(launched) == 2
+
+
 # ---------------------------------------------------------------- fights, not stage
 
 def test_the_guard_turns_a_win_into_a_loss():

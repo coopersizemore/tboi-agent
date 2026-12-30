@@ -15,7 +15,7 @@ max_wait_days = 3    # ... or its oldest change has waited this long
 # id = "v29"
 # name = "ppo-v29-600m"                      # runs/<name>
 # init = "runs/ppo-v28-600m/best.npz"        # or "default" (the first fighter in
-#                                            # eval/protocols.toml); "" = from scratch
+#                                            # eval/fighters.toml); "" = from scratch
 # config = "train/configs/ppo.toml"
 # set = ["ppo.total_steps=600000000", "ppo.lr=1e-4", "ppo.eval_every=50"]
 # changes = [{ what = "T19 turning beams", since = 2026-12-28 }]
