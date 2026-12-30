@@ -19,7 +19,7 @@ export function createQueue(el, { api, post, toast, policies }) {
   let data = null, live = {}, active = false, picked = "candidate", warned = "";
   const open = new Set();                    // verdicts unfolded by hand
   el.innerHTML = `
-    <div id="q-news" class="card" hidden></div>
+    <div id="q-news" class="card" style="margin-bottom:14px" hidden></div>
     <div id="q-now" class="card"></div>
     <div class="row" style="margin-top:14px">
       <div class="grow stack">
