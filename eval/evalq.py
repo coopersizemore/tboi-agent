@@ -138,7 +138,8 @@ def check(conf: dict, jobs: list[dict]) -> None:
         if kind != "plan" and not conf[kind]:
             raise ValueError(f"no [[{kind}]]")
         for name, x in conf[kind].items():
-            if missing := [k for k in keys if k not in x]:
+            if missing := [k for k in keys if k not in x
+                           and not (k == "suite" and x.get("runner") == "sim")]:
                 raise ValueError(f"{kind} {name} has no {', '.join(missing)}")
     for j in jobs:
         if j["status"] not in OPEN:

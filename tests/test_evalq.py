@@ -829,6 +829,7 @@ def test_port_busy_sees_a_listener():
 
 def test_protocols_are_complete_and_their_suites_exist():
     conf = Q.protocols()
+    Q.check(conf, [])                       # or the runner would never take up an edit
     for p in conf["protocol"].values():
         if p["runner"] == "sim":
             assert p["measure"] == "sim" and set(p["margin"]) == {"rooms_cleared", "clear_rate"}
