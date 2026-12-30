@@ -22,6 +22,8 @@ powershell -ExecutionPolicy Bypass -File scripts/launch_game.ps1
 
 On the dashboard: Run a command, "Open the game". In each copy, choose the save slot the script names and start a run. The status line at the bottom says `port 8125`, `port 8126` and so on; game 1's names no port.
 
+Games 3 and 4: press a key at the title screen within two minutes. Only then does the game's log show which saves it uses, and without that the script closes the copy again.
+
 Always open games 2 to 4 this way. Steam won't open another copy itself. Game 1 may also be opened from Steam.
 
 **Once, before the first use of games 3 and 4:** give them your unlocks. The other games and Steam can stay open.
@@ -40,7 +42,7 @@ python -m eval.evalq              # what each game is doing
 
 There is nothing to choose. When one of games 2 to 4 is open and in a run, it takes the next job by itself. With none of them open, game 1 plays everything.
 
-- **As many games help as there are jobs that can play now.** One job is never split over games, and the steps of one `candidate` wait for each other. A single endless job takes as long with four games as with one.
+- **As many games help as there are jobs that can play now.** An endless eval is split into parts of 25 runs that different games can play at once; other jobs are never split, and the steps of one `candidate` wait for each other.
 - Jobs from before this feature only play in game 1. Remove them and add them again to change that.
 - Verdicts of jobs that played while another game was open say so. Whether that changes results is not checked yet (TASKS V10).
 
