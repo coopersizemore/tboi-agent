@@ -43,7 +43,7 @@ Anything that drives the player implements:
 2. **Small, testable layers**, with unit tests built on `tests/fixtures.py` (`raw_obs`, `npc`, `projectile`, `grid_1x1`, `tile_center`; G0 = (60, 140), 15×9 room).
 3. **Make bug-fix tests discriminate**: confirm the new test **fails on the old code** (`git show HEAD:path > path`, run it, restore). Several tests here passed on both old and new code until they were rebuilt from the real logged situation.
 4. **Test without the game first**: pytest + ruff; `python .claude/skills/isaac-modding-api/scripts/fake_game.py` for Lua; replay the agent over recorded sessions to catch field mismatches and time it. Budget ~33 ms per decision (agent now ~2 ms mean, ~11 ms worst).
-5. **Hand off with exact steps**: say whether Lua changed (`luamod isaac_agent` reload) or only a Python restart is needed, what to run, what they should see, and what to report (the status line is most useful). Their in-game report is ground truth.
+5. **Hand off with exact steps**: say whether Lua changed (then commit, `python -m tools.mod_release`, and a `luamod isaac_agent` reload; the release step is skipped if `mods/isaac_agent` links to `mod/`, see `--status`) or only a Python restart is needed, what to run, what they should see, and what to report (the status line is most useful). Their in-game report is ground truth.
 6. **Audit real runs before guessing**: `python .claude/skills/isaac-agent-debugging/scripts/audit_run.py <session>...`.
 7. **Floor evals**: one 10-seed run is too noisy; compare pooled groups of 3.
 

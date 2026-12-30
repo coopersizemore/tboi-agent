@@ -70,4 +70,4 @@ There is no vanilla API to speed the game up (no time scale, no extra updates pe
 
 `scripts/fake_game.py` runs the real mod files under Lua 5.3 and 5.4 against stubbed game objects, wired to the real Python bridge. Run it after every Lua change, and add stubs for any new API call first (see its docstring). Install `lupa` with `uv pip install lupa` if needed. It catches syntax errors, nil-method calls and protocol breakage. It does **not** prove the real API behaves as the stub does, so verify names against the sources above.
 
-After it passes, the user reloads in game with the console command `luamod isaac_agent` (or restarts the game), then restarts the Python side.
+After it passes, commit, then `python -m tools.mod_release` (in the main checkout) copies that commit's `mod/` into `data/mod`, which the game loads; `--status` says what is installed and where the game's junction points. With `scripts/install_mod.ps1 -Dev` the game loads the checkout's `mod/` directly instead. Either way the user reloads in game with the console command `luamod isaac_agent` (or restarts the game), then restarts the Python side.
