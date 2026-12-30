@@ -17,13 +17,13 @@ low = 4                 # user: at this or less, hearts first, until he is above
 save_within = 5         # saving up for a good item: this many coins short, still exploring
 # The value of one more, when he has 0, 1, 2 ... (the last number: that many or more).
 keys = [3.0, 1.5, 0.5]
-bombs = [2.5, 1.5, 1.0, 0.5]
+bombs = [2.5, 1.5, 0.5, 0.1]
 key_wanted = 6.0        # none left, and a locked treasure room or planetarium is known
 bomb_wanted = 4.0       # none left, and a tinted rock or a likely secret room is known
 battery = 3.0           # the active is empty; less the fuller it is
 grab_bag = 2.0
-pill = 1.5
-card = 1.5
+pill = 0.8
+card = 1.0
 trinket = 2.0
 other_heart = 2.0       # eternal, golden, bone
 

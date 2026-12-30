@@ -68,7 +68,7 @@ An eval's size and stopping rule are fixed before it starts. Don't stop one earl
 By hand, for what the queue can't know (what plays now: `python -m eval.evalq`):
 
 1. **Watch the first release check** (V24): r1 with v28, queued on 12-30.
-2. The user's review (V7) is ready: `reports/review-choices.html`. It gives a `review-answers.json`; adjust the values from it. Then V6.
+2. The user's review (V7) is done and applied (12-30). Then V6. S36 is what it left open, V21 measures it.
 3. The user wants to go through this file afterwards: clean up, and decide the open tasks.
 
 ## Built, to be confirmed
@@ -112,7 +112,7 @@ Nothing open. The user's answers of 12-24 (the questions are word for word in `t
 | H30 | Grudge maze: leave it for now | C19 |
 | H31 | Keeps off machines and beggars in fights | C26 |
 | H33 | A win is when the game itself ends the run: he doesn't stop at Isaac or Satan, but goes on through the big chest | S29 |
-| H34 | The user reviews about 100 choices first (V7), then plays the 24 gauntlets (V6). The review waits for S28, which changes many of those choices | V7, V6 |
+| H34 | The user reviews about 100 choices first (V7, done 12-30), then plays the 24 gauntlets (V6) | V6 |
 
 Waiting for data, not for you yet: S21 (unspent coins), S22 (prices paid with spikes), S23 (general loop breaker).
 
@@ -206,7 +206,8 @@ One bet at a time, each judged on endless as well as rooms. The survival model t
 | V4 | Late starts: runs from stage 4-5 with the items and health of real runs | 19% of v22's runs reach stage 5 | Late-floor numbers from 25 runs | doing: a mod command that sets his health, mod 0.4.2. First step done 12-24: `eval.arrivals`, 53 real states at stage 4, items included (`docs/spikes.md`). Next: runs from those states | v25 session, 12-24 |
 | V5 | Item trials: the same 20 rooms with and without an item | No way yet to tell whether a charge rule or an item helps | Finds a known strong item | todo, with C11 | |
 | V6 | The user plays the 24 gauntlets once | Shows where the bot is far from a person | – | todo, after V2 (needs the user, 1-2 h, can be split): `eval.run_rooms --human --suite eval/suites/gauntlet.toml` |  |
-| V7 | Offline review of the planner's choices, then the 2 x 2 test with `ppo-seq1` | One set of runs answers both questions | SPEC §14.4 | todo. The 2 x 2 test was dropped with `ppo-seq1`; the on/off test is the `strategy` protocol, playing since 12-24 (v25). Next: a blind review of about 100 decisions (needs the user) |  |
+| V21 | Does the bot do better with the values of 12-30 (items, shop points, soul hearts)? Nothing has played them | They are the user's judgement on 100 choices, unmeasured on floors | Endless, strategy on, same seeds, against the commit before | todo (waits for the user's go: no long evals before then) | |
+| S36 | What the review of 12-30 left open (the user's answers in `data/review-answers.json`, his logs in `data/review/`): a secret wall before going down with many bombs (#95); a shop before the boss when it has something he wants (#76, #98); saving for an item more than 5 coins short (#20); an unknown item in a devil room only with containers to spare or a 2-heart price (#14); reroll a devil room with one poor and one middling item (#2); curse and challenge rooms at near full health (#59, #70); 1 heart left for a familiar worth 5 (#3) | 21 of 100 still differ; a part are only the order of errands (#80, #83) or too little on the page (#100) | The same 100 judged again, then the eval below | todo | |
 | V13 | More than two games: up to four (`docs/several-games.md`; user's decision, 12-24). Games 3 and 4 keep their saves in Documents, outside Steam's three slots | More jobs at a time; about 0.3 of a core and 1.4 GB of reserved memory per game with its eval | The launcher's check finds the local saves in the real game; then fps of 3 and 4 games at least 28 updates/s | built 12-24, in `main`. Game 3 works in the real game: it loaded its own saves, and three games at once made 28.9, 28.3 and 29.4 updates/s (2.4 min, training in WSL going). Steam Cloud was still on after game 3 closed. Since 22:20 on 12-24 game 3 plays queue jobs, at 30.0 updates/s beside 29 in the other two. Left: a fourth game. After that, to gain more: play one long job in several games (now a job is never split) | parallel games session, 12-24 |
 | V14 | Queue watchdog: also unstick a game that died while the runner was restarting. `press_space.ps1` finds a game by its live connection and the runner only presses for a game it has seen connected, so a game on the death screen waits for ever; fall back on the process id in `data/games/<n>.json` | On 12-24 at 13:49 game 2 was in a fight when the runner was restarted; Isaac died and it stood still until a hand-sent space at 13:54 | Test: a restarted runner with a known process and no connection presses space, and never in another game's window | built, merged into `mod-next`; the script told games 1 and 2 apart when it was run (12-24 22:16). The case itself hasn't come up again. Until it is in `main`: pause with `give` and let the run end before restarting the runner | v25 session, 12-24 |
 | V17 | An interrupted eval counts on: "seed 21/75" instead of "1/55" | User, 12-24 | The status line after a restart | built on `mod-next` (`--played`, sent by the queue). Jobs added from older code still count from 1 | user (seen in run 13 of the v26 eval) and v25 session, 12-24 |
