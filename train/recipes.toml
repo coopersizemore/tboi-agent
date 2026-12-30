@@ -1,0 +1,25 @@
+# Training runs the user has approved; the eval queue's GPU lane plays them (eval/gpu.py).
+#
+# Training needs no question per run, but it is batched: one run bundles several sim and
+# training changes, not a run per change. Add a change to the next recipe's `changes` as it
+# is merged; the recipe may start once it has `min_changes`, or its oldest one has waited
+# `max_wait_days`. It never starts without `approved`, which only the user's yes puts there.
+
+[batch]
+min_changes = 3      # a run bundles at least this many changes ...
+max_wait_days = 3    # ... or its oldest change has waited this long
+
+# No recipe yet. One looks like this:
+#
+# [[recipe]]
+# id = "v29"
+# name = "ppo-v29-600m"                      # runs/<name>
+# init = "runs/ppo-v28-600m/best.npz"        # or "default" (the first fighter in
+#                                            # eval/protocols.toml); "" = from scratch
+# config = "train/configs/ppo.toml"
+# set = ["ppo.total_steps=600000000", "ppo.lr=1e-4", "ppo.eval_every=50"]
+# changes = [{ what = "T19 turning beams", since = 2026-12-28 }]
+# hours = 5                                  # estimate
+# approved = 2026-12-30                      # only the user's yes puts this here
+#
+# `ppo.init` and `out.root` are not for `set`: the lane fills them in.
