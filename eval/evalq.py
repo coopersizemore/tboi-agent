@@ -1240,6 +1240,8 @@ class Runner:
                 self.close(job, "done", early)
                 self.act(self.store.whole(job))
                 self.judge_waiting(whole)
+            if job.get("part") and job["done"]:
+                self.check_part(job, p)
             self.tidy(job["commit"])
             return
         job["tries"] = 0 if asked or job["done"] > before else job.get("tries", 0) + 1
@@ -1311,26 +1313,36 @@ class Runner:
             "\n".join(text), encoding="utf-8")
 
     def judge_trial(self, job: dict, p: dict) -> None:
-        """Whether anything is broken. Compared with the default fighter's last full runs."""
-        from eval import trial
-        best = to_beat(self.store.conf)[0]
-        reference = next((d for back in (0, 1) if (d := self.store.results(
-            best, "endless", job["commit"], back))), []) \
-            if "endless" in self.store.conf["protocol"] else []
-        try:
-            from tools.mod_release import mod_version
-            mod = mod_version(job["commit"], self.store.root)
-        except (OSError, ValueError, ImportError, subprocess.SubprocessError):
-            mod = None
-        found = trial.check([self.store.root / d for d in job["results"]],
-                            abilities=p.get("abilities", True), reference=reference,
-                            mod_version=mod)
+        """Whether anything is broken, before the long evals start."""
+        found = self.problems(job, p)
         said = " ".join(x.text for x in found) or \
             f"No problem found in {job['done']} {p['unit']}."
         self.write_verdict(job, {"trial": {
             "call": "worse" if found else "unclear", "text": said, "lines": [],
             "note": "checks of eval/trial.py"}}, [f"# {p['title']}: {job['name']}", "", said])
         self.say(f"{job['id']}: {said}")
+
+    def problems(self, job: dict, p: dict) -> list:
+        """What eval/trial.py finds in a job's runs."""
+        from eval import trial
+        try:
+            from tools.mod_release import mod_version
+            mod = mod_version(job["commit"], self.store.root)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            mod = None
+        return trial.check([self.store.root / d for d in job["results"]],
+                           abilities=p.get("abilities", True), mod_version=mod)
+
+    def check_part(self, job: dict, p: dict) -> None:
+        """The trial's checks again on each part of a long eval: three runs miss what goes wrong
+        in one run of thirty. It only tells. Left out: what a few of 25 runs do anyway."""
+        found = [x for x in self.problems(job, p)
+                 if x.key not in ("long_stay", "stalled", "cleared_stuck", "outcome")]
+        if found:
+            said = " ".join(x.text for x in found)
+            self.say(f"{job['id']}: {said}")
+            self.store.tell(f"Something looks wrong in {job['id']}: {said} The eval goes on; "
+                            "remove it if that spoils its result.", decide=True)
 
     # ------------------------------------------------------------ what follows from a verdict
 

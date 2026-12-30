@@ -10,6 +10,7 @@ import pytest
 
 from eval import evalq as Q
 from eval import fighters as F
+from eval import trial
 from eval import verdict as V
 from tests.test_evalq import CONF, Fake, _dump, _floor, store  # noqa: F401 (a fixture)
 
@@ -42,6 +43,7 @@ def auto(store, tmp_path, monkeypatch):  # noqa: F811
     (tmp_path / "eval").mkdir(exist_ok=True)
     (tmp_path / "eval" / "fighters.toml").write_text(FILE, encoding="utf-8")
     store.conf = conf
+    monkeypatch.setattr(trial, "check", lambda *a, **k: [])      # there are no logs here
     monkeypatch.setattr(Q.Store, "_has", lambda self, since, commit: True)
     return store
 
@@ -179,7 +181,6 @@ def test_two_games_share_an_eval_and_judge_it_once(auto, monkeypatch):
 
 
 def test_a_failed_trial_stops_the_plan_and_tells_the_user(auto, monkeypatch):
-    from eval import trial
     auto.conf["protocol"]["trial"] = {**CONF["protocol"]["endless"], "id": "trial", "units": 3,
                                       "measure": "trial", "looks": []}
     auto.conf["protocol"]["trial"]["seeds_from"] = ["base/endless"]
@@ -195,6 +196,16 @@ def test_a_failed_trial_stops_the_plan_and_tells_the_user(auto, monkeypatch):
     assert r.played == [jobs[0]["id"]]                       # not even the baseline's runs
     assert {auto.job(j["id"])["status"] for j in jobs[1:]} == {"skipped"}
     assert _news(auto)[1] == [True] and "strategy layer was off" in _news(auto)[0][0]
+
+
+def test_each_part_of_a_long_eval_is_checked_too(auto, monkeypatch):
+    monkeypatch.setattr(trial, "check", lambda *a, **k: [
+        trial.Problem("cleared_fight", "62% fighting."), trial.Problem("stalled", "2 stuck.")])
+    jobs = auto.add("endless", "old", against=[])
+    _play(auto, turns=1, old=3)
+    said, decide = _news(auto)
+    assert len(said) == 1 and "62% fighting" in said[0] and "stuck" not in said[0] and decide[0]
+    assert auto.job(jobs[1]["id"])["status"] == "queued"     # it goes on
 
 
 def test_a_job_waits_for_the_mod_it_needs(auto, monkeypatch):
