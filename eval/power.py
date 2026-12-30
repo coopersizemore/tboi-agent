@@ -1,11 +1,14 @@
 """How much to play: the smallest difference an eval of a given size can show.
 
-    python -m eval.power eval/results/<ts of one policy> --vs <ts of another>
+    python -m eval.power eval/results/<ts of one policy> --vs <ts of another> [--line fights]
 
 Give two evals of the same kind that played the same seeds or gauntlets (any two policies do:
 only the spread matters). Prints, for a range of sizes, the difference in the main measure
 that would come out significant 4 times in 5, and what that costs. Use it to size a new
 protocol in eval/protocols.toml instead of picking a number.
+
+`--line`: for full runs, a line of the health budget (budget.LINES) instead of stage reached,
+e.g. `fights`, what fighters are judged by. It reads the logs.
 
 Two full-run evals on different seeds work too: the spread is then that of single runs, and
 the table holds for two sides that don't share seeds.
@@ -46,6 +49,17 @@ def spread(base: list[Path], cand: list[Path]) -> tuple[float, str]:
     return float(np.std(d, ddof=1)), unit
 
 
+def line_spread(base: list[Path], cand: list[Path], key: str) -> tuple[float, str, float]:
+    """As `spread`, for a line that is a ratio of sums: from the bootstrap of the difference."""
+    from eval import budget
+    from eval import run_report as RR
+    b = budget.compare(RR.load_group(base).runs, RR.load_group(cand).runs)
+    r = b.row(key)
+    n = b.pairs or 2 / (1 / b.n_base + 1 / b.n_cand)
+    how = "runs on the same seeds" if b.pairs else "runs per side on different seeds"
+    return (r.hi - r.lo) / 3.92 * n ** 0.5, f"{how} ({key})", r.base
+
+
 def shown(sd: float, n: int) -> float:
     return FACTOR * sd / n ** 0.5
 
@@ -63,14 +77,20 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="The smallest difference an eval size can show")
     ap.add_argument("results", nargs="+", type=folder)
     ap.add_argument("--vs", nargs="+", type=folder, required=True)
+    ap.add_argument("--line", help="a line of the health budget: fights, boss, outside, gained...")
     args = ap.parse_args(argv)
-    sd, unit = spread(args.results, args.vs)
+    level = None
+    if args.line:
+        sd, unit, level = line_spread(args.results, args.vs, args.line)
+    else:
+        sd, unit = spread(args.results, args.vs)
     rows = _rows(args.vs)
     units = len({r["gauntlet"] for r in rows}) if _is_gauntlet(args.vs) else len(rows)
     each = sum(r["wall_s"] for r in rows) / 60 / units
     print(f"spread of one difference: {sd:.2f}\n\n{unit:>48}  shows   costs")
     for n in SIZES:
-        print(f"{n:48d}  {shown(sd, n):5.2f}  {n * each / 60:5.1f} h")
+        print(f"{n:48d}  {shown(sd, n):5.2f}  {n * each / 60:5.1f} h"
+              + (f"  ({100 * shown(sd, n) / level:.0f}%)" if level else ""))
 
 
 if __name__ == "__main__":

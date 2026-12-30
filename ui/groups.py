@@ -78,9 +78,10 @@ def _collect(store: evalq.Store) -> dict[str, dict]:
     # A job of the queue is one eval, also when it was moved to newer code on the way or its
     # first part was cut short and left no summary.
     commits = {d: j.get("commit", "") for j in store.jobs() for d in j["results"]}
+    trials = {d for j in store.jobs() if j["protocol"] == "trial" for d in j["results"]}
     for d in results_dirs():
         rows = rows_of(d)
-        if not rows:
+        if not rows or catalog.rel(d) in trials:       # the same seeds again, only to try the code
             continue
         ev = eval_name(d, rows) or "unknown"
         commit = commits.get(catalog.rel(d)) or _commit(d)
@@ -326,6 +327,9 @@ def _notes(a: dict, b: dict) -> list[str]:
     if a["layer"] != b["layer"] and a["fighter"] != b["fighter"]:
         out.append("The fighter and the strategy layer both differ, so this can't say which of "
                    "the two made the difference.")
+    elif a["kind"] == "floors" and a["fighter"] != b["fighter"]:
+        out.append("This goes by stage reached, which shows only large differences. The queue "
+                   "judges fighters by the health they lose in fights: see the health budget.")
     if a["commit"].split("+")[0] != b["commit"].split("+")[0]:
         names = [f"`{x['commit']}`" if x["commit"] else "a version that wasn't recorded"
                  for x in (a, b)]
@@ -548,6 +552,8 @@ def checks(fighter: str, store: evalq.Store) -> dict:
     jobs = [j for j in store.jobs() if j["name"] == fighter and j["status"] in evalq.OPEN]
     steps = []
     for p in store.conf["protocol"].values():
+        if p["measure"] in ("sim", "trial") or p.get("same_as"):
+            continue                                 # steps of the queue, not evals of a fighter
         layer = None if p["runner"] == "rooms" else bool(p.get("abilities", True))
         done = []
         for g in mine:
@@ -570,8 +576,9 @@ def _current(store: evalq.Store, protocol: dict, commit: str) -> bool:
     if not commit:
         return False
     try:
-        return store.recent(protocol["id"], commit)
-    except OSError:
+        now = store.release_for(protocol, evalq.git("rev-parse", "HEAD", cwd=store.root))
+        return store.era(protocol["id"], commit) == store.era(protocol["id"], now)
+    except (OSError, evalq.subprocess.SubprocessError):
         return False
 
 

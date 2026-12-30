@@ -93,6 +93,7 @@ def test_baseline_and_candidate_take_turns_in_parts(auto):
 
 def test_an_eval_stops_early_beside_its_baseline(auto):
     """The looks used to need a finished baseline, so they never happened beside a playing one."""
+    auto.conf.pop("adopt")
     jobs = auto.add("endless", "runs/new")
     _play(auto, turns=2, old=3, new=9)
     mine = auto.job(jobs[1]["group"])

@@ -611,6 +611,15 @@ With Mother, whom it reached for the first time and lost to 3 times out of 3, `r
 
 **When something new needs measuring,** add a `[[protocol]]`: the question it decides, a suite that exercises the new part, the one measure that decides, and a size from `eval.power`. The queue, the page and the verdicts then handle it. If the measure is new, add its judge to `eval/verdict.py`. Retire a suite when most of its rooms always come out the same, as rooms-wide's normal rooms do.
 
+**The process since 2026-12-30** (user's decisions; where older text in this section differs, this holds).
+- *Judged by its own line.* Endless has a deciding line and a guard (`line`, `guard` in protocols.toml). For fighters: half hearts lost over all fights at a fixed mix of stages and bosses; stage reached must not be clearly worse. With the strategy layer on, stage varies much more from run to run (standard deviation 2.9 against 1.7), so 75 runs show about 1.1 stages, but a change of 13% in health lost. On the runs of 12-25 the line separates v27 and v28 from v25 (p = 0.005 and 0.003; stage: 0.25 and 0.09) and not from each other (0.80). The line was chosen on those same runs, so the next evals are its first independent test.
+- *Trial first.* Three full runs, checked by `eval/trial.py` for settings, mod version, crashes and behaviour unlike earlier runs. On 12-25 two long evals had to be started again because a person saw such things.
+- *Parts and looks.* Endless is played in parts of 25 that several games share, baseline and candidate in turn. The looks count the seeds both sides have finished. Until then they needed a finished baseline, so they never happened when both played at once (V23).
+- *Releases.* Bot changes are gathered on `main` and enter the evals together (`evalq cut`, `eval/releases.toml`). Jobs play the latest release. `cut` installs its mod (`data/mod`) and plays the default fighter on it against the release before; those runs are the next baseline. All games load one mod, so nothing may be queued or playing at a cut.
+- *Training in the queue* (`eval/gpu.py`, `train/recipes.toml`). A recipe bundles several changes and needs the user's approval once. A stopped run goes on by itself from its last weights. Then come the sim comparison and `candidate`.
+- *Adoption.* A clear win makes a fighter the default (`eval/fighters.toml`, committed), and what an early stop left out is played after all, since its runs are now the baseline. Ahead with p < 0.15, or better and worse at once: the user decides. References that haven't played the release don't count for or against; v22 stays one for good.
+- *The room check* is no longer a step of `candidate`: it never stopped one, and shows only drops of about 20%.
+
 **Why change.** What the past evals showed (numbers and method: `docs/spikes.md` "What past evals could show"):
 
 | Finding | So |

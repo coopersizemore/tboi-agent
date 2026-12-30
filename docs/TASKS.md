@@ -22,13 +22,12 @@ Sources (`reports/` and `research_notes/` are local only, not in git): `reports/
 
 **Cleaning up.** Do it when one of these is true, and tell the user:
 - this file is over about 40 KB, or 5 finished rows are still in it;
-- a new default policy or strategy was adopted, or a big eval finished: "Where things stand" is then out of date;
 - the last full review is more than a week old.
 
 How:
 1. Commit what is there first, so nothing can get lost.
 2. Move finished rows and their details to `tasks-done.md` word for word. Don't shorten results. What is left over from a finished task gets a new row here.
-3. Update "Where things stand", "Running now" and "Built, to be confirmed". Drop what has been confirmed.
+3. Update "Next" and "Built, to be confirmed". Drop what has been confirmed.
 4. Compare with the old version: every line should be in one of the three files or have been replaced on purpose.
 5. Give the user the open decisions, each with a recommendation.
 
@@ -36,43 +35,39 @@ Last full review: 2026-12-24.
 
 ## Where things stand
 
-- **Default fighter:** v28, since 12-27 (user's decision). Endless with the strategy layer: mean stage 6.93 against v25's 6.27 on the same seeds and code, p = 0.085: likely better, not shown. Older: v25 without the layer, 3.48.
-- **The strategy layer helps, decided 12-25:** same 75 seeds, mean stage 5.43 against 3.48 with v25 (baseline from older code), 3.87 for v26 without it on the same code. Endless has it on from `9184f9b`.
-- **v26 is level with v25:** room check, gauntlet, and endless (75 runs, same seeds: stage 3.87 against 3.48, p = 0.10). Ahead of v22 in endless (p = 0.02), though v22's runs are other seeds and older code. v25 stays the default.
+Not written here any more, because it was out of date within hours: `python -m eval.evalq` (or the dashboard's Queue page) shows the default fighter, the release the evals play, what is running, the verdicts and what waits for the user. The default fighter and why: `eval/fighters.toml`.
+
+What past results taught:
+
+- **The strategy layer helps** (12-25): same 75 seeds, mean stage 5.43 against 3.48 with v25. Endless has it on from `9184f9b`.
 - **The sim was too easy on bosses and too hard on lasers.** Fitted to the logs in v1.18, on which v27 was trained.
-- **About 30 fixes from the night of 12-24 have not been played in full runs yet.** Results from before them don't count for later code (`since` in `eval/protocols.toml`), so new baselines are needed.
+- **Stage reached is a blunt measure with the layer on** (12-30): 75 runs show about 1.1 stages. Health lost over all fights shows about 13%, so fighters are judged by that. On the runs of 12-25: v28 0.321 and v27 0.318 half hearts per fight against v25's 0.369 (p = 0.003 and 0.005); v28 and v27 are level.
 
 ## Standing rules: what follows from a result
 
-They hold for every version and change, so nobody has to wait for an answer (asked for by the user, 12-25; drawn from how earlier decisions went). What the user says about a single case goes before them. "Worse" and "better" are the queue's verdicts, against v25 **and** v22 on the same code. No clear difference counts as "not worse", never as "better".
+They hold for every version and change (the user, 12-25 and 12-30). The queue carries out those marked **by itself**; the numbers are in `eval/protocols.toml`. What the user says about a single case goes before them. No clear difference counts as "not worse", never as "better".
 
-| When | Then | Asks the user? |
+| When | Then | Who |
 |---|---|---|
-| A training run is finished | Compare it in the sim with the default, the version before it and v22, on the sim it trained on. Not worse than the policy it started from: queue room check and gauntlet. Worse: no game time, find out why | no |
-| Room check and gauntlet are in, neither worse | Queue its endless run. Playing `candidate` does all three steps | no |
-| Either is worse | Stop there. Triage its hits before the next training (its own session) | no |
-| Better in the sim, no difference in the game | The sim is off somewhere: compare fights (`eval.fights --compare`) and fix the largest gap before training again. More steps on the same sim is not the answer | no, but training is |
-| Endless is in, and better than the default | Propose it as the new default, with the numbers | **yes** |
-| Endless is in, no clear difference | The default stays. It may still be what the next training starts from, if it is ahead in the sim | no |
-| A new training run | Propose one, with what changed in the sim, start policy, steps and hours. It needs that sim version's tests passed. Start it once the user said yes, also when the yes came in advance | **yes** |
-| A change to the bot, not the fighter (strategy, reflex, controller) | Judge it with the same fighter with and without it. Better: it becomes the default for evals, and the baselines are played again with it. No clear difference: leave it as it is and say what it would take to know | only if it isn't better |
-| A change that makes older results incomparable is about to be merged (`since`) | Start no long run before it. Merge between jobs, then play the baselines and the candidate on the same code | the merge: **yes**, unless "Next" has it |
-| Nothing is queued | First missing baselines, then waiting candidates, then built things that need confirming. Never a run only to fill time | no |
+| Sim or training changes are ready | Add them to a recipe in `train/recipes.toml`: several changes per run, not a run per change. The sim version's tests must pass | the user approves the recipe |
+| A recipe is approved and its batch is full | It trains, then goes through sim, trial, gauntlet and endless; the first step that comes out worse ends it | by itself |
+| Better in the sim, no difference in the game | Compare fights (`eval.fights --compare`) and fix the largest gap before training again. More steps on the same sim is not the answer | a session |
+| A step came out worse | Triage its hits before the next training | a session |
+| Endless: loses clearly less health in fights, and stage reached isn't clearly worse, against the default and the references that have played this release | It becomes the default. `evalq default <id>` takes it back | by itself |
+| Endless: ahead with p < 0.15, or better and worse at once | A close call | **the user decides** |
+| Endless: anything else | The default stays. It may still be what the next training starts from | by itself |
+| Changes to the bot (strategy, reflex, controller, mod) | Merge them as they are ready. About every two days `evalq cut` puts them into the evals together. An option that can be switched off is judged with the same fighter with and without it | a session; nothing may be playing |
+| The release check comes out clearly worse | Find the change that did it (the budget table says which part of the bot) | **the user decides** |
+| The trial finds a problem | The long evals after it don't start. Fix it, cut again | a session |
+| Nothing is queued | Candidates that wait, then a release if one is due. Never a run only to fill time | a session |
 
-An eval's size and stopping rule are fixed before it starts (`eval/protocols.toml`). Don't stop one early or make it longer because of how it looks.
+An eval's size and stopping rule are fixed before it starts. Don't stop one early or make it longer because of how it looks.
 
-## Running now
+## Next
 
-| What | Since | Then |
-|---|---|---|
-| Nothing queued. The user stopped v22's endless run on 12-27 about 15:00 (18 of 75) and wants to do other things before any long eval. Finished, all on `6e7e540`: mean stage v25 6.27, v27 6.77, v28 6.93 | 12-27 15:00 | `charge-items` is merged (`a38db1c`, mod 0.4.3, raw fields only; `--release` is opt-in) and measured. Later, when the user says: move the endless `since` past the merge, then v28, v25 and v22 on the same code, one per game. Restart the runner first: it started before v28 was a fighter |
+By hand, for what the queue can't know (what plays now: `python -m eval.evalq`):
 
-`mod-next` is merged into `main` (`9184f9b`, mod 0.4.2 in all games). Nobody watches the queue unless a session runs `/oversee`; the runner goes on by itself.
-
-**Sim v1.19, 1024 rooms** (cleared / hits per room / deaths; then rooms of 8 on one health bar): v28 81.8% / 1.54 / 8.8%, 3.17; v27 81.4 / 1.60 / 9.3, 3.26; v25 79.0 / 1.87 / 13.4, 2.69; v22 75.0 / 2.12 / 14.5, 2.27.
-
-Next:
-1. The three endless runs above. Watch their first runs for crashes: they are the first full runs on the merged code, and check what the merged rows ask to see in the game.
+1. **Switch to releases** (see V24 for the steps): needs the games. The user stopped the evals on 12-27 to do other things first.
 2. The user's review (V7) is ready: `reports/review-choices.html`. It gives a `review-answers.json`; adjust the values from it. Then V6.
 3. The user wants to go through this file afterwards: clean up, and decide the open tasks.
 
@@ -215,7 +210,7 @@ One bet at a time, each judged on endless as well as rooms. The survival model t
 | V13 | More than two games: up to four (`docs/several-games.md`; user's decision, 12-24). Games 3 and 4 keep their saves in Documents, outside Steam's three slots | More jobs at a time; about 0.3 of a core and 1.4 GB of reserved memory per game with its eval | The launcher's check finds the local saves in the real game; then fps of 3 and 4 games at least 28 updates/s | built 12-24, in `main`. Game 3 works in the real game: it loaded its own saves, and three games at once made 28.9, 28.3 and 29.4 updates/s (2.4 min, training in WSL going). Steam Cloud was still on after game 3 closed. Since 22:20 on 12-24 game 3 plays queue jobs, at 30.0 updates/s beside 29 in the other two. Left: a fourth game. After that, to gain more: play one long job in several games (now a job is never split) | parallel games session, 12-24 |
 | V14 | Queue watchdog: also unstick a game that died while the runner was restarting. `press_space.ps1` finds a game by its live connection and the runner only presses for a game it has seen connected, so a game on the death screen waits for ever; fall back on the process id in `data/games/<n>.json` | On 12-24 at 13:49 game 2 was in a fight when the runner was restarted; Isaac died and it stood still until a hand-sent space at 13:54 | Test: a restarted runner with a known process and no connection presses space, and never in another game's window | built, merged into `mod-next`; the script told games 1 and 2 apart when it was run (12-24 22:16). The case itself hasn't come up again. Until it is in `main`: pause with `give` and let the run end before restarting the runner | v25 session, 12-24 |
 | V17 | An interrupted eval counts on: "seed 21/75" instead of "1/55" | User, 12-24 | The status line after a restart | built on `mod-next` (`--played`, sent by the queue). Jobs added from older code still count from 1 | user (seen in run 13 of the v26 eval) and v25 session, 12-24 |
-| V23 | The interim look with no finished baseline says "the baseline played without the strategy layer": the baseline is just empty (`with_abilities([])` is False). Say there is none, and look once it exists | The three endless jobs of 12-25 23:42 all logged it at 25 runs. v25's run is the baseline, so v27 and v28 may get no early stop at 50; the final verdicts are not affected | The message, and a look at 50 | todo | |
+| V24 | The eval process runs by itself (user, 12-30): trial, parts, looks beside a playing baseline, fighters judged by health lost in fights, training and sim in the queue, adoption, releases, the mod from `data/mod` | Idle games and GPU between steps, evals restarted by hand, a 35-hour eval that can only show 1.1 stages | A recipe goes from approval to a verdict with nobody stepping in | built, tested without the game. **Left, needs the games:** (1) `scripts/install_mod.ps1` with the games closed; (2) restart the runner; (3) `evalq cut`, which queues trial and release check; (4) watch the first trial and the first part in each game | automation session, 12-30 |
 
 ## Parked
 

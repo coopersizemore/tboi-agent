@@ -166,7 +166,7 @@ export function createEvals(el, { onReencode, archivedSection, isArchived }) {
     host.innerHTML = `<h2>Checks for ${esc(fighter)}</h2>${c.policy ? "" : '<p class="muted">No policy file for this bot, so nothing more can be played with it.</p>'}
       <table><tbody>${c.protocols.map(row).join("")}
         ${c.policy || r || s ? sim("Sim, single rooms", r, r && `${pct(r.clear_rate)} cleared, ${num(r.hits_per_room)} hits per room`, 0) + sim("Sim, 8 rooms on one health bar", s, s && `${num(s.rooms_cleared)} rooms cleared`, 8) : ""}</tbody></table>
-      ${c.policy ? '<p class="muted small">The queue plays the last commit and judges the result itself. "Older code": the bot changed too much since for the numbers to compare.</p>' : ""}`;
+      ${c.policy ? '<p class="muted small">The queue plays the latest release of the bot and judges the result itself. "Older code": the bot changed too much since for the numbers to compare.</p>' : ""}`;
     host.querySelectorAll("[data-queue]").forEach(b => { b.onclick = async () => {
       b.disabled = true;
       try { const x = await post("/api/queue/add", { what: b.dataset.queue, policy: c.policy, options: c.options }); toast(`added ${x.added.length} job${x.added.length === 1 ? "" : "s"} to the queue`); checks(host, fighter); }

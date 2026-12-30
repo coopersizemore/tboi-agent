@@ -103,7 +103,8 @@ def add_policy_args(parser) -> None:
     """`--policy` / `--sample` for agent.run and the eval runners."""
     parser.add_argument("--policy", default=None, metavar="POLICY_NPZ",
                         help="fight with a trained policy (runs/<run>/policy.npz, or the run "
-                             "dir) instead of the scripted combat bot")
+                             "dir; `default` or an id like v25: eval/fighters.toml) instead of the "
+                             "scripted combat bot")
     parser.add_argument("--sample", action="store_true",
                         help="with --policy: sample actions from the policy's probabilities "
                              "instead of taking the most likely one")
@@ -130,7 +131,10 @@ def combat_from_args(args, seed: int = 0) -> PolicyCombat | None:
         if getattr(args, "release", False):
             raise SystemExit("--release needs --policy")
         return None
-    path = Path(args.policy)
+    from eval import fighters  # only a table of names; the agent needs no eval code
+    for option in fighters.options(args.policy):
+        setattr(args, option, True)
+    path = Path(fighters.resolve(args.policy))
     if path.is_dir():
         path = path / "policy.npz"
     if not path.exists():

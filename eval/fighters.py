@@ -48,6 +48,14 @@ def resolve(policy: str, path: Path = FILE) -> str:
     return f["policy"] if f else policy
 
 
+def options(name: str, path: Path = FILE) -> list[str]:
+    """What the default or a named fighter plays with (beams, ...)."""
+    if "/" in name or "\\" in name or name.endswith(".npz"):
+        return []
+    c = load(path)
+    return c["fighter"].get(c["default"] if name == "default" else name, {}).get("options", [])
+
+
 def new_id(policy: str, options: list[str], taken: dict[str, dict]) -> str:
     """`v29` for runs/ppo-v29-600m, `v28-beams` with an option; the run's name if it has no
     version, or if another run has it already."""

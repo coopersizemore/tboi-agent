@@ -5,6 +5,8 @@ import { esc } from "./md.js";
 import { num, pct, q, tile } from "./util.js";
 
 const HOW = { better: ["good", "better"], worse: ["bad", "worse"], unclear: ["", "no clear difference"], none: ["warn", "no verdict"] };
+// The trial and the sim comparison only decide whether a candidate goes on.
+const GATE = { trial: { worse: "found a problem", unclear: "passed" }, sim: { worse: "worse in the sim", unclear: "good enough to go on" } };
 const span = m => m < 1 ? "under a minute" : m < 90 ? `${Math.round(m)} min` : `${(m / 60).toFixed(1)} h`;
 const clock = t => {
   const d = new Date(t * 1000), days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
@@ -17,6 +19,7 @@ export function createQueue(el, { api, post, toast, policies }) {
   let data = null, live = {}, active = false, picked = "candidate", warned = "";
   const open = new Set();                    // verdicts unfolded by hand
   el.innerHTML = `
+    <div id="q-news" class="card" hidden></div>
     <div id="q-now" class="card"></div>
     <div class="row" style="margin-top:14px">
       <div class="grow stack">
@@ -31,7 +34,7 @@ export function createQueue(el, { api, post, toast, policies }) {
         <datalist id="q-policies"></datalist>
         <label class="q-check"><input type="checkbox" id="q-beams"> step off charging beams (--beams)</label>
         <button class="primary" id="q-add">Add to the queue</button>
-        <p class="muted small" style="margin:10px 0 0">It plays the last commit, not edits made since. Sizes and rules are in eval/protocols.toml.</p>
+        <p class="muted small" style="margin:10px 0 0">It plays the latest release of the bot (the last commit if there is none), not edits made since. Sizes and rules are in eval/protocols.toml.</p>
       </div>
     </div>`;
   const $ = s => el.querySelector(s);
@@ -54,6 +57,20 @@ export function createQueue(el, { api, post, toast, policies }) {
     const need = needs.join(" ");
     if (need && need !== warned && window.Notification?.permission === "granted") new Notification("The eval queue needs you", { body: need });
     warned = need;
+  }
+
+  // What the queue did by itself or leaves to the user, the default fighter and the bot's release.
+  function news() {
+    const n = data.news || [], r = data.release || {}, g = data.gpu || {}, box = $("#q-news");
+    const line = x => `<div class="${x.decide ? "q-alert" : "small"}"><span class="muted small">${clock(x.time)}</span> ${x.decide ? "<b>Yours to decide.</b> " : ""}${esc(x.text)}</div>`;
+    const train = g.alive && g.state && g.state !== "idle" ? `<div><b>GPU:</b> ${esc([g.job, g.status].filter(Boolean).join(", "))}</div>` : "";
+    const late = n.slice(0, -3).reverse();
+    box.hidden = false;
+    box.innerHTML = `<div>Default fighter <b>${esc(data.against?.[0] ?? "–")}</b>${data.against?.length > 1 ? `, compared with ${esc(data.against.slice(1).join(" and "))}` : ""}.
+      ${r.last ? `Bot release <span class="mono">${esc(r.last)}</span>` : "No bot release yet"}, ${r.changes ?? 0} change${r.changes === 1 ? "" : "s"} since.
+      ${r.due ? `<span class="badge warn">release due</span> <span class="muted small">python -m eval.evalq cut</span>` : ""}</div>${train}
+      ${n.slice(-3).reverse().map(line).join("")}
+      ${late.length ? `<details class="small" data-open="news" ${open.has("news") ? "open" : ""}><summary>Earlier</summary>${late.map(line).join("")}</details>` : ""}`;
   }
 
   const range = d => d.ci ? `95% interval ${num(d.ci[0])} to ${num(d.ci[1])}` : "";
@@ -79,7 +96,7 @@ export function createQueue(el, { api, post, toast, policies }) {
   }
 
   function one({ game, runner: r, settings: s, slot }, many) {
-    const jobs = data.jobs, job = jobs.find(j => j.status === "running" && (j.game || 1) === game);
+    const jobs = data.jobs, job = jobs.find(j => j.status === "running" && !j.lane && (j.game || 1) === game);
     const off = !data.runner.alive, at = many ? ` data-game="${game}"` : "", tail = "tail" + game;
     let head, sub = "", buttons = "";
     if (off) {
@@ -146,7 +163,8 @@ export function createQueue(el, { api, post, toast, policies }) {
           <span class="muted small">${j.done} ${esc(j.unit)}${j.ended ? ", " + clock(j.ended) : ""}${j.reason ? ". " + esc(j.reason[0].toUpperCase() + j.reason.slice(1)) : ""}</span></div>
           ${j.status === "done" && j.against.length ? `<button class="link" data-job="${esc(j.id)}" data-do="judge" title="After another baseline has been played">Judge again</button>` : ""}
           <button class="link" data-job="${esc(j.id)}" data-do="remove" title="Its results stay in eval/results">Clear</button></div>
-        ${vs.map(([name, v]) => { const k = j.id + name; return `<div class="q-vs"><span class="badge ${HOW[v.call][0]}">${HOW[v.call][1]}</span> than ${esc(name)}`.replace(/(no clear difference|no verdict)<\/span> than/, "$1</span> with") + `
+        ${vs.map(([name, v]) => { const k = j.id + name; if (GATE[name]) return `<div class="q-vs"><span class="badge ${v.call === "worse" ? "bad" : "good"}">${GATE[name][v.call] ?? "no verdict"}</span><div>${esc(v.text)}</div></div>`;
+          return `<div class="q-vs"><span class="badge ${HOW[v.call][0]}">${HOW[v.call][1]}</span> than ${esc(name)}`.replace(/(no clear difference|no verdict)<\/span> than/, "$1</span> with") + `
           <div>${esc(v.text)}</div>
           ${v.lines.length ? `<details data-open="${esc(k)}" ${open.has(k) ? "open" : ""}><summary class="small">All measures (${esc(v.note)})</summary><div class="tablewrap"><table>
             <thead><tr><th>measure</th><th>whose</th><th class="num">${esc(name)}</th><th class="num">new</th><th class="num">difference</th><th class="num">95% interval</th><th></th></tr></thead>
@@ -158,7 +176,7 @@ export function createQueue(el, { api, post, toast, policies }) {
   function form() {
     const sel = $("#q-what");
     if (!sel.options.length) {
-      sel.innerHTML = [...data.plans, ...data.protocols].map(p => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join("");
+      sel.innerHTML = [...data.plans.filter(p => p.id !== "check-release"), ...data.protocols.filter(p => !p.same_as)].map(p => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join("");
       sel.value = picked;
     }
     const by = Object.fromEntries(data.protocols.map(p => [p.id, p]));
@@ -169,7 +187,7 @@ export function createQueue(el, { api, post, toast, policies }) {
     $("#q-policies").innerHTML = policies().map(p => `<option value="${esc(p)}">`).join("");
   }
 
-  function render() { now(); waiting(); verdicts(); form(); }
+  function render() { news(); now(); waiting(); verdicts(); form(); }
 
   async function refresh() {
     try { data = await api("/api/queue"); } catch { return; }
