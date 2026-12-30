@@ -11,7 +11,21 @@ name: CI
 
 on:
   push:
+    # Changes to docs alone start no run. Later patterns win: the skills' scripts
+    # are code (the fake-game test runs one, and ruff lints them all).
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!**/*.md"
+      - "!.claude/**"
+      - ".claude/**/*.py"
   pull_request:
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!**/*.md"
+      - "!.claude/**"
+      - ".claude/**/*.py"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
