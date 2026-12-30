@@ -47,6 +47,8 @@ def main(argv: list[str] | None = None) -> None:
                     help="runs of N rooms from 3 hearts, health carried over (--rooms = runs)")
     ap.add_argument("--no-save", action="store_true",
                     help=f"don't write the table to {OUT_DIR.name}/<timestamp>.json")
+    ap.add_argument("--json", type=Path, metavar="PATH",
+                    help="also write the table to this file (the eval queue reads it)")
     args = ap.parse_args(argv)
 
     import jax
@@ -75,6 +77,8 @@ def main(argv: list[str] | None = None) -> None:
         print(f"| `{p}` | {r['clear_rate']:.1%} | {r['hits_per_room']:.2f} | "
               f"{r['death_rate']:.1%} | {r['steps_per_room']:.0f} | "
               f"{r['blocked_per_room']:.1f} |")
+    if args.json:
+        save(rows, names, args.rooms, args.seed, args.set, path=args.json)
     if not args.no_save:
         path = save(rows, names, args.rooms, args.seed, args.set)
         print(f"\nsaved {path}")
@@ -95,18 +99,20 @@ def sequences(args, sc, make_seq_eval) -> None:
         print(f"| `{p}` | {r['rooms_cleared']:.2f} of {args.sequence} | {r['finished']:.1%} | "
               f"{r['death_rate']:.1%} | {r['hits_per_room']:.2f} | {r['steps_per_room']:.0f} | "
               f"{r['cut_off']:.1%} |", flush=True)
+    names = [policy_file(p).parent.name for p in args.policies]
+    overrides = [*args.set, f"sequence={args.sequence}", f"max_steps={sc.max_steps}"]
+    if args.json:
+        save(rows, names, args.rooms, args.seed, overrides, path=args.json)
     if not args.no_save:
-        path = save(rows, [policy_file(p).parent.name for p in args.policies], args.rooms,
-                    args.seed, [*args.set, f"sequence={args.sequence}",
-                                f"max_steps={sc.max_steps}"], OUT_DIR / "sequences")
+        path = save(rows, names, args.rooms, args.seed, overrides, OUT_DIR / "sequences")
         print(f"\nsaved {path}")
 
 
 def save(rows: list[tuple[str, dict]], names: list[str], rooms: int, seed: int,
-         overrides: list[str], out_dir: Path = OUT_DIR) -> Path:
-    """One JSON per sim_eval call: eval.ledger reads the latest."""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"{time.strftime('%Y%m%d-%H%M%S')}.json"
+         overrides: list[str], out_dir: Path = OUT_DIR, path: Path | None = None) -> Path:
+    """One JSON per sim_eval call: eval.ledger reads the latest. `path`: to that file instead."""
+    path = path or out_dir / f"{time.strftime('%Y%m%d-%H%M%S')}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({
         "rooms": rooms, "seed": seed, "overrides": overrides, "git": git_info(),
         "policies": [{"path": p, "name": n, **r}
