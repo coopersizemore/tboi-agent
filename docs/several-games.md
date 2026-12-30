@@ -10,7 +10,7 @@ Up to four copies of the game can be open on the laptop, each playing its own ev
 | **Game 4** | 8127 | 3 of its own set | `--game 4` |
 | Your own runs | – | 1 | the bot never belongs here |
 
-**Three games have played at the same time at full speed (12-24). A fourth hasn't been opened yet** (TASKS V13).
+**Four games have played at the same time (12-30): all four showed 28 updates/s in the status line a few minutes in.** Three were measured over longer stretches (12-24, below).
 
 ## Open them
 
@@ -118,6 +118,7 @@ Steam's saves have three slots, and those are taken. With Steam Cloud off (`Stea
 
 | What you see | Do this |
 |---|---|
+| A game sits on the death screen after `give`, then `resume` (12-30, games 2 and 3; the runner hadn't pressed anything after some minutes) | Look with `tools/game_keys.ps1 -Game <n> -Out <png>`, then `-Keys space` |
 | "The new copy closed again" | Steam handed over to the open copy. Check that Steam is running, then try again |
 | "The new copy went for Steam's saves" | Nothing was changed. If another copy was in its menu just then, that confused the check: try again |
 | "The game's log doesn't say which saves" | Try again, and press a key when the title screen shows |
