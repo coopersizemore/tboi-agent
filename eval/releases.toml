@@ -2,3 +2,10 @@
 # on `main` and go into the evals together: `python -m eval.evalq cut` makes HEAD the next release,
 # installs its mod and queues its check against the release before it. Fighters are only compared
 # within a release. Written by `cut`; the oldest is first.
+
+[[release]]
+id = "r1"
+commit = "a395f40"
+date = 2026-12-30
+mod = "0.4.3"
+changes = 18       # commits to the bot since then
