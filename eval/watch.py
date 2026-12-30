@@ -8,7 +8,9 @@ end of this program wakes it. News is:
 - a job that finished, failed or was skipped, and a verdict that came in later;
 - a game that needs a person, no runner while jobs wait, a job without progress, an empty or
   blocked queue. Each is told once, and again only after it was over in between;
-- a training run that finished or stopped (runs/ here and in the worktrees).
+- a training run that finished or stopped (runs/ here and in the worktrees);
+- what the runner did by itself, or leaves to the user (data/evalq/news.jsonl), and a release
+  of the bot that is due.
 
 What has been told is kept in data/evalq/watch.json, so nothing is lost between two watches.
 It only looks: it never presses a key, starts anything or changes the queue.
@@ -52,7 +54,11 @@ class Watch:
         out = {}
         waiting = [j for j in jobs if j["status"] in ("queued", "running") and not j["hold"]]
         if not waiting:
-            return {"empty": "The queue is empty: the games have nothing to play."}
+            from eval.evalq import RELEASE_DAYS, bot_changes
+            n, days = bot_changes(self.store)
+            return {"empty": "The queue is empty: the games have nothing to play."
+                    + (f" {n} changes to the bot wait for a release (`evalq cut`)."
+                       if n and days >= RELEASE_DAYS else "")}
         main = self.store.runner()
         if not main["alive"]:
             if self.store.settings()["paused"]:
@@ -126,8 +132,12 @@ class Watch:
         self.now = now
         old = self.store_file()
         jobs, news = self.store.jobs(), []
+        said = self.store.news()
+        if old is not None:
+            news += [("FOR THE USER TO DECIDE: " if n["decide"] else "") + n["text"]
+                     for n in said[old.get("said", 0):]]
         seen = {}
-        for j in jobs:
+        for j in self.store.wholes():
             texts = {n: v["text"] for n, v in self.store.verdicts(j["id"]).items()}
             seen[j["id"]] = {"status": j["status"], "verdicts": sorted(texts)}
             if old is None or j["status"] not in CLOSED:
@@ -153,7 +163,7 @@ class Watch:
             if key not in told and (lasted >= GRACE_S or key.startswith("stall ")):
                 news.append(f"NEEDS A LOOK: {text}")
                 told.append(key)
-        return news, {"jobs": seen, "runs": runs, "told": told}
+        return news, {"jobs": seen, "runs": runs, "told": told, "said": len(said)}
 
     def store_file(self) -> dict | None:
         from eval.evalq import read_json

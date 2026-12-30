@@ -91,6 +91,6 @@ def add_release(commit: str, date: str, mod: str, changes: int, path: Path = REL
     rid = f"r{len(releases(path)) + 1}"
     text = path.read_text(encoding="utf-8").rstrip("\n") if path.exists() else ""
     text += (f'\n\n[[release]]\nid = "{rid}"\ncommit = "{commit}"\ndate = {date}\n'
-             f'mod = "{mod}"\nchanges = {changes}       # commits to the bot since the one before\n')
+             f'mod = "{mod}"\nchanges = {changes}       # commits to the bot since then\n')
     path.write_text(text, encoding="utf-8", newline="\n")
     return rid

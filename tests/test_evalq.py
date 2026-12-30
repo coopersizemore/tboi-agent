@@ -14,6 +14,7 @@ from bridge import games
 from eval import evalq as Q
 from eval import power
 from eval import verdict as V
+from eval.budget import BY_KEY
 
 # Plays one unit per line of plan.txt from where it is, as the real evals do on stdout/stdin.
 FAKE = """
@@ -588,8 +589,8 @@ def test_results_from_before_a_change_do_not_count_after_it(store, monkeypatch):
     p = store.conf["protocol"] = {k: dict(v) for k, v in store.conf["protocol"].items()}
     p["duel"]["since"] = p["endless"]["since"] = "fix"
     p["endless"]["seeds_from"] = ["base/endless"]
-    monkeypatch.setattr(store, "recent", lambda pid, commit: bool(p[pid].get("since"))
-                        and commit == "new")
+    monkeypatch.setattr(store, "era", lambda pid, commit: int(
+        bool(p[pid].get("since")) and commit == "new"))
     [base, _] = store.add("duel", "runs/new")
     store.edit(base["id"], commit="old")
     store.save_state({**store.job(base["id"]), "status": "done", "results": ["base/smoke"]})
@@ -829,7 +830,12 @@ def test_port_busy_sees_a_listener():
 def test_protocols_are_complete_and_their_suites_exist():
     conf = Q.protocols()
     for p in conf["protocol"].values():
-        assert p["measure"] in V.JUDGES and p["runner"] in ("rooms", "floors")
+        if p["runner"] == "sim":
+            assert p["measure"] == "sim" and set(p["margin"]) == {"rooms_cleared", "clear_rate"}
+            continue
+        assert p["measure"] in (*V.JUDGES, "trial") and p["runner"] in ("rooms", "floors")
+        for key in ("line", "guard"):
+            assert p.get(key, "stage") in BY_KEY
         with open(Q.ROOT / "eval" / "suites" / f"{p['suite']}.toml", "rb") as f:
             suite = tomllib.load(f)
         assert suite["name"] == p["suite"]
