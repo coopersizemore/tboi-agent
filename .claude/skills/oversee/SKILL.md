@@ -32,16 +32,28 @@ Start `python -m eval.evalq watch` as a background command and end the turn. It 
 | A job is done | The runner takes the next step itself: plan steps, adoption, the checks after a training. Report the verdict: the numbers, the likely range, and whether it is clear. "No clear difference" is not "equal" |
 | FOR THE USER TO DECIDE | Put it to the user with the numbers and a recommendation. Carry out the answer (`evalq default <id>`, or leave it) |
 | The trial found a problem | `python -m eval.trial <results>` for the details. Say what it is; fixing it is another session's work |
-| A release is due, or the queue is empty | If nothing plays: `evalq cut`, then reload the mod in the open games. It needs a clean tree and passing tests |
+| "Something looks wrong in" a part | The eval goes on. `python -m eval.trial <results>`, then give the user a recommendation: let it run, or remove it because the result is spoiled |
+| "it needs mod X, and Y is installed" | Its games load one mod. The line says how to install the right one: only if no other game is playing on the installed one |
+| A release is due, or the queue is empty | If nothing plays: `evalq cut` (runs the tests, about 5 minutes: in the background), then reload the mod in the open games if it changed. It refuses while games have work left or the bot has uncommitted changes. It queues a trial and the release check (75 runs in 3 parts, one per open game) |
 | A job failed | Last 20 lines of `data/evalq/<job>.log`. Say why; re-add it only if the cause is gone |
 | A game needs a look | `tools/game_keys.ps1 -Game <n> -Out <png>` shows it. Usual causes: the prompt after a win (space, "no" is the default), the death screen (space), a pause menu, a game out of a run |
-| The runner isn't running | End of `data/evalq/runner.log`, then `python -m eval.evalq start`: it goes on where it stopped |
-| A game has closed | `scripts/launch_game.ps1` (docs/several-games.md): never save slot 1 of Steam's set |
+| The runner isn't running | End of `data/evalq/runner.log`, then `python -m eval.evalq start`: it goes on where it stopped. "already going" just after it died is its last heartbeat: try again after a minute. A changed `eval/evalq.py` needs a restart, which ends the runner's process: ask first, unless nothing plays |
+| A game has closed | See "Open a game" |
 | No progress for hours | Two status lines a minute apart in `data/evalq/runner*.json`: a long run changes rooms, a stuck one doesn't |
 | Training finished | Nothing: its sim comparison is queued. Report it |
 | Training stopped | The runner goes on by itself, twice at most. After that: the end of `data/evalq/<job>.log` |
 
 Say what got a game going again only if the log shows it. If it came back by itself, say that.
+
+## Open a game
+
+`powershell -ExecutionPolicy Bypass -File scripts/launch_game.ps1 -Game <n>`, then `tools/game_keys.ps1 -Game <n> -Keys "right,right" -Out <png>` (commas between keys). Three games at once are proven, a fourth isn't (TASKS V13).
+
+1. Space at the title screen opens the file select, **with file 1 highlighted: in games 1 and 2 that is the user's save.** Move right, look at a screenshot, and press space only when the right file is lit: game 1 file 2, game 2 file 3, game 3 file 2, game 4 file 3.
+2. "Continue" is preselected if there is a run: space. The red mark on its note means hard. A new run must be set to hard.
+3. The status line must name the port (8125, 8126, 8127; none for game 1). The runner takes the game by itself.
+
+Games 3 and 4: run the launcher in the background and press space at the title screen within two minutes, or it closes the copy again. `game_keys.ps1` can't find the game until the launcher is done, so ask the user for that key press if they're there.
 
 ## Decide
 
