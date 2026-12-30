@@ -1,7 +1,8 @@
 """Judges an eval by its protocol's rule (eval/protocols.toml), in words and numbers.
 
 `judge` compares a candidate's results with a baseline's: one main measure decides
-(better, worse or unclear), the others say where a difference comes from.
+(better, worse or unclear), the others say where a difference comes from. A protocol can name
+a guard as well: a candidate that is clearly worse there is worse, whatever the main measure says.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from pathlib import Path
 from eval import paired
 
 ALPHA = 0.05
+N_BOOT = 20000                   # the first look's limit is p < 0.0005: 4000 can't show that well
 NOT_PLAYED = ("seed_failed", "skipped")
 
 
@@ -53,6 +55,18 @@ def _say(row: dict, call: str, limit: float) -> str:
 def _decide(lines: list[dict], limit: float, note: str) -> Verdict:
     call = direction(lines[0], limit)
     return Verdict(call, _say(lines[0], call, limit), lines[0], lines, note)
+
+
+def _guarded(lines: list[dict], main: str, guard: str | None, limit: float,
+             note: str) -> Verdict:
+    """The line `main` decides, unless `guard` is clearly worse."""
+    first = next(r for r in lines if r["key"] == main)
+    v = _decide([first, *(r for r in lines if r is not first)], limit, note)
+    g = next((r for r in lines if r["key"] == guard), None)
+    if g and direction(g, limit) == "worse" and v.call != "worse":
+        v.text = f"{_say(g, 'worse', limit)} That counts although: {v.text}"
+        v.call, v.main = "worse", g
+    return v
 
 
 def judge_rooms(base: list[Path], cand: list[Path], limit: float = ALPHA) -> Verdict:
@@ -106,8 +120,12 @@ def same_layer(base: list[Path], cand: list[Path]) -> None:
                          f"candidate {name[b]}")
 
 
+def shared_seeds(base: list[Path], cand: list[Path]) -> int:
+    return len({s for s, _ in stage_rows(base)} & {s for s, _ in stage_rows(cand)})
+
+
 def look(base: list[Path], cand: list[Path], limit: float, layers: bool = False) -> Verdict:
-    """The main measure of full runs only, from the results files (fast: no logs). `layers`:
+    """Stage reached in full runs, from the results files alone (fast: no logs). `layers`:
     the strategy layer is what is being compared, so the sides may differ in it."""
     if not layers:
         same_layer(base, cand)
@@ -121,19 +139,22 @@ def look(base: list[Path], cand: list[Path], limit: float, layers: bool = False)
 
 
 def judge_budget(base: list[Path], cand: list[Path], limit: float = ALPHA,
-                 layers: bool = False) -> Verdict:
+                 layers: bool = False, line: str = "stage",
+                 guard: str | None = None) -> Verdict:
+    """`line` decides (a key of budget.LINES): each part of the bot by what it is responsible
+    for, which shows a change much sooner than stage reached does."""
     from eval import budget
     from eval import run_report as RR
     if not layers:
         same_layer(base, cand)
-    b = budget.compare(RR.load_group(base).runs, RR.load_group(cand).runs)
+    b = budget.compare(RR.load_group(base).runs, RR.load_group(cand).runs, N_BOOT)
     rows = b.to_json()["rows"]
-    rows.sort(key=lambda r: r["key"] != "stage")
-    if b.pairs:                  # the same test as at the looks
-        rows[0] = look(base, cand, limit, layers).main
+    if b.pairs:                  # the same test as in `look`
+        i = next(i for i, r in enumerate(rows) if r["key"] == "stage")
+        rows[i] = look(base, cand, limit, layers).main
     note = (f"{b.pairs} seeds played by both sides" if b.pairs else
             f"{b.n_base} runs against {b.n_cand}, on different seeds")
-    return _decide(rows, limit, note)
+    return _guarded(rows, line, guard, limit, note)
 
 
 JUDGES = {"rooms": judge_rooms, "gauntlet": judge_gauntlet, "budget": judge_budget}

@@ -1,40 +1,87 @@
 # The standard evals (SPEC §14.4). `python -m eval.evalq` and the dashboard's Queue page run
 # them and judge them by the rules written here, fixed before the results are in.
+# The default fighter and what it is compared with are in fighters.toml, the versions of the bot
+# in releases.toml.
 #
 # When something new needs measuring, add a protocol rather than a one-off command:
 #   question  what it decides, in one sentence
-#   runner    rooms (eval.run_rooms) or floors (eval.run_eval), on eval/suites/<suite>.toml
+#   runner    rooms (eval.run_rooms) or floors (eval.run_eval), on eval/suites/<suite>.toml;
+#             sim: train.sim_eval, on the GPU beside the games (eval/gpu.py)
 #   units     how much is played (rooms, gauntlets or runs). Don't guess it: `python -m
 #             eval.power` says which difference a number of units can show
 #   minutes   what that costs, for the queue's estimates
-#   measure   rooms | gauntlet | budget: how eval/verdict.py compares it
+#   measure   rooms | gauntlet | budget | trial | sim: how it is judged (eval/verdict.py,
+#             eval/trial.py, eval/gpu.py)
+#   line      budget only: which line of the health budget decides (a key of budget.LINES,
+#             default "stage"). Judge each part of the bot by its own line: it shows a change
+#             much sooner than stage reached does
+#   guard     budget only: a second line. Clearly worse there is worse, whatever `line` says
 #   abilities floors only: false plays with --no-abilities (default true)
 #   versus    floors only: another protocol whose results are the baseline, and whose seeds it
 #             replays. A fighter is then compared with itself: what the change between the two
 #             protocols (the strategy layer) does
-#   since     a commit: the bot or the suite changed so much there that results of code from
-#             before it don't compare with later ones. Baselines count only for jobs on the same
-#             side; those listed under [fighter.results] are from before
-#   seeds_from floors only, for code from after `since`: whose seeds to replay. A new baseline
-#             and a candidate can then play at the same time
+#   since     commits where the bot or the suite changed so much that results of code from before
+#             don't compare with later ones; "release" stands for every release in releases.toml.
+#             Baselines count only for jobs between the same two. Those listed under
+#             [fighter.results] are from before the first
+#   seeds_from floors only, for code from after the first `since`: whose seeds to replay. A new
+#             baseline and a candidate can then play at the same time
+#   part      floors only: split into parts of this many runs, which several games can play at
+#             once. Baseline and candidate take turns
 #   looks     floors only: [runs, p limit] pairs. The eval stops at a look when p is below its
 #             limit; the last one is the final test. The limits keep the chance of a false
-#             alarm at 5% over all looks (O'Brien-Fleming)
+#             alarm at 5% over all looks (O'Brien-Fleming). Runs count once both sides have
+#             played the seed
 #   futile_at stop there if the candidate isn't ahead: it would have under a 5% chance of
 #             ending up clearly better
+#   play_baseline  the fighters to beat play it first, if they haven't yet
+
+# What the queue does with a result by itself (the user's decision, 2026-12-30). A candidate that
+# comes out clearly better than the default here, and not clearly worse than a reference, becomes
+# the default: fighters.toml is changed and committed. Ahead with p below `close`, or better and
+# worse at once: a close call, and the user decides.
+[adopt]
+protocol = "endless"
+close = 0.15
+
+[[protocol]]
+id = "sim"
+title = "Sim comparison"
+question = "Is it at least as good in the sim as the policy its training started from?"
+decides = "Whether it gets any game time. Never what to adopt: sim gains have been larger than real ones."
+runner = "sim"
+unit = "comparisons"
+units = 1
+minutes = 15
+measure = "sim"
+margin = { rooms_cleared = 0.25, clear_rate = 0.03 }     # about two standard errors with 1024 rooms
+
+[[protocol]]
+id = "trial"
+title = "Trial"
+question = "Does everything work: settings, mod version, no crashes, no odd behaviour?"
+decides = "Whether the long evals after it start. It compares no fighters."
+runner = "floors"
+suite = "endless"
+unit = "runs"
+units = 3
+minutes = 75
+measure = "trial"
+since = ["9184f9b", "release"]
+seeds_from = ["eval/baselines/endless-ppo-v25/2*"]
 
 [[protocol]]
 id = "smoke"
 title = "Room check"
 question = "Does it still fight at least as well, one room at a time, on every floor?"
-decides = "A policy that is clearly worse here goes no further."
+decides = "Only a clear regression: it shows drops of about 20% or more. No longer a step of `candidate` (12-30): it never stopped one."
 runner = "rooms"
 suite = "rooms-wide"
 unit = "rooms"
 units = 60
 minutes = 30
 measure = "rooms"
-since = "5cd3602"              # the controller fixes and the user's rules of 12-24
+since = ["5cd3602", "release"]   # the controller fixes and the user's rules of 12-24
 
 [[protocol]]
 id = "gauntlet"
@@ -45,27 +92,50 @@ runner = "rooms"
 suite = "gauntlet"
 unit = "gauntlets"
 units = 40
-minutes = 75
+minutes = 120
 measure = "gauntlet"
-since = "5cd3602"              # also: the second version of the suite (V11)
+since = ["5cd3602", "release"]   # also: the second version of the suite (V11)
 play_baseline = true           # the policy to beat plays it first, if it hasn't yet
 
 [[protocol]]
 id = "endless"
 title = "Endless runs"
 question = "How far does it get in real runs, and which part of the bot is responsible?"
-decides = "The default policy. It can show a difference of about 0.6 stages."
+decides = "The default fighter. It can show a change of about 13% in health lost per fight; in stage reached only about 1.1 stages (12-30, from v25, v27 and v28)."
 runner = "floors"
 suite = "endless"
 unit = "runs"
 units = 75
-minutes = 1140
+minutes = 1800
 measure = "budget"
+line = "fights"                # what the fighter is responsible for ...
+guard = "stage"                # ... and it must not get him less far
 # The strategy layer is on (`abilities`, true by default) since 12-25: it won by 1.95 stages.
-since = "9184f9b"              # mod 0.4.2, one price for health, the win rule, the layer on
+since = ["9184f9b", "release"]   # mod 0.4.2, one price for health, the win rule, the layer on
 seeds_from = ["eval/baselines/endless-ppo-v25/2*"]
+part = 25
 looks = [[25, 0.0005], [50, 0.014], [75, 0.045]]
 futile_at = 50
+play_baseline = true
+
+# What `python -m eval.evalq cut` plays: the default fighter on the new release against itself on
+# the one before. Its runs are then the baseline for new fighters. All of the bot can have
+# changed, so stage reached decides, and only "clearly worse" is a reason to act.
+[[protocol]]
+id = "release"
+title = "Release check"
+question = "Does the same fighter get as far with the new version of the bot?"
+decides = "Whether the release stands. The table says which part of the bot changed."
+same_as = "endless"            # its results are `endless` results, too
+runner = "floors"
+suite = "endless"
+unit = "runs"
+units = 75
+minutes = 1800
+measure = "budget"
+since = ["9184f9b", "release"]
+seeds_from = ["eval/baselines/endless-ppo-v25/2*"]
+part = 25
 
 # Judged on 12-25, and `endless` has the layer on since: queued as it is, this would compare
 # the layer with itself. Give it a protocol without the layer to compare with first.
@@ -73,12 +143,12 @@ futile_at = 50
 id = "strategy"
 title = "Strategy layer"
 question = "Does the strategy layer (bombs, items, shops, full clears) get the same fighter further?"
-decides = "Whether evals should have it on from now on. It can show a difference of about 0.6 stages."
+decides = "Whether evals should have it on from now on. It can show a difference of about 1.1 stages."
 runner = "floors"
 suite = "endless"
 unit = "runs"
 units = 75
-minutes = 1140
+minutes = 1800
 measure = "budget"
 versus = "endless"             # the same seeds, played without it
 
@@ -86,25 +156,9 @@ versus = "endless"             # the same seeds, played without it
 [[plan]]
 id = "candidate"
 title = "Full check of a new fighter"
-steps = ["smoke", "gauntlet", "endless"]
+steps = ["sim", "trial", "gauntlet", "endless"]
 
-# The first is the policy to beat (and whose seeds the endless runs replay). Results of jobs
-# the queue has played are found by themselves; `results` lists the older ones.
-# The default since 12-27 (user's decision). v25 and v22 stay, to compare with.
-[[fighter]]
-id = "v28"
-policy = "runs/ppo-v28-600m/best.npz"
-
-[[fighter]]
-id = "v25"
-policy = "runs/ppo-v25-1200m/best.npz"
-[fighter.results]
-smoke = ["eval/baselines/rooms-wide-ppo-v25/2*"]
-endless = ["eval/baselines/endless-ppo-v25/2*"]
-
-[[fighter]]
-id = "v22"
-policy = "runs/ppo-v22-200m/best.npz"
-[fighter.results]
-smoke = ["eval/baselines/rooms-wide-ppo-v22/2*"]
-endless = ["eval/baselines/endless-ppo-v22/20261223-044117*"]
+[[plan]]
+id = "check-release"
+title = "Check of a new release (`evalq cut` queues it)"
+steps = ["trial", "release"]

@@ -32,6 +32,9 @@ BUCKETS = 5                      # stages 1, 2, 3, 4, 5 and later
 # Share of normal fights per stage bucket: v22's 53 endless runs (`endless-ppo-v22`). Fixed,
 # so that numbers from different evals can be put side by side.
 MIX = np.array([0.248, 0.250, 0.234, 0.145, 0.123])
+# Boss fights among all fights: 225 endless runs of v25, v27 and v28 with the strategy layer
+# (12-27). Fixed for the same reason.
+BOSS_SHARE = 0.085
 
 _F = {k: i for i, k in enumerate(
     ["one", "stage", "rooms", "floors", "stuck", "boss_n", "boss_lost", "out_lost", "gained",
@@ -91,6 +94,13 @@ def _fight(s: np.ndarray) -> np.ndarray:
     return np.where(total > 0, v / np.where(total > 0, total, 1), np.nan)
 
 
+def _all_fights(s: np.ndarray) -> np.ndarray:
+    """What the fighter is judged by: one number for everything it does."""
+    n = s[..., _F["boss_n"]]
+    boss = np.where(n > 0, s[..., _F["boss_lost"]] / np.where(n > 0, n, 1), np.nan)
+    return (1 - BOSS_SHARE) * _fight(s) + BOSS_SHARE * boss
+
+
 @dataclass(frozen=True)
 class Line:
     key: str
@@ -102,6 +112,8 @@ class Line:
 
 
 LINES = [
+    Line("fights", "fighter", "half hearts lost per fight, bosses included, fixed mix", -1,
+         _all_fights, 3),
     Line("fight", "fighter", "half hearts lost per normal fight, fixed stage mix", -1, _fight),
     Line("boss", "fighter", "half hearts lost per boss fight", -1, _ratio("boss_lost", "boss_n")),
     Line("outside", "controller", "half hearts lost outside fights, per 10 rooms", -1,

@@ -1,0 +1,28 @@
+# The default fighter and what new ones are compared with. This is the only place that says so:
+# docs and commands point here. The eval queue changes it by itself after a clear win (the rule is
+# in protocols.toml, [adopt]); by hand: `python -m eval.evalq default <id or runs/<run>>`, which
+# also takes a change back.
+default = "v28"
+references = ["v25", "v22"]      # besides the default. A new default keeps v22 and the one before it
+
+# `options` (beams, release, shield): what the fighter plays with. `results`: baselines from
+# before the queue kept them; what the queue has played it finds by itself.
+
+[[fighter]]
+id = "v28"
+policy = "runs/ppo-v28-600m/best.npz"
+since = "2026-12-27: the user's decision; endless stage 6.93 against v25's 6.27 (p = 0.085)"
+
+[[fighter]]
+id = "v25"
+policy = "runs/ppo-v25-1200m/best.npz"
+[fighter.results]
+smoke = ["eval/baselines/rooms-wide-ppo-v25/2*"]
+endless = ["eval/baselines/endless-ppo-v25/2*"]
+
+[[fighter]]
+id = "v22"
+policy = "runs/ppo-v22-200m/best.npz"
+[fighter.results]
+smoke = ["eval/baselines/rooms-wide-ppo-v22/2*"]
+endless = ["eval/baselines/endless-ppo-v22/20261223-044117*"]
