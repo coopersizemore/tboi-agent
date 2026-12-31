@@ -68,7 +68,7 @@ An eval's size and stopping rule are fixed before it starts. Don't stop one earl
 By hand, for what the queue can't know (what plays now: `python -m eval.evalq`):
 
 1. **V26 on the release check's deaths.** The check of r1 finished on 12-31: stage 7.12 against 6.93, no clear difference, 6 of 75 runs stuck (C41).
-2. **v29 is training** (T22, T19, T20; schema v9). The release r1 is on v8, so its checks won't queue by themselves: when it ends, `evalq cut`, then `evalq add candidate runs/ppo-v29-600m/best.npz`.
+2. **v29's checks are queued** (12-31): trained, and release r2 (66c9451, schema v9) cut for it. r2's own check with v28 goes first, then v29: sim, trial, gauntlet, endless.
 3. **Runs that get stuck on the same seeds** (C41).
 4. **Slides in cleared rooms** (C15, C34): the top cause of hits there.
 5. **S31**, exploring weighed against the fixed rule, once the release check is done.
