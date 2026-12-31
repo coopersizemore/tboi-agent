@@ -6,6 +6,9 @@ Together the N shards run every test exactly once, new ones included.
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 import pytest
 
 
@@ -28,3 +31,18 @@ def pytest_collection_modifyitems(config, items):
         i, n = shard
         config.hook.pytest_deselected(items=[t for k, t in enumerate(items) if k % n != i - 1])
         items[:] = items[i - 1::n]
+
+
+MAPS_FULL = 40_000        # of the 65,530 memory maps Linux allows a process by default
+
+
+@pytest.fixture(autouse=True)
+def _room_for_compiled_programs():
+    """Every sim config a test uses compiles its own step, and JAX keeps them all. A process
+    that runs out of memory maps dies ("LLVM compilation error: Cannot allocate memory"), so
+    drop them in time."""
+    yield
+    jax = sys.modules.get("jax")
+    maps = Path("/proc/self/maps")
+    if jax is not None and maps.exists() and len(maps.read_bytes().splitlines()) > MAPS_FULL:
+        jax.clear_caches()
