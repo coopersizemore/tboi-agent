@@ -871,3 +871,26 @@ The Haunt (260.0, Size 26) in the same three endless runs, 27 fights in which it
 - **From corner to corner:** x 86 to 554, 26 units from either side wall, turning back every 60 to 70 updates in long fights. Median speed in the strip 1 to 7 units per update, quartiles up to 11, single stretches 10 to 15.
 - **It attacks on the way** (states 8 and 9).
 - **Who stands in the strip is run over:** most of its contact hits came with him at y 150 to 215.
+
+## Where the health goes in full runs, by source (r1 and r2, 2026-12-31)
+
+All 75 runs of r1's release check and the first 37 of r2's, both with v28: 2,902 hits, 4,020 half hearts. 58% in normal rooms, 24% in boss rooms, the rest elsewhere. The tasks from it: C42-C49, S37-S40, T23, T24.
+
+| Source | Half hearts | Hits | Notes |
+|---|---|---|---|
+| Eyes' beams (60.0) | 297 | 152 | the largest; T22 |
+| Beams from the sky (effect 19) | 145 | 75 | Isaac's fight and Holy Eyes; seen 18 to 20 updates ahead; T23 |
+| Needle | 108 | 96 | dash |
+| Chubber's worm (39.22, thrown by 39.2) | 107 | 54 | speed about 14, hits a median 6 updates after it appears; T24 |
+| Boom Fly | 99 | 97 | explodes on death, mostly by his own shot; C46 |
+| Bony's shots | 79 | | |
+| Baby's shots | 72 | | |
+| Red creep | 54 | | |
+| Squirt | 48 | | dash, speed about 16 |
+
+- **Per room seen**, the dearest are Eyes (1.93 half hearts), Wall Huggers (1.5) and Chubbers (1.43).
+- **Explosions** (295 hits, 401 half hearts): about half of the hits are enemies that explode on death, killed by him from inside the blast. The rest: troll bombs, his own bombs, exploding shots, TNT and his own items.
+- **Bishop (805):** the enemies it shields are reported with `vuln` true and `invinc` false. The white champion (color 6) is reported correctly.
+- **Slots:** a blast moves the wreck to another tile, and its `coll` stays 4, so the raw data so far can't tell a wreck from a working machine.
+- **3 Dollar Bill** changes the held list every few seconds: it lends him other items' effects, blocklisted ones too.
+- **How sure:** one fighter on two releases, r2's runs incomplete. Sources come from the logged entity; "likeliest secret wall was right" was matched approximately.
