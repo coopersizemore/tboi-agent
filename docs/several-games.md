@@ -44,7 +44,7 @@ There is nothing to choose. When one of games 2 to 4 is open and in a run, it ta
 
 - **As many games help as there are jobs that can play now.** An endless eval is split into parts of 25 runs that different games can play at once; other jobs are never split, and the steps of one `candidate` wait for each other.
 - Jobs from before this feature only play in game 1. Remove them and add them again to change that.
-- Verdicts of jobs that played while another game was open say so. Whether that changes results is not checked yet (TASKS V10).
+- Verdicts of jobs that played while another game was open say so. Checked with two games on 12-25: no sign that a second one makes play worse (V10 in `tasks-done.md`).
 
 **Take one game back,** and hand it over again:
 

@@ -47,7 +47,7 @@ Say what got a game going again only if the log shows it. If it came back by its
 
 ## Open a game
 
-`powershell -ExecutionPolicy Bypass -File scripts/launch_game.ps1 -Game <n>`, then `tools/game_keys.ps1 -Game <n> -Keys "right,right" -Out <png>` (commas between keys). Three games at once are proven, a fourth isn't (TASKS V13).
+`powershell -ExecutionPolicy Bypass -File scripts/launch_game.ps1 -Game <n>`, then `tools/game_keys.ps1 -Game <n> -Keys "right,right" -Out <png>` (commas between keys). Four games at once have played (12-30).
 
 1. Space at the title screen opens the file select, **with file 1 highlighted: in games 1 and 2 that is the user's save.** Move right, look at a screenshot, and press space only when the right file is lit: game 1 file 2, game 2 file 3, game 3 file 2, game 4 file 3.
 2. "Continue" is preselected if there is a run: space. The red mark on its note means hard. A new run must be set to hard.
