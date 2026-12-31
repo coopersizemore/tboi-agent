@@ -74,20 +74,26 @@ def _rel_vel(s: State, vel: jax.Array) -> jax.Array:
 
 
 def _pending_beams(s: State, d: jax.Array) -> dict[str, jax.Array]:
-    """The beam_* features (encode.py via bridge/tracks.py `beam_rows`): emitters that are
-    attacking along a known axis and haven't fired yet. `d`: player -> enemy, tiles."""
-    pending = s.en_alive & s.en_trig & (s.en_beams > 0) & (s.en_code & 1 > 0) & ~s.en_fired
+    """The beam_* and aim_* features (encode.py via bridge/tracks.py `beam_rows`): emitters
+    that are attacking along a known line and haven't fired yet. `d`: player -> enemy, tiles."""
+    lined = s.en_laser & s.en_shown
+    aimed = lined & ~s.en_lcard
+    beams = jnp.where(lined, 1, jnp.where(s.en_trig, s.en_beams, 0))
+    pending = s.en_alive & (beams > 0) & (s.en_code & 1 > 0) & ~s.en_fired
     x, y = s.en_baxis[:, 0], s.en_baxis[:, 1]
     u = jnp.stack([jnp.stack([x, y], -1), jnp.stack([-x, -y], -1),
                    jnp.stack([-y, x], -1), jnp.stack([y, -x], -1)], 1)          # (E, 4, 2)
     t = jnp.maximum(-(d[:, None, :] * u).sum(-1), 0.0)
     q = d[:, None, :] + u * t[..., None]
-    far = jnp.where(jnp.arange(4)[None, :] < s.en_beams[:, None], (q * q).sum(-1), jnp.inf)
+    far = jnp.where(jnp.arange(4)[None, :] < beams[:, None], (q * q).sum(-1), jnp.inf)
     i = jnp.argmin(far, 1)[:, None, None]
     q, u = jnp.take_along_axis(q, i, 1)[:, 0], jnp.take_along_axis(u, i, 1)[:, 0]
-    return {"beam_pending": pending.astype(F32), "beam_dx": q[:, 0] * pending,
-            "beam_dy": q[:, 1] * pending, "beam_cos": u[:, 0] * pending,
-            "beam_sin": u[:, 1] * pending}
+    out = {}
+    for name, on in (("beam", pending & ~aimed), ("aim", pending & aimed)):
+        out |= {f"{name}_pending": on.astype(F32), f"{name}_dx": q[:, 0] * on,
+                f"{name}_dy": q[:, 1] * on, f"{name}_cos": u[:, 0] * on,
+                f"{name}_sin": u[:, 1] * on}
+    return out
 
 
 def _enemies(s: State):

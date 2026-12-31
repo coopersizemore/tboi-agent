@@ -98,7 +98,9 @@ def scene(enemies=(), player=(7, 4), tiles=None, **player_over):
         en_mtimer=col("mtimer", 1000.0), en_mcount=jnp.zeros(C.E_MAX),
         en_summons=col("summons", 0.0).astype(jnp.int32),
         en_laser=col("laser", 0.0) > 0, en_lcard=col("lcard", 1.0) > 0,
-        en_lhalf=col("lhalf", C.LASER_HALF_THICK), en_bomber=col("bomber", 0.0) > 0,
+        en_lhalf=col("lhalf", C.LASER_HALF_THICK),
+        en_shown=col("shown", 0.0) > 0, en_locked=jnp.zeros(C.E_MAX, bool),
+        en_bomber=col("bomber", 0.0) > 0,
         en_explode=col("explode", 0.0) > 0,
         en_parent=col("parent", -1.0).astype(jnp.int32),
         en_link=col("link", 0.0).astype(jnp.int32), en_gap=col("gap", 24.0),
@@ -912,6 +914,100 @@ def test_laser_expires():
               player=(2, 6))
     s, _ = run(s, [(0, 0)] * 30, cfg=dataclasses.replace(OPEN, laser_time=(10.0, 10.0)))
     assert not bool(np.asarray(s.lz_alive).any())
+
+
+def _aimer(**over):
+    """An enemy that aims a thin laser at the player, off both axes, after 12 updates."""
+    return {"col": 3, "row": 2, "arch": C.ARCH_SHOOTER, "timer": 13.0, "telegraph": 12.0,
+            "laser": 1, "lcard": 0, "lhalf": C.LASER_HALF_THIN, "period": 100.0, **over}
+
+
+LOCK = dataclasses.replace(OPEN, laser_flash_prob=0.0)
+
+
+def _hits(out):
+    return sum(int(o[3]["hits"]) for o in out)
+
+
+def test_an_aimed_laser_goes_where_he_stood_when_the_charge_began():
+    s, out = run(scene([_aimer()], player=(9, 5)), [(E, 0)] * 8, cfg=LOCK)
+    i = int(np.argmax(np.asarray(s.lz_alive)))
+    assert bool(s.lz_alive[i])
+    want = np.degrees(np.arctan2(3, 6))                    # at (9, 5), where he was
+    assert float(s.lz_ang[i]) == pytest.approx(want, abs=1.5)
+
+
+@pytest.mark.parametrize("kind", ["shooter", "armed", "boss"])
+def test_he_can_step_off_an_aimed_laser_but_not_stand_in_it(kind):
+    n = S.MOVE.index("NE")
+    enemy = {"shooter": _aimer(),
+             "armed": _aimer(arch=C.ARCH_WANDERER, armed=1, gun_t=13.0, speed=0.0, timer=1000.0),
+             "boss": _aimer(arch=C.ARCH_CHASER, boss=1, speed=0.0, timer=1000.0, hp=500.0,
+                            mtimer=1.0, moves=1 << C.BOSS_MOVES.index(C.MOVE_LASER))}[kind]
+    for move, hit in ((0, True), (n, False)):
+        s, out = run(scene([enemy], player=(9, 5)), [(move, 0)] * 8, cfg=LOCK)
+        assert (_hits(out) > 0) == hit
+    # As up to v1.19, aimed at the moment of firing: stepping aside is no use.
+    old = dataclasses.replace(LOCK, laser_lock=False)
+    _, out = run(scene([enemy], player=(9, 5)), [(n, 0)] * 8, cfg=old)
+    assert _hits(out) > 0
+
+
+def test_who_charges_a_laser_stands_still():
+    s = scene([_aimer(arch=C.ARCH_CHASER, armed=1, gun_t=13.0, timer=1000.0, speed=3.0)],
+              player=(9, 5))
+    s, _ = run(s, [(0, 0)] * 2, cfg=LOCK)
+    here = np.asarray(s.en_pos[0])
+    s, _ = run(s, [(0, 0)] * 3, cfg=LOCK)
+    assert bool(s.en_locked[0]) and np.allclose(np.asarray(s.en_pos[0]), here)
+
+
+def test_a_second_laser_aims_anew():
+    s, _ = run(scene([_aimer(period=30.0)], player=(9, 5)), [(0, 0)] * 8, cfg=LOCK)
+    s = s._replace(pl_pos=at(3, 7), lz_alive=jnp.zeros_like(s.lz_alive))
+    for _ in range(20):
+        s, _ = run(s, [(0, 0)], cfg=LOCK)
+        if np.asarray(s.lz_alive).any():
+            break
+    i = int(np.argmax(np.asarray(s.lz_alive)))
+    assert float(s.lz_ang[i]) == pytest.approx(90.0, abs=1.0)
+
+
+def test_the_observation_shows_a_fixed_line_until_the_beam_is_out():
+    f = S.ENEMY_FEATURES.index
+    for shown, lcard, group in ((1, 0, "aim"), (1, 1, "beam"), (0, 0, None)):
+        s, out = run(scene([_aimer(shown=shown, lcard=lcard)], player=(9, 5)), [(E, 0)] * 8,
+                     cfg=LOCK)
+        rows = [np.asarray(o[0]["enemies"][0]) for o in out]
+        for name in ("aim", "beam"):
+            seen = [bool(r[f(f"{name}_pending")]) for r in rows]
+            assert seen == ([True] * 6 + [False] * 2 if name == group else [False] * 8)
+        if group == "aim":
+            r = rows[4]
+            assert np.degrees(np.arctan2(r[f("aim_sin")], r[f("aim_cos")])) == pytest.approx(
+                np.degrees(np.arctan2(3, 6)), abs=2.5)
+
+
+def test_some_aimed_beams_are_only_a_flash():
+    cfg = dataclasses.replace(OPEN, laser_flash_prob=1.0, laser_time=(20.0, 20.0))
+    for lcard, life in ((0, 4.0), (1, 20.0)):
+        s, _ = run(scene([_aimer(timer=2.0, lcard=lcard)], player=(9, 5)), [(0, 0)], cfg=cfg)
+        assert np.asarray(s.lz_alive).any()
+        assert 0 < float(np.asarray(s.lz_life).max()) <= life
+        assert lcard == 0 or float(np.asarray(s.lz_life).max()) > 10
+
+
+def test_reset_gives_lines_only_to_those_whose_charge_shows():
+    cfg = C.SimConfig(laser_shooter_prob=1.0, laser_armed_prob=1.0, armed_prob=0.6)
+    s, _ = jax.vmap(lambda k: reset(k, cfg))(jax.random.split(jax.random.PRNGKey(5), 128))
+    alive = np.asarray(s.en_alive)
+    laser = np.asarray(s.en_laser) & alive
+    shown = np.asarray(s.en_shown) & laser           # reused slots keep the flag
+    arch = np.asarray(s.en_arch)
+    assert shown.sum() > 50 and (laser & ~shown).any()
+    assert not (laser & (arch == C.ARCH_HOPPER)).any()
+    assert not (shown & ((arch == C.ARCH_CHARGER) | np.asarray(s.en_explode)
+                         | (np.asarray(s.en_guard) == C.GUARD_NEAR))).any()
 
 
 def test_boss_laser_move_fires_and_hits_for_a_full_heart():

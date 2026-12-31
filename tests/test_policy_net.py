@@ -178,7 +178,7 @@ def test_value_head_is_optional_and_shares_the_trunk(tmp_path):
     assert "head/value/w" in again
 
 
-@pytest.mark.parametrize("version", [6, 7])
+@pytest.mark.parametrize("version", [6, 7, 8])
 def test_older_schema_policy_is_upgraded_and_computes_the_same(tmp_path, monkeypatch, version):
     """A policy from an older schema computes on today's observation exactly what it computed
     on its own: every feature appended since, in any group, has zero weight."""

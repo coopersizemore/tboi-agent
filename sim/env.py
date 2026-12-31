@@ -306,6 +306,12 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = N
     guard = jnp.where(trig, C.GUARD_NONE, guard)
     open0 = open0 & ~trig
     armed, laser, bomber = armed & ~trig, laser & ~trig, bomber & ~trig
+    if cfg.laser_lock:
+        laser = laser & ~hopper                            # they'd fire without a charge
+    # The observer must see the attack start when the line is fixed: not Host-like ones
+    # (attacking while open) and chargers (attacking while they dash).
+    shown = (laser & ~explode & (guard != C.GUARD_NEAR) & (arch != C.ARCH_CHARGER)
+             & (jax.random.uniform(jax.random.fold_in(key, 60), (E,)) < cfg.laser_shown_prob))
     ring = ring & ~trig
     n_shots = jnp.where(trig, jnp.minimum(n_shots, 5), n_shots)
     period = jnp.where(trig, _uniform(kv[15], cfg.trig_rest, (E,)), period)
@@ -371,6 +377,7 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = N
         en_moves=moves, en_move=jnp.zeros(E, jnp.int32), en_mnext=jnp.zeros(E, jnp.int32),
         en_mtimer=mtimer, en_mcount=jnp.zeros(E, F32), en_summons=summons.astype(jnp.int32),
         en_laser=laser, en_lcard=lcard, en_lhalf=lhalf, en_bomber=bomber, en_explode=explode,
+        en_shown=shown, en_locked=jnp.zeros(E, bool),
         en_parent=jnp.full(E, -1, jnp.int32), en_link=jnp.zeros(E, jnp.int32),
         en_gap=jnp.where(ambush, _uniform(ka[4], cfg.ambush_emerge, (E,)), 0.0),
         en_orbit=jnp.zeros(E, F32), en_ospeed=jnp.zeros(E, F32),
@@ -531,6 +538,9 @@ def track(s: State) -> State:
                      jnp.stack([zero, jnp.sign(to[:, 1])], -1))
     inward = jnp.array(C.CLING_INWARD, F32)[jnp.maximum(s.en_cling, 0)]
     axis = jnp.where((s.en_cling >= 0)[:, None], inward, axis)
+    dist = jnp.linalg.norm(to, axis=-1, keepdims=True)
+    line = jnp.where(dist > 1e-3, to / jnp.maximum(dist, 1e-3), 0.0)
+    axis = jnp.where((s.en_laser & s.en_shown & ~s.en_lcard)[:, None], line, axis)
     near = ((jnp.linalg.norm(s.lz_pos[None, :, :] - s.en_pos[:, None, :], axis=-1)
              < S.BEAM_START_NEAR) & s.lz_alive[None, :]).any(1)
     return s._replace(
@@ -955,6 +965,7 @@ def _enemies(s: State, key, walk, fly, cfg, field):
     hold = jnp.where(t_beam, t_life, hold)
     timer = jnp.where(release, s.en_period, timer)
     vel = jnp.where((trig & (charging | (hold > 0)))[:, None], 0.0, vel)
+    vel = jnp.where((s.en_locked & s.en_laser)[:, None], 0.0, vel)     # v1.20
     # Clingers slide along their wall: trackers toward the player's spot, crawlers at random.
     c_turn = cling & s.en_crawl & (s.en_turn <= 0)
     c_sign = jnp.where(c_turn, jnp.where(jax.random.uniform(k_t[1], ax.shape) < 0.5, 1.0, -1.0),
@@ -1041,7 +1052,21 @@ def _enemies(s: State, key, walk, fly, cfg, field):
     mt = jnp.where(done, base_t, mt)
     vel = jnp.where((slam_landed | b_ended)[:, None], 0.0, vel)   # no slide after a landing
 
+    # v1.20: a laser's line is fixed when its charge starts (`attacking`), not when it fires.
+    lock_ang = jnp.where(s.en_locked, jnp.degrees(jnp.arctan2(s.en_tdir[:, 1], s.en_tdir[:, 0])),
+                         jnp.nan)                          # nan: aim now
+    locked = s.en_locked
+    if cfg.laser_lock:
+        tel = s.en_telegraph
+        locked = ((s.en_laser & ~g_closed
+                   & ((shooter & (timer <= tel)) | (gunner & (gun_t <= tel))))
+                  | (boss & (move == C.MOVE_WINDUP) & (mnext == C.MOVE_LASER)))
+        fix = locked & (~s.en_locked | fire)
+        ahead = jnp.where((s.en_lcard)[:, None], nearest, dirp)
+        tdir = jnp.where(fix[:, None], ahead, tdir)
+
     s = s._replace(en_pos=pos, en_vel=vel, en_timer=timer, en_hop_left=new_left, en_gun_t=gun_t,
+                   en_locked=locked,
                    en_open=g_open, en_gtimer=g_timer, en_dir=cdir, en_dash=dash, en_turn=turn,
                    en_move=move, en_mnext=mnext, en_mtimer=mt, en_mcount=mcount, en_under=under,
                    en_btimer=bt_a, en_gap=gap_a, en_wind=wind, en_hold=hold, en_tdir=tdir)
@@ -1051,7 +1076,8 @@ def _enemies(s: State, key, walk, fly, cfg, field):
     aim_dir = jnp.where(trig[:, None], tdir, dirp)
     s = _spawn_projectiles(s, shots, aim_dir, k_proj, cfg, force_ring=ring_fire)
     s = _spawn_beams(s, t_beam, t_life, fly)
-    s = _spawn_laser(s, (fire & s.en_laser) | laser0, jax.random.fold_in(key, 18), cfg, fly)
+    s = _spawn_laser(s, (fire & s.en_laser) | laser0, lock_ang, jax.random.fold_in(key, 18), cfg,
+                     fly)
     s = _spawn_bomb(s, fire & s.en_bomber, jax.random.fold_in(key, 19), cfg, walk)
     return _summon(s, summon, km[5], cfg)
 
@@ -1089,9 +1115,10 @@ def _spawn_beams(s: State, fire, life, fly) -> State:
         lz_dmg=jnp.where(put, jnp.ones(L, jnp.int32), s.lz_dmg))
 
 
-def _spawn_laser(s: State, fire, key, cfg, fly) -> State:
+def _spawn_laser(s: State, fire, lock_ang, key, cfg, fly) -> State:
     """The first firing enemy's laser into a free slot (one per update): from the enemy
-    toward the player (along the nearest axis if it fires on axes), to the wall."""
+    along `lock_ang` (degrees; nan: toward the player now, along the nearest axis if it
+    fires on axes), to the wall."""
     L = C.LZ_MAX
     who = jnp.argmax(fire)
     free = ~s.lz_alive
@@ -1101,8 +1128,13 @@ def _spawn_laser(s: State, fire, key, cfg, fly) -> State:
     horiz = jnp.abs(to[0]) >= jnp.abs(to[1])
     axis = jnp.where(horiz, jnp.where(to[0] >= 0, 0.0, 180.0), jnp.where(to[1] >= 0, 90.0, -90.0))
     ang = jnp.where(s.en_lcard[who], axis, jnp.degrees(jnp.arctan2(to[1], to[0]))).astype(F32)
+    ang = jnp.where(jnp.isnan(lock_ang[who]), ang, lock_ang[who]).astype(F32)
     length = _beam_length(start, ang, fly)
     life = _uniform(key, cfg.laser_time)
+    kf = jax.random.split(jax.random.fold_in(key, 1), 2)
+    flash = (~s.en_lcard[who] & ~s.en_boss[who]
+             & (jax.random.uniform(kf[0], ()) < cfg.laser_flash_prob))
+    life = jnp.where(flash, _uniform(kf[1], cfg.laser_flash_time), life)
     dmg = jnp.where(s.en_boss[who], cfg.laser_damage_boss, 1).astype(jnp.int32)
     return s._replace(
         lz_alive=s.lz_alive | put,

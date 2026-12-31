@@ -247,10 +247,11 @@ def _enemies(npcs, px, py, pvx, pvy, obs, info, frame, seen):
     rows = []
     for i, n in _indexed_enemies(npcs):
         t = seen[i]
-        beam = (0.0,) * 5
+        beam = aim = (0.0,) * 5
         if t is not None and t.beams:
-            beam = (1.0, *tracks.beam_rows((n["x"] - px) / S.TILE, (n["y"] - py) / S.TILE,
+            line = (1.0, *tracks.beam_rows((n["x"] - px) / S.TILE, (n["y"] - py) / S.TILE,
                                            t.axis, t.beams))
+            beam, aim = (beam, line) if t.aimed else (line, aim)
         dx, dy = (n["x"] - px) / S.TILE, (n["y"] - py) / S.TILE
         max_hp = n.get("max_hp") or 0
         state = n.get("state")
@@ -267,7 +268,7 @@ def _enemies(npcs, px, py, pvx, pvy, obs, info, frame, seen):
             float(n.get("champion", -1) not in (-1, None)),
             float((n.get("type"), n.get("var", 0)) in S.EXPLODING_ENEMIES),
             min((frame - t.since) / S.STATE_TIME_SCALE, 1.0) if t is not None else 0.0,
-            *beam,
+            *beam, *aim,
         )))
     _fill(rows, obs, "enemies", S.K_ENEMIES, info)
 

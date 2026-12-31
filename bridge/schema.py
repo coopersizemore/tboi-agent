@@ -17,10 +17,10 @@ v5 and earlier scaled everything by 2).
 
 import re
 
-SCHEMA_VERSION = 8
-# The raw message (mod/extract.lua) has only gained optional fields since v6: v7 and v8 add
+SCHEMA_VERSION = 9
+# The raw message (mod/extract.lua) has only gained optional fields since v6: v7 to v9 add
 # encoder-side features. The bridge accepts a mod that reports any of these.
-MOD_SCHEMA_OK = (6, 7, 8)
+MOD_SCHEMA_OK = (6, 7, 8, 9)
 
 DEFAULT_PORT = 8123
 # Session and results folders start with this: <date>-<time>, then the port of the game they
@@ -123,6 +123,7 @@ FEATURES_ADDED: dict[int, dict[str, tuple[str, ...]]] = {
         "enemies": ("state_time", "beam_pending", "beam_dx", "beam_dy", "beam_cos", "beam_sin"),
         "hazards": ("creep_hurts",),
         "tiles": ("spikes_down", "spikes_flip")},
+    9: {"enemies": ("aim_pending", "aim_dx", "aim_dy", "aim_cos", "aim_sin")},
 }
 
 
@@ -150,6 +151,10 @@ ENEMY_FEATURES = (
     "beam_pending",       # charging a beam along a known axis (BEAM_EMITTERS)
     "beam_dx", "beam_dy",       # player -> nearest point the beam will cover, tiles
     "beam_cos", "beam_sin",     # the direction of that beam
+    # v9: the same for a beam that isn't on an axis: its line goes through where the player
+    # stood when the charge began (AIMED_EMITTERS). Inputs of their own, so that policies
+    # from before don't see beam_* in rooms where they never had it.
+    "aim_pending", "aim_dx", "aim_dy", "aim_cos", "aim_sin",
 )
 
 M_PROJECTILES = 32
@@ -270,6 +275,13 @@ BEAM_EMITTERS = {
     # Not The Lamb (273, state 11, 4 beams): only a third of those charges fire.
 }
 BEAM_FROM_WALL = (241,)         # these fire straight away from the nearest wall
+# Enemies that aim a beam at the player when the charge starts and fire along that line, in any
+# direction: (type, variant) -> NpcStates that charge (None = any attacking state). Logged
+# (docs/spikes.md "It Lives' beams"): the line passes a median 0.4 units from where he stood 10
+# updates before the beam.
+AIMED_EMITTERS = {
+    (60, 0): None,              # Eye, 10-12 updates; also the Eyes of It Lives
+}
 BEAM_START_NEAR = 30.0          # world units: a laser starting this close is the emitter's own
 
 # Creep that doesn't hurt (EffectVariant): white and black slow, slippery brown slides.

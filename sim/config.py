@@ -448,7 +448,17 @@ class SimConfig:
     laser_armed_prob: float = 0.04
     laser_time: tuple[float, float] = (20.0, 40.0)       # updates a laser lasts
     laser_telegraph: tuple[float, float] = (10.0, 30.0)  # attack state before it fires
-    laser_cardinal_prob: float = 0.7   # per enemy: along the axis nearest the player
+    laser_cardinal_prob: float = 0.5   # per enemy: along the axis nearest the player, else
+                                       # straight at him (0.7 up to v1.19)
+    # v1.20 (task T22; docs/spikes.md "It Lives' beams"). A beam's line is fixed when its
+    # charge starts, as logged, so he can step off it. Up to v1.19 it was aimed at the moment
+    # of firing, and an aimed one always hit. Who charges stands still, and armed hoppers,
+    # which fire on landing without a charge, get no laser. False: as up to v1.19.
+    laser_lock: bool = True
+    laser_shown_prob: float = 0.75     # not bosses: a type whose line the observation shows
+                                       # (schema.AIMED_EMITTERS, BEAM_EMITTERS); 0: none
+    laser_flash_prob: float = 0.5      # aimed beams, not bosses': this short instead
+    laser_flash_time: tuple[float, float] = (2.0, 4.0)   # logged Eyes: 2 to 4 updates
     laser_thick_prob: float = 0.85     # thick (half-width 16), else thin (5)
     laser_damage_boss: int = 2         # half-hearts (other lasers: 1)
     # Bombs (v1.9). Shooters and armed enemies (bosses too) whose volleys are a troll bomb

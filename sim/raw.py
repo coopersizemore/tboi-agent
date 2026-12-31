@@ -34,6 +34,8 @@ WEAPON_TEARS = 1            # WeaponType.WEAPON_TEARS
 PROJ_WIGGLE = 1 << 5        # ProjectileFlags.WIGGLE: one of schema.PROJ_CURVED
 # Vis by its number of beams, and Rage Creep for a clinger: in schema.BEAM_EMITTERS.
 ENTITY_VIS, VIS_VARIANT, ENTITY_RAGE_CREEP = 39, {1: 0, 2: 1, 4: 3}, 241
+# Timed lasers whose line is shown: in schema.AIMED_EMITTERS and BEAM_EMITTERS.
+ENTITY_EYE, ENTITY_RED_GHOST = 60, 285
 PROJ_SMART = 1 << 0         # ProjectileFlags.SMART: one of schema.PROJ_HOMING
 PROJ_EXPLODE = 1 << 1       # ProjectileFlags.EXPLODE: one of schema.PROJ_EXPLODES
 
@@ -90,6 +92,8 @@ def to_raw(state: State, frame0: int = 0, room_idx: int = 0) -> dict:
         elif s.en_trig[e] and s.en_beams[e] > 0:
             kind = ((ENTITY_RAGE_CREEP, 0) if s.en_cling[e] >= 0
                     else (ENTITY_VIS, VIS_VARIANT[int(s.en_beams[e])]))
+        elif s.en_laser[e] and s.en_shown[e]:
+            kind = (ENTITY_RED_GHOST if s.en_lcard[e] else ENTITY_EYE, 0)
         npcs.append({
             "x": gx + float(s.en_pos[e, 0]), "y": gy + float(s.en_pos[e, 1]),
             "vx": float(s.en_vel[e, 0]) * orr, "vy": float(s.en_vel[e, 1]) * orr,

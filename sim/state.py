@@ -92,6 +92,8 @@ class State(NamedTuple):
     en_laser: Array       # bool: its volleys are a laser (v1.9)
     en_lcard: Array       # bool: its lasers go along the axis nearest the player
     en_lhalf: Array       # float32 its lasers' half-width, world units
+    en_shown: Array       # bool: a laser enemy whose line the observation shows (v1.20)
+    en_locked: Array      # bool: charging a laser whose line is fixed, in `en_tdir` (v1.20)
     en_bomber: Array      # bool: its volleys are a troll bomb dropped near the player
     en_explode: Array     # bool: explodes when it dies (Boom Fly)
     en_parent: Array      # int32 slot it is attached to, -1 if free (v1.10)
@@ -112,7 +114,7 @@ class State(NamedTuple):
     en_wind: Array        # float32 updates left charging (0 = not charging)
     en_wdur: Array        # float32 updates a charge takes
     en_hold: Array        # float32 updates left standing still behind its own beam
-    en_tdir: Array        # (E, 2) unit axis of the current attack
+    en_tdir: Array        # (E, 2) unit axis of the current attack, or line of the laser
     en_beams: Array       # int32 beams per attack (1, 2, 4), 0 = shots
     en_cling: Array       # int32 wall it clings to (config.CLING_*), -1 = none (v1.14)
     en_crawl: Array       # bool: a clinger that wanders and attacks on a timer
@@ -128,6 +130,7 @@ class State(NamedTuple):
     en_code: Array        # int32 bits: attacking, jumping, intangible, invulnerable; -1 = new
     en_since: Array       # float32 updates since `en_code` last changed
     en_baxis: Array       # (E, 2) axis nearest the player when the attack was first seen
+                          #   (`en_shown` ones that aim: the direction to him)
     en_fired: Array       # bool: a beam has come out of it during this attack
 
     # Enemy projectiles [P_MAX].

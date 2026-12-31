@@ -99,6 +99,30 @@ def test_beam_rows():
     assert nearest_axis(3, -3) == (1.0, 0.0) and nearest_axis(1, -3) == (0.0, -1.0)
 
 
+def test_an_eye_aims_at_where_he_stood_when_the_charge_began():
+    """Any direction, in inputs of its own: beam_* stays 0, as policies before v9 knew it."""
+    enc = Encoder()
+    eye = lambda state, age: {**vis(3, 1, state, age), "type": 60}  # noqa: E731
+    px, py = tile_center(7, 4)                                    # 4 right, 3 down: 5 tiles
+    enc.encode(obs_at(100, [eye(WALK, 50)], {"x": px, "y": py}))
+    enc.encode(obs_at(102, [eye(ATTACK, 52)], {"x": px, "y": py}))
+    # 1 tile further off along the line's normal (-0.6, 0.8).
+    o, _ = enc.encode(obs_at(104, [eye(ATTACK, 54)], {"x": px - 24, "y": py + 32}))
+    r = o["enemies"][0]
+    assert not r[EF["beam_pending"]:EF["beam_sin"] + 1].any()
+    assert r[EF["aim_pending"]:] == pytest.approx([1, 0.6, -0.8, 0.8, 0.6], abs=1e-5)
+    x, y = tile_center(3, 1)
+    o, _ = enc.encode(obs_at(106, [eye(ATTACK, 56)], lasers=[laser(x, y, 36.9)]))
+    assert not o["enemies"][0, EF["aim_pending"]:].any()
+
+
+def test_an_eye_right_on_top_of_him_has_no_line():
+    x, y = tile_center(3, 1)
+    t = EnemyTracks().update(obs_at(100, [{**vis(3, 1, ATTACK, 50), "type": 60}],
+                                    {"x": x, "y": y}))[0]
+    assert t.aimed and t.axis == (0.0, 0.0)
+
+
 def test_a_log_without_ages_has_no_tracks():
     n = vis(3, 4, ATTACK, 50)
     del n["age"]

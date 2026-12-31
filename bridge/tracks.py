@@ -1,5 +1,5 @@
 """What one observation can't show: how long an enemy has been in its state, and the beam it
-is charging (schema v8).
+is charging (schema v8; aimed beams v9).
 
 A Vis fixes its firing line when the charge starts, about 28 updates before the beam. A player
 who sees the charge start knows the line; a policy without memory doesn't. `EnemyTracks`
@@ -27,6 +27,7 @@ class Track:
     axis: tuple[float, float] = (0.0, 0.0)  # unit direction of the first one
     onset: int = 0                          # frame of the first observation of the charge
     charging: bool = False                  # in the state that charges (fired or not)
+    aimed: bool = False                     # `axis` points at where the player stood
 
     @property
     def beam_dirs(self) -> list[tuple[float, float]]:
@@ -43,6 +44,12 @@ def nearest_axis(dx: float, dy: float) -> tuple[float, float]:
     if abs(dx) >= abs(dy):
         return float(dx > 0) - float(dx < 0), 0.0
     return 0.0, float(dy > 0) - float(dy < 0)
+
+
+def aim_line(dx: float, dy: float) -> tuple[float, float]:
+    """The unit direction of (dx, dy); zero for a player right on top of the emitter."""
+    d = math.hypot(dx, dy)
+    return (dx / d, dy / d) if d > 1e-3 else (0.0, 0.0)
 
 
 def state_code(n: dict) -> tuple[bool, bool, bool, bool]:
@@ -100,7 +107,9 @@ class EnemyTracks:
         code = state_code(n)
         t = Track(n["x"], n["y"], code,
                   was.since if was is not None and was.code == code else frame)
-        kind = S.BEAM_EMITTERS.get((n.get("type"), n.get("var", 0)))
+        who = (n.get("type"), n.get("var", 0))
+        t.aimed = who in S.AIMED_EMITTERS
+        kind = (1, S.AIMED_EMITTERS[who]) if t.aimed else S.BEAM_EMITTERS.get(who)
         if kind is None or not (code[0] if kind[1] is None else n.get("state") in kind[1]):
             return t
         beams, t.charging = kind[0], True
@@ -108,8 +117,9 @@ class EnemyTracks:
             t.beams, t.axis, t.onset = was.beams, was.axis, was.onset
         else:
             t.beams, t.onset = beams, frame
+            to = p["x"] - n["x"], p["y"] - n["y"]
             t.axis = (_off_wall(n, room) if n["type"] in S.BEAM_FROM_WALL
-                      else nearest_axis(p["x"] - n["x"], p["y"] - n["y"]))
+                      else aim_line(*to) if t.aimed else nearest_axis(*to))
         if any(math.hypot(x - n["x"], y - n["y"]) < S.BEAM_START_NEAR for x, y in starts):
             t.beams = 0                                       # it has fired: a hazard row now
         return t
