@@ -28,7 +28,8 @@ OPEN = C.SimConfig(rock_density=(0.0, 0.0), pit_density=(0.0, 0.0), door_prob=0.
                    lake_prob=0.0, cling_prob=0.0, trig_prob=0.0, explode_walker_prob=0.0,
                    spike_cycle_prob=0.0, explosive_prob=0.0,
                    guard_tear_hold=0.0, lob_prob=0.0, boss_lob_prob=0.0,
-                   boss_beam_probs=(1.0, 0.0, 0.0), beam_follow_prob=0.0, beam_spin_prob=0.0)
+                   boss_beam_probs=(1.0, 0.0, 0.0), beam_follow_prob=0.0, beam_spin_prob=0.0,
+                   boss_patrol_prob=0.0)
 E = S.MOVE.index("E")
 W = S.MOVE.index("W")
 
@@ -114,6 +115,7 @@ def scene(enemies=(), player=(7, 4), tiles=None, **player_over):
         en_hold=jnp.zeros(C.E_MAX), en_tdir=jnp.zeros((C.E_MAX, 2)),
         en_beams=col("beams", 0.0).astype(jnp.int32),
         en_cling=col("cling", -1.0).astype(jnp.int32), en_crawl=col("crawl", 0.0) > 0,
+        en_patrol=col("patrol", -1.0).astype(jnp.int32),
         en_split=col("split", 0.0).astype(jnp.int32), en_child_hp=col("child_hp", 5.0),
         en_spawn_gap=col("spawn_gap", 0.0), en_spawn_t=col("spawn_t", 0.0),
         pl_soul=jnp.int32(0), pl_radius=jnp.float32(C.PLAYER_RADIUS),
@@ -1447,6 +1449,74 @@ def test_procedural_volleys_vary_shape_count_and_speed():
                              jax.random.PRNGKey(0), OPEN)
     v = np.asarray(out.pr_vel)[np.asarray(out.pr_alive)]
     assert len(v) == 1 and np.linalg.norm(v[0]) == pytest.approx(8.0, rel=1e-4)
+
+
+EDGE = 0.5 + 26.0 / C.TILE               # tiles: a boss of size 26 touching a wall
+
+
+def _patroller(side, **over):
+    return {"col": 7, "row": 4, "arch": C.ARCH_FLY, "boss": 1, "hp": 1e4, "radius": 26.0,
+            "speed": 10.0, "patrol": side, **over}
+
+
+@pytest.mark.parametrize("side,across,wall", [
+    (C.CLING_TOP, 1, 0.0), (C.CLING_BOTTOM, 1, 8.0), (C.CLING_LEFT, 0, 0.0),
+    (C.CLING_RIGHT, 0, 14.0)])
+def test_a_patrolling_boss_flies_from_corner_to_corner_along_its_wall(side, across, wall):
+    player = (7, 6) if side != C.CLING_BOTTOM else (7, 2)
+    s = scene([_patroller(side)], player=player, pl_iframes=jnp.int32(10_000))
+    s, _ = run(s, [(0, 0)] * 15)                             # there within 30 updates
+    at_, ways = [], []
+    for t in range(90):
+        s, _ = run(s, [(0, 0)], key=t)
+        at_.append(np.asarray(s.en_pos[0]))
+        ways.append(float(s.en_vel[0, 1 - across]))
+    at_ = np.array(at_) / C.TILE
+    np.testing.assert_allclose(np.abs(at_[:, across] - wall), EDGE, atol=0.01)
+    last = (14 if across else 8) - EDGE
+    along = at_[:, 1 - across]
+    assert along.min() == pytest.approx(EDGE, abs=0.3) and along.max() == pytest.approx(
+        last, abs=0.3)
+    ways = np.array(ways)
+    assert set(np.round(ways)) <= {-10.0, 0.0, 10.0} and (ways == 0).mean() < 0.15
+    flips = (np.diff(np.sign(ways[ways != 0])) != 0).sum()
+    assert flips >= 3
+
+
+def test_a_patrolling_boss_runs_over_who_stands_by_its_wall_and_nobody_else():
+    for row, hit in ((1, True), (4, False)):
+        s = scene([_patroller(C.CLING_TOP, col=2, row=1)], player=(9, row))
+        _, out = run(s, [(0, 0)] * 40)
+        assert bool(_hits(out)) == hit
+
+
+def test_a_patrolling_boss_shoots_on_the_way_and_comes_back_after_a_slam():
+    s = scene([_patroller(C.CLING_TOP, armed=1, gun_t=20.0, gun_period=20.0)], player=(7, 7),
+              pl_iframes=jnp.int32(10_000))
+    s, _ = run(s, [(0, 0)] * 14)
+    assert np.asarray(s.pr_alive).any() and float(np.abs(s.en_vel[0, 0])) == 10.0
+    slam = _patroller(C.CLING_TOP, moves=1, mtimer=30.0, telegraph=4.0, hop_dur=12.0,
+                      hop_range=400.0, ghost=1)
+    s = scene([slam], player=(7, 6), pl_iframes=jnp.int32(10_000))
+    cfg = dataclasses.replace(OPEN, boss_base_time=(1e3, 1e3))
+    ys = []
+    for t in range(50):
+        s, _ = run(s, [(0, 0)], key=t, cfg=cfg)
+        ys.append(float(s.en_pos[0, 1]) / C.TILE)
+    assert ys[12] == pytest.approx(EDGE, abs=0.01) and max(ys) > 4
+    assert ys[-1] == pytest.approx(EDGE, abs=0.01)
+
+
+def test_some_bosses_patrol_and_nobody_else():
+    cfg = C.SimConfig(boss_prob=0.3)
+    s, _ = jax.vmap(lambda k: reset(k, cfg))(jax.random.split(jax.random.PRNGKey(5), 512))
+    boss = np.asarray(s.en_alive & s.en_boss)
+    pat = np.asarray(s.en_patrol) >= 0
+    assert 0.12 < pat[boss].mean() < 0.28
+    assert not (pat & ~np.asarray(s.en_boss)).any()
+    assert np.asarray(s.en_flying)[pat & boss].all()
+    assert set(np.asarray(s.en_arch)[pat & boss]) <= {C.ARCH_FLY, C.ARCH_SHOOTER}
+    assert set(np.asarray(s.en_patrol)[pat & boss]) == {0, 1, 2, 3}
 
 
 def test_default_rooms_have_procedural_shooters_mostly_bosses():

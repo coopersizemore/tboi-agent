@@ -117,6 +117,7 @@ class State(NamedTuple):
     en_tdir: Array        # (E, 2) unit axis of the current attack, or line of the laser
     en_beams: Array       # int32 beams per attack (1, 2, 4), 0 = shots
     en_cling: Array       # int32 wall it clings to (config.CLING_*), -1 = none (v1.14)
+    en_patrol: Array      # int32 wall a boss flies along (config.CLING_*), -1 = none (v1.21)
     en_crawl: Array       # bool: a clinger that wanders and attacks on a timer
     en_lob: Array         # bool: its shots are single lobbed ones that explode (T15)
     en_split: Array       # int32 children it leaves when it dies (v1.19)

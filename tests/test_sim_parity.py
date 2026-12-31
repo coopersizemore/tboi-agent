@@ -341,6 +341,13 @@ def test_parity_dashers_and_ambushers():
     assert sum(i.n_under for i in infos) > 10
 
 
+def test_parity_patrolling_bosses():
+    cfg = C.SimConfig(n_enemies=(1, 3), boss_prob=1.0, boss_patrol_prob=1.0,
+                      boss_base_time=(10.0, 30.0), hearts=(200, 200),
+                      shape_probs=(0.3,) + (0.1,) * 7)
+    rollout(cfg, n_envs=16, n_steps=40, seed=87, check_every=2)
+
+
 def test_parity_procedural_volleys():
     cfg = C.SimConfig(n_enemies=(1, 3), boss_prob=1.0, boss_armed_prob=1.0, proc_boss_prob=1.0,
                       boss_base_time=(4.0, 10.0), hearts=(200, 200))

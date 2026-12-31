@@ -328,6 +328,13 @@ class SimConfig:
     stomp_lock: float = 12.0           # last updates of the shadow: stops tracking
     stomp_speed: float = 4.5           # world units/update while tracking the player
     stomp_land: tuple[float, float] = (10.0, 20.0)     # updates landed, still attacking
+    # Patrols (v1.21, task T20; docs/spikes.md "Bosses that patrol a wall"). Logged (The
+    # Haunt): most of the last phase in the strip along the wall, touching it, flying from
+    # corner to corner at 3-7 units per update (up to 10-15), shooting all the while; whoever
+    # stands in the strip is run over. Such a boss keeps to one wall, any of the four, and goes
+    # back to it after a slam, a dash or a stomp. 0: none, as up to v1.20.
+    boss_patrol_prob: float = 0.2
+    boss_patrol_speed: tuple[float, float] = (3.0, 12.0)
     boss_base_time: tuple[float, float] = (20.0, 80.0)    # updates of archetype behavior
     boss_slam_air: tuple[float, float] = (14.0, 48.0)     # updates in the air
     boss_slam_aim_error: tuple[float, float] = (10.0, 60.0)

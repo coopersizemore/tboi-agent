@@ -132,6 +132,11 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = N
         boss_room = (boss & alive).any()
         alive, boss, champ = _boss_room(boss_room, alive, boss, champ,
                                         jax.random.fold_in(key, 50), cfg)
+    # v1.21: some bosses fly along a wall (shooters too); the rest of their moves stay.
+    ko = jax.random.split(jax.random.fold_in(key, 63), 3)
+    patrol = boss & (jax.random.uniform(ko[0], (E,)) < cfg.boss_patrol_prob)
+    arch = jnp.where(patrol & (arch != C.ARCH_SHOOTER), C.ARCH_FLY, arch)
+    flying, hopper, wanderer = flying | patrol, hopper & ~patrol, wanderer & ~patrol
     hp = hp * jnp.where(boss, _uniform(kx[2], cfg.boss_hp_mult, (E,)), 1.0)
     kq = jax.random.split(jax.random.fold_in(key, 10), 8)
     radius = jnp.where(boss, _uniform(kq[0], cfg.boss_radius, (E,)),
@@ -175,6 +180,7 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = N
     charger = arch == C.ARCH_CHARGER
     speed = jnp.where(charger, _uniform(kg[0], cfg.charger_speed, (E,)), speed)
     speed = jnp.where(wanderer, _uniform(kb[2], cfg.wanderer_speed, (E,)), speed)
+    speed = jnp.where(patrol, _uniform(ko[1], cfg.boss_patrol_speed, (E,)), speed)
     # v1.12: some chargers dash aimed at the player (any direction), some of those
     # (ambushers) start underground and hide there between dashes.
     ka = jax.random.split(jax.random.fold_in(key, 24), 6)
@@ -387,6 +393,7 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = N
         en_trig=trig, en_wind=jnp.zeros(E, F32), en_wdur=wdur, en_hold=jnp.zeros(E, F32),
         en_tdir=z2(E), en_beams=beams,
         en_cling=jnp.where(cling, side, -1).astype(jnp.int32), en_crawl=crawl,
+        en_patrol=jnp.where(patrol, jax.random.randint(ko[2], (E,), 0, 4), -1).astype(jnp.int32),
         en_lob=jnp.zeros(E, bool),
         en_split=jnp.zeros(E, jnp.int32), en_child_hp=jnp.zeros(E, F32),
         en_spawn_gap=jnp.zeros(E, F32), en_spawn_t=jnp.zeros(E, F32),
@@ -648,6 +655,7 @@ def _link_up(s: State, key, cfg) -> State:
         en_trig=w(jnp.zeros(E, bool), s.en_trig), en_wind=w(jnp.zeros(E, F32), s.en_wind),
         en_hold=w(jnp.zeros(E, F32), s.en_hold), en_cling=w(jnp.full(E, -1, jnp.int32), s.en_cling),
         en_crawl=w(jnp.zeros(E, bool), s.en_crawl),
+        en_patrol=w(jnp.full(E, -1, jnp.int32), s.en_patrol),
         en_btimer=jnp.where(burrow, _uniform(jax.random.fold_in(key, 1), cfg.burrow_up, (E,)),
                             s.en_btimer),
     )
@@ -1007,11 +1015,23 @@ def _enemies(s: State, key, walk, fly, cfg, field):
     along = jnp.where(top_bottom[:, None], jnp.array([1.0, 0.0], F32), jnp.array([0.0, 1.0], F32))
     vel = jnp.where(cling[:, None], along * slide[:, None], vel)
     cdir = jnp.where(cling[:, None], along * c_sign[:, None], cdir)
+    # v1.21 patrols: toward their wall and along it, turning back in the corners, also while
+    # shooting; not in the moves that go somewhere, nor while a laser charges or lasts.
+    pat = s.en_alive & (s.en_patrol >= 0) & (
+        (move == C.MOVE_BASE) | (move == C.MOVE_BURST) | ((move == C.MOVE_WINDUP) & (
+            (mnext == C.MOVE_BURST) | (mnext == C.MOVE_SUMMON))))
+    p_tb = s.en_patrol <= C.CLING_BOTTOM
+    p_along = jnp.where(p_tb[:, None], jnp.array([1.0, 0.0], F32), jnp.array([0.0, 1.0], F32))
+    p_out = -jnp.array(C.CLING_INWARD, F32)[jnp.maximum(s.en_patrol, 0)]
+    p_sign = jnp.where((s.en_dir * p_along).sum(-1) >= 0, 1.0, -1.0)
+    vel = jnp.where(pat[:, None], (p_along * p_sign[:, None] + p_out) * sp, vel)
     vel = jnp.where(s.en_alive[:, None], vel, 0.0)
 
     # Slamming bosses fly over everything, like flyers.
     solid = jnp.where((s.en_flying | slamming | shadow)[:, None, None], fly[None], walk[None])
     pos, blocked = jax.vmap(R.move_box)(s.en_pos, vel, s.en_radius, solid)
+    p_back = jnp.where(jnp.where(p_tb, blocked[:, 0], blocked[:, 1]), -p_sign, p_sign)
+    cdir = jnp.where(pat[:, None], p_along * p_back[:, None], cdir)
     # Clingers sit half in the wall, so they skip the box collision and stop at the corners.
     ca = jnp.where(top_bottom, s.en_pos[:, 0], s.en_pos[:, 1]) + slide
     last = jnp.where(top_bottom, (~fly).any(0).sum(), (~fly).any(1).sum()).astype(F32) * C.TILE
@@ -1290,7 +1310,7 @@ def _place(s: State, put, pos, flying, speed, hp, radius) -> State:
         en_proc=w(b(False), s.en_proc),
         en_trig=w(b(False), s.en_trig), en_wind=w(f(0.0), s.en_wind),
         en_hold=w(f(0.0), s.en_hold), en_cling=w(i32(-1), s.en_cling),
-        en_crawl=w(b(False), s.en_crawl),
+        en_crawl=w(b(False), s.en_crawl), en_patrol=w(i32(-1), s.en_patrol),
         en_summons=w(i32(0), s.en_summons),
         en_split=w(i32(0), s.en_split), en_spawn_gap=w(f(0.0), s.en_spawn_gap),
         en_code=w(i32(-1), s.en_code), en_born=w(i32(s.frame), s.en_born),
