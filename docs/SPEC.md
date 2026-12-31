@@ -34,7 +34,7 @@ An autonomous agent that plays **The Binding of Isaac: Repentance+** through a L
 | 16 | Milestones M0-M7: exit criteria, decisions, results | See below |
 | 17, 18 | Risks, open questions | Planning ahead |
 
-§ 16 by milestone: M0-M3 spikes, bridge, scripted baseline, BC. M4: the first sim versions and PPO. M5: takeover, triage, the improve and evaluate loop, the beam reflex. M6: charge weapons and active items. M7: the planner.
+§ 16 by milestone: M0-M3 spikes, bridge, scripted baseline, BC. M4: the first sim versions and PPO. M5: takeover, triage, the beam reflex (its evaluate loop and gate are superseded by § 14.4). M6: charge weapons and active items. M7: the planner.
 
 **What a sim version added, or how a policy was trained and did, is in [sim-history.md](sim-history.md)**, not here: search it for the version (`Sim v1.12`) or the policy (`ppo-v22`).
 
@@ -675,7 +675,7 @@ With Mother, whom it reached for the first time and lost to 3 times out of 3, `r
 | Planner | Half hearts gained per floor, minus what its errands cost | 2.7 gained |
 | Everything together | Stage reached, rooms per run | 3.13; 47 |
 
-It separates the parts: between v22's two endless evals only the controller changed, and only its line moved much (0.60 → 0.29, p = 0.001; fights 0.46 → 0.44, p = 0.61). Between v22 and v25 on the same code only the fighter changed, and only its normal-fight line moved (0.44 → 0.35, p = 0.012; §16, v25).
+It separates the parts: between v22's two endless evals only the controller changed, and only its line moved much (0.60 → 0.29, p = 0.001; fights 0.46 → 0.44, p = 0.61). Between v22 and v25 on the same code only the fighter changed, and only its normal-fight line moved (0.44 → 0.35, p = 0.012; `docs/sim-history.md`, v25).
 
 A survival model fitted to the logs (S12's run simulator) turns the lines into an expected stage. If the lines improve and the stage doesn't, the model is missing something, and that is worth knowing.
 
@@ -903,14 +903,20 @@ No time estimates: each milestone is done when its exit criteria pass.
   - First use, on the 20 first-10 challenges of `ppo-v12-100m` and `ppo-v11-100m` (33 bot hits): **sim-missing 58%** (Poky, invulnerable, 8 hits, all in the r010 boss room; Maw/Clotty, shooters that move, 6; Army Fly segments 2; Boom Fly explosions 2; a Night Crawler curved shot 1), sim-partial 9% (Dip, One Tooth dashes), policy 33% (Attack Fly, Fatty, Boom Fly contact, Mushroom shots). No demo-coverage hits: every modeled type had 2,000+ human steps.
 - *Ledger:* `python -m eval.ledger` → `eval/ledger.md` (tracked): every run (kind, parent, data, commit, its own sim eval or BC val accuracy) and real-game results pooled per policy and per challenge set (baseline copies counted once; assisted and human runs left out). `train.sim_eval` now saves its table to `eval/sim_evals/<ts>.json` (tracked), and the ledger ranks the latest one against real results (Kendall's tau on hits per room and clear rate), redoing M4's sim/real check whenever either side changes.
 
-**The loop (proposed; to confirm once M4 has picked a policy):**
+> **Superseded: the loop and the gate below are history. Don't follow them.** What holds now is §14.4 ("The process since 2026-12-30"), with the numbers in `eval/protocols.toml` and what follows from each result in `docs/TASKS.md` ("Standing rules"). Step by step:
+> - *Measure (1) and gate (4, and the gate under "Started"):* `python -m eval.evalq add candidate runs/<run>/best.npz`. The queue plays the steps, judges them and changes the default. The room suite no longer decides an adoption.
+> - *Triage (2):* still done, when a step came out worse, before the next training.
+> - *Fix (3):* sim gaps still come first, but training runs go through `train/recipes.toml`, several changes per run, approved by the user.
+> - *Record (5):* the ledger still holds; the queue doesn't update it.
+
+**The loop (2026-12-19, superseded):**
 1. *Measure* the candidate: `eval.run_rooms --repeat 3 --policy runs/<cand>` (`--only 10` first as a smoke test).
 2. *Triage:* `eval.triage <the 3 results dirs>`.
 3. *Fix the biggest bucket:* sim gaps → add the mechanic to the sim (with a parity test), continue PPO from the candidate (`ppo.init`), check `train.sim_eval`. Demo coverage or policy → collect takeover corrections on `rooms-train` with the candidate, rebuild the dataset, fine-tune with BC (`train.init`).
 4. *Gate:* `train.sim_eval` with the current best and the new policy, then the real room suite (3 runs), `eval.aggregate <best> --vs <new>`. Adopt only if better (paired tests on clears and hits per room) with no regression on bosses.
 5. *Record:* `eval.ledger`; commit `eval/ledger.md` and the `eval/sim_evals/` file.
 
-**Started (2026-12-20).** Start policy: `ppo-v13-200m`. Gate (replaces step 4's significance rule, which 3 runs can't meet for small gains: `ppo-v13-200m` was better on every count at p = 0.16): adopt when the new policy clears more and takes fewer hits per room over 3 runs with no fewer bosses; if clears and hits disagree, or the difference is within one challenge, run a 4th pass before deciding. Report the paired p-values and intervals (since 2026-12-22; Fisher and permutation p before that, which missed most real differences: `docs/spikes.md`, "Paired room evals"). First triage (`ppo-v13-200m`, 203 hits): sim-partial 57% (boss patterns 54: Monstro, Dingle, Reap Creep, Famine; dashes 50, Needles 43), sim-missing 32% (explosions 22, moving shooters 14, creep 10), policy 9%, demo-coverage 1%. So the first rounds improve the sim, not demos.
+**Started (2026-12-20; its gate is superseded, see the note above).** Start policy: `ppo-v13-200m`. Gate (replaces step 4's significance rule, which 3 runs can't meet for small gains: `ppo-v13-200m` was better on every count at p = 0.16): adopt when the new policy clears more and takes fewer hits per room over 3 runs with no fewer bosses; if clears and hits disagree, or the difference is within one challenge, run a 4th pass before deciding. Report the paired p-values and intervals (since 2026-12-22; Fisher and permutation p before that, which missed most real differences: `docs/spikes.md`, "Paired room evals"). First triage (`ppo-v13-200m`, 203 hits): sim-partial 57% (boss patterns 54: Monstro, Dingle, Reap Creep, Famine; dashes 50, Needles 43), sim-missing 32% (explosions 22, moving shooters 14, creep 10), policy 9%, demo-coverage 1%. So the first rounds improve the sim, not demos.
 
 **Direction (2026-12-20), with the goal of full runs in mind.** The `rooms` suite comes from Basement, Caves and Depths only (`stage 1/3/5`, StageType 0), so it says nothing about the second half of a run, and triaging its failures tunes the sim toward its 50 rooms. So:
 1. *A wide suite pair* (done, `sim-history.md` "Wide suites"): a held-out eval suite drawn from every floor of a run, which only judges policies and never picks sim features, and a disjoint training suite for triage and takeover. `rooms` stays frozen as the trend line.
