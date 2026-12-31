@@ -9,7 +9,7 @@
 min_changes = 3      # a run bundles at least this many changes ...
 max_wait_days = 3    # ... or its oldest change has waited this long
 
-# No recipe yet. One looks like this:
+# A recipe looks like this:
 #
 # [[recipe]]
 # id = "v29"
@@ -23,3 +23,19 @@ max_wait_days = 3    # ... or its oldest change has waited this long
 # approved = 2026-12-30                      # only the user's yes puts this here
 #
 # `ppo.init` and `out.root` are not for `set`: the lane fills them in.
+
+# v29: v28 on a sim with beams and bosses as logged (docs/spikes.md "It Lives' beams").
+# Same settings as v28's run. `changes` holds only what is merged, so with `approved` set it
+# still waits for the third one. When a change is merged, move its line in, with that day's date:
+#   { what = "T22 aimed beams fix their aim before they fire, and the policy sees the line", since = ... }
+#   { what = "T19 beams that turn: after him, and a cross that spins", since = ... }
+#   { what = "T20 bosses that patrol along a wall", since = ... }
+[[recipe]]
+id = "v29"
+name = "ppo-v29-600m"
+init = "runs/ppo-v28-600m/best.npz"
+config = "train/configs/ppo.toml"
+set = ["ppo.total_steps=600000000", "ppo.lr=1e-4", "ppo.eval_every=50"]
+changes = []
+hours = 5                                    # v28 took 4.6
+# approved =                                 # the user's yes

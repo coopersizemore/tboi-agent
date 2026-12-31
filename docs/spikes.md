@@ -849,3 +849,16 @@ Five logged fights of 12-24, 20 beams, 27 hits. The logged fighter was replayed 
 - **Long beams** (8 beams, 16 hits): state 8, charge 28 updates ahead (animation from 40), on for about 75 updates, turning towards him. Hits repeat about every 31 updates.
 - **Why the reflex doesn't help:** `pin/2` is not among its charge triggers (`BEAM_EMITTERS`, `CHARGE` in `agent/beams.py`), so it only reacts once the beam is there, and it takes a turning beam for a line that stays put.
 - **Smallest missing piece:** a charge trigger for The Frail with the line aimed at him, not along an axis. The aim looked settled about 28 updates ahead (long) and 16 (short). The repeat hits also need the turn to be foreseen. Untested.
+
+## It Lives' beams, and how Eyes aim (T19, T22, 2026-12-30)
+
+From the three endless runs of 12-25 (v25, v27, v28; 225 runs): every room with It Lives (78) or The Frail (62.2), and for v28 also every room with an Eye (60). Observations are 2 updates apart; beams were followed by place and angle. A beam that hit at once is often missing from the observation nearest to the hit, so the source of a hit is taken from the damage event.
+
+- **It Lives has two kinds of beam,** 184 laser hits, almost all a full heart:
+  - **Its Eyes (60.0): 144 hits,** 479 beams, thin (variant 2, Size 5), on for only 2 to 4 updates, charge 10 to 12, along no axis.
+  - **A cross of four thick beams from 78.10: 40 hits,** 43 crosses, from the middle of the room, starting on the diagonals. It speeds up, then spins at a steady 1.5 to 1.8 degrees per update, either way, never changing direction, for about 110 updates (54 to 180).
+- **An Eye fixes its aim when the charge starts.** The beam's line passes a median 0.4 units from where he stood 10 updates before, against 11 from where he stands as it fires. So stepping aside during the charge works: in It Lives fights he had moved a median 6.7 units sideways in the 12 updates before when hit, 18.9 when missed.
+- **Eyes elsewhere do the same** (v28, 125 beams, 58 laser hits): 0.4 units at 10 updates; 6.0 units when hit, 36.8 when missed.
+- **The Frail's beams** (34 beams, 44 hits) are as in the section before: 35% turn, nearly always towards him, at up to about 0.8 degrees per update.
+- **Vis Versa (836) was in none of the 225 runs.** Bent beams (T12) matter for the room suites, not for full runs.
+- **What the sim lacks:** `_spawn_laser` aims at the player at the moment of firing, so an aimed beam (30% of them, `laser_cardinal_prob`) can't be dodged and teaches nothing. No sim beam turns. The policy isn't told an Eye's line either: it sees `attacking` and `state_time`, but `beam_pending` covers only beams along an axis.

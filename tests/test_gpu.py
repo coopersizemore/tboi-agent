@@ -198,8 +198,8 @@ def test_due(tmp_path):
     assert "exists" in G.due(_recipe(), G.BATCH, TODAY, tmp_path)
 
 
-def test_the_shipped_recipes_are_usable_and_empty(tmp_path):
-    assert G.recipes()["recipe"] == {}
+def test_the_shipped_recipes_are_usable(tmp_path):
+    json.dumps(G.recipes())
     path = tmp_path / "r.toml"
     path.write_text('[[recipe]]\nid="a"\nname="n"\napproved=2026-12-30\n'
                     'changes=[{what="w", since=2026-12-28}]\n')
