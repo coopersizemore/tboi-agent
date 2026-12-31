@@ -247,7 +247,7 @@ Source: every room-eval and floor-eval session's damage events and the obs befor
 - **Explosions: 177 hits (7%).** Boom Fly (25.0) 52; the player's own tears (2.0) 45, all Ipecac in room `d.656`; butt bombs (4.9) 24; Kamikaze Leech (55.1) 12; troll bombs (4.3) 6; super troll bombs (4.4) 2. Damage 1 ×130, 2 ×53.
 - **Troll bombs:** dropped by Little Horn (404); Bumbino is 916. Fuse about 30 updates (some about 60), mostly stationary; first seen a median ~100 units (2.5 tiles) from the player.
 - Event frames and obs frames use different counters, so "how long before the hit was the bomb or beam visible" can't be read from them directly.
-- What sim v1.9 takes from this: SPEC §16 M5 "Sim v1.9".
+- What sim v1.9 takes from this: `docs/sim-history.md` "Sim v1.9".
 
 ## Sim v1.14: exploders, aligned beams, wall creeps, pit lakes (2026-12-22)
 
@@ -709,7 +709,7 @@ Hits outside fights in `20261224-051906`, `-060939` (to frame 60,566 of run 6) a
 
 ## Hosts under fire and exploding shots, for the sim (12-24, T17 and T15)
 
-Logs: v25's 75 endless runs and ten finished 12-24 sessions. The sim has both now, off by default (SPEC §16, after v1.17).
+Logs: v25's 75 endless runs and ten finished 12-24 sessions. The sim has both now, off by default (`docs/sim-history.md`, v1.18).
 
 **Closed Hosts (type 27, variants 0 and 3), him within 240 units:**
 
@@ -861,7 +861,7 @@ From the three endless runs of 12-25 (v25, v27, v28; 225 runs): every room with 
 - **Eyes elsewhere do the same** (v28, 125 beams, 58 laser hits): 0.4 units at 10 updates; 6.0 units when hit, 36.8 when missed.
 - **The Frail's beams** (34 beams, 44 hits) are as in the section before: 35% turn, nearly always towards him, at up to about 0.8 degrees per update.
 - **Vis Versa (836) was in none of the 225 runs.** Bent beams (T12) matter for the room suites, not for full runs.
-- **What the sim lacked, up to v1.19** (added in v1.20 and v1.21, SPEC §16): `_spawn_laser` aims at the player at the moment of firing, so an aimed beam (30% of them, `laser_cardinal_prob`) can't be dodged and teaches nothing. No sim beam turns. The policy isn't told an Eye's line either: it sees `attacking` and `state_time`, but `beam_pending` covers only beams along an axis.
+- **What the sim lacked, up to v1.19** (added in v1.20 and v1.21, `docs/sim-history.md`): `_spawn_laser` aims at the player at the moment of firing, so an aimed beam (30% of them, `laser_cardinal_prob`) can't be dodged and teaches nothing. No sim beam turns. The policy isn't told an Eye's line either: it sees `attacking` and `state_time`, but `beam_pending` covers only beams along an axis.
 
 ## Bosses that patrol a wall (T20, 2026-12-30)
 

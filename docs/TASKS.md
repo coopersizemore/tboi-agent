@@ -14,7 +14,7 @@ Sources (`reports/` and `research_notes/` are local only, not in git): `reports/
 ## How to use this
 
 - **Starting a task:** set its status to `doing` and fill in *Who* (session topic and date) before touching code. If it's already `doing`, ask the user first.
-- **Finishing:** put the result in the row and move the row to `tasks-done.md` in the same commit. If only real runs can confirm it, add a line to "Built, to be confirmed". Measurements go in SPEC or `docs/spikes.md`; keep one or two lines in the row.
+- **Finishing:** put the result in the row and move the row to `tasks-done.md` in the same commit. If only real runs can confirm it, add a line to "Built, to be confirmed". Measurements go in SPEC or `docs/spikes.md`, sim versions and policy results in `docs/sim-history.md`; keep one or two lines in the row.
 - **Needs a person** (trying it in the game, a recording, a decision): add an H row under "Needs the user".
 - **New idea:** add a row with its evidence and how it would be judged. IDs are never reused: check `tasks-done.md` for the last one too.
 - **Long plans** (more than about 5 lines) go in `task-details.md`, with a link in the row.

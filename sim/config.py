@@ -418,7 +418,7 @@ class SimConfig:
     charge_range: tuple[float, float] = (150.0, 400.0)
     charge_rest: tuple[float, float] = (15.0, 45.0)   # updates after a charge before the next
     wander_turn: tuple[float, float] = (30.0, 90.0)   # updates between wander turns
-    # Dashers and ambushers (v1.12; SPEC M5 "Sim v1.12"). Logged burst movers (Oob,
+    # Dashers and ambushers (v1.12; docs/sim-history.md "Sim v1.12"). Logged burst movers (Oob,
     # leeches, spiders, Big Spider, Drip, Squirt) pause 7-12 obs, then dash 4-20 obs at
     # 8-25 units/update, aimed at the player in any direction (median 16-29 degrees
     # off). Ambushers (Needle, Mole) hide underground ~half the time (phases 5-11 obs),

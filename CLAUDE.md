@@ -1,6 +1,6 @@
 # CLAUDE.md — Isaac Agent
 
-An AI agent that plays The Binding of Isaac: Repentance+ through a Lua mod. **Before making design decisions, read the section index at the top of `docs/SPEC.md`, then the sections it points to for your topic** (not the whole file: it is about 45k tokens). It is the source of truth for architecture, interfaces and build order. **Read `docs/TASKS.md` before starting or suggesting work:** it holds what to try next, what is running, and who has what.
+An AI agent that plays The Binding of Isaac: Repentance+ through a Lua mod. **Before making design decisions, read the section index at the top of `docs/SPEC.md`, then the sections it points to for your topic** (not the whole file: it is about 30k tokens). It is the source of truth for architecture, interfaces and build order. What each sim version added and how each policy was trained and did: search `docs/sim-history.md`. **Read `docs/TASKS.md` before starting or suggesting work:** it holds what to try next, what is running, and who has what.
 
 ## Key rules
 - **`docs/TASKS.md` is the shared task list** (several sessions work on this repo at once). Mark a task `doing` before touching code, record the result when you finish, and add new findings and ideas as rows. Its header has the rules. It holds open work only: finished tasks are in `docs/tasks-done.md`, long plans in `docs/task-details.md`. An ID in a code comment that isn't in TASKS.md is there.
