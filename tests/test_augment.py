@@ -66,6 +66,26 @@ def test_mirror_matches_encoding_the_mirrored_scene(axis):
         np.testing.assert_allclose(got[k], want[k], atol=1e-5, err_msg=k)
 
 
+@pytest.mark.parametrize("axis", [0, 1])
+def test_mirror_turns_a_turning_beam_the_other_way(axis):
+    def scene(sign):
+        """A beam from the middle of the room, 30 then 33 degrees, or its mirror image."""
+        x, y = tile_center(7, 4)
+        enc = Encoder()
+        for i, a in enumerate((30.0, 33.0)):
+            a = sign * a if axis else (a if sign > 0 else 180.0 - a)
+            c, s = np.cos(np.radians(a)), np.sin(np.radians(a))
+            z = {"x": x, "y": y, "size": 16.0, "angle": a, "timeout": 30 - 2 * i, "var": 1,
+                 "circle": False, "radius": 0.0, "ex": x + 200 * c, "ey": y + 200 * s}
+            out, _ = enc.encode(raw_obs(frame=100 + 2 * i, player={"x": x, "y": y},
+                                        lasers=[z]))
+        return out["hazards"]
+    want = scene(-1)
+    f = S.HAZARD_FEATURES.index("turn")
+    assert scene(1)[0, f] == pytest.approx(0.75, abs=1e-5)
+    np.testing.assert_allclose(scene(1) * A._HAZ_SIGN[axis], want, atol=1e-5)
+
+
 def test_label_permutations():
     assert S.MOVE[A.MOVE_PERM[0][S.MOVE.index("NE")]] == "NW"
     assert S.MOVE[A.MOVE_PERM[1][S.MOVE.index("NE")]] == "SE"

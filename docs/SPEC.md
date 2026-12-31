@@ -220,12 +220,16 @@ Coordinates are in **tile units** (1 tile = 40 world units, measured in spike 6;
 | `tiles` | egocentric 15×9 window centered on the player, one-hot channels: out-of-bounds or wall, rock (bomb-only), shootable obstacle (poop, fireplace), pit, spikes, door (open), door (closed), pressure plate (unpressed) | (9, 15, C) |
 | `room` | room shape one-hot, `is_clear`, `ambush_active`, time in room (normalized) | vector |
 
-Exact feature lists, slot counts and normalization constants live in `bridge/schema.py` (schema v8). Beyond the table above, it adds:
+Exact feature lists, slot counts and normalization constants live in `bridge/schema.py` (schema v9). Beyond the table above, it adds:
 - player: `tile_dx`, `tile_dy`, the player's position inside its tile in [−0.5, 0.5] (v2). The tile window snaps to whole tiles while the player moves smoothly, so without this the policy can't line up with gaps.
 - enemies: `is_intangible` (`EntityCollisionClass` 0: burrowed, submerged, and similar).
 - projectiles: `tca` (time to closest approach, normalized by a 30-update horizon) and `dca` (distance at closest approach). Sorting puts projectiles that will pass within 2 tiles first, by `tca`, then the rest by distance.
 - hazards: `is_creep`/`is_laser`/`is_bomb`, position, direction (cos, sin), length, radius and `age` (v3). Bombs include troll bombs and the player's own (both hurt the player). Vanilla has no fuse getter, so a bomb carries its age (`Entity.FrameCount`) and an assumed blast radius (`BOMB_BLAST_RADIUS` × `RadiusMultiplier`; [VERIFY] the 75-unit default against explosion damage events).
 - `active_item`: the raw item id, as a separate int for an embedding.
+
+**v9 (2026-12-30): beams off the axes, and beams that turn** (tasks T22, T19; appended features only, so policies from v6 on load and act as before; the mod is unchanged and still reports v = 7; BC datasets need rebuilding).
+- enemies: `aim_pending`, `aim_dx`, `aim_dy`, `aim_cos`, `aim_sin`: like `beam_*`, for emitters that aim at where the player stands when the charge starts (`AIMED_EMITTERS`: the Eye).
+- hazards: `turn`, how fast a beam's direction turned since the last observation, in degrees per update / 2, clipped at ±2. A raw beam has no id, so `bridge/tracks.py` `BeamTracks` matches beams by start, angle and time left. On the logged It Lives fights every spinning beam reads 2.0 degrees per update.
 
 **v8 (2026-12-23): what one observation can't show** (task T6; `bridge/tracks.py` keeps the memory, `sim/env.py` `track` mirrors it).
 - player: `explosive_tears` (Ipecac-like tears, or Dr. Fetus and Epic Fetus: they hurt him up close).
@@ -1081,6 +1085,25 @@ The v1.11 sim only had axis chargers: wander, then charge when lined up within ~
   - **The v1.18 rooms:** `boss_count_probs=[]`, `boss_companion_probs=[]`, `boss_proj_speed=[]`, `proj_speed=[4.5,11.5]`, `split_room_prob=0`, `spawner_prob=0` (bit-identical: 128 rooms, 100 random steps, three configs, every field). Sim evals from before don't compare with later ones.
   - **On the new fixed rooms** (1,024, seed 2026; `eval/sim_evals/20261224-212615.json`), clear / hits per room / deaths: v25 79.1% / 1.87 / 13.3%, v26 80.7% / 1.85 / 12.1%, v22 74.9% / 2.12 / 14.6% (on v1.18's: 75.0 / 1.97 / 14.7, 78.3 / 1.93 / 14.3, 69.8 / 2.30 / 17.7). Same order, somewhat easier.
   - Speed: no measurable cost (median 24.8-25.4k steps/s against 25.2-25.3k, 1024 rooms with auto-reset, beside a training run on the GPU).
+- **Sim v1.20: aimed beams can be dodged** (2026-12-30, task T22; schema v9). Measurements: `docs/spikes.md`, "It Lives' beams".
+  - **A laser's line is fixed when its charge starts** (`laser_lock`), for bosses too. Up to v1.19 an aimed one was pointed at him at the moment of firing and always hit. Whoever charges stands still; armed hoppers, which fire on landing without a charge, get no laser.
+  - Of the enemies with lasers, `laser_shown_prob` (0.75) are of a kind whose line the observation shows. Bosses never are.
+  - Half of the aimed beams are flashes of 2-4 updates (`laser_flash_prob`), and half of all lasers are aimed (`laser_cardinal_prob` 0.5, from 0.7).
+  - **The v1.19 rooms:** `laser_lock=false`, `laser_shown_prob=0`, `laser_flash_prob=0`, `laser_cardinal_prob=0.7`, and the v1.20 settings below (bit-identical: 128 rooms, 100 random steps, two configs, every field).
+- **Sim v1.21: beams that turn, and bosses that patrol a wall** (2026-12-31, tasks T19 and T20; schema v9; generic, no boss's own pattern). Measurements: `docs/spikes.md`, "It Lives' beams" and "Bosses that patrol a wall".
+  - **A boss's laser move** is one of three (`boss_beam_probs` 0.4, 0.3, 0.3): a beam that stays; one that turns after him (at most 0.15-0.6 degrees per update for 30-60 updates); a cross of four that stands for 6-14 updates and then spins at 1-3 degrees per update, either way, for 50-180 updates. More bosses know the move (0.25, from 0.15).
+  - Some other aimed beams follow him (`beam_follow_prob` 0.15), and some emitters with 2 or 4 beams spin them (`beam_spin_prob` 0.15). Beams reach the wall wherever they point.
+  - **A fifth of the bosses patrol** (`boss_patrol_prob`): they fly along one of the four walls, corner to corner, at 3-12 units per update, shooting all the while, and go back after a slam, dash or stomp. They stand still for a laser.
+  - **The v1.20 rooms:** `boss_beam_probs=[1,0,0]`, `beam_follow_prob=0`, `beam_spin_prob=0`, `boss_patrol_prob=0`, `boss_move_probs=[0.5,0.65,0.6,0.45,0.15,0.35]` (bit-identical, same check).
+  - **On the fixed rooms** (1,024, seed 2026, greedy), clear / hits per room / deaths. Sim evals from before don't compare with later ones.
+
+    | | v1.19 | v1.20 | v1.21 |
+    |---|---|---|---|
+    | v28 | 81.8% / 1.54 / 8.8% | 81.6% / 1.54 / 9.5% | 77.7% / 1.59 / 12.9% |
+    | v25 | 79.0% / 1.87 / 13.3% | 79.0% / 1.87 / 13.8% | 76.1% / 1.96 / 15.9% |
+    | v22 | 75.0% / 2.12 / 14.5% | 75.2% / 2.13 / 14.7% | 72.5% / 2.18 / 17.1% |
+
+  - Speed: 172 thousand steps per second against 173-179 on v1.20 (2,048 rooms, random play).
 - **Beam reflex, `--beams`** (2026-12-23, task T9; `agent/beams.py`, opt-in). While an emitter charges, it keeps the policy's move as long as he can still get off the line in time, and otherwise plays the closest move that does. Replaying 87 logged charges with v22 and the fitted physics, a beam touches him in 31 without it and 10 with it (39 in the log itself); it changes 2-5% of the moves during most charges, and other contacts don't rise. Not for homing beams (Vis Versa). Not yet confirmed in the game. A policy trained on v8 sees the line itself, so the reflex should become unnecessary.
 - **Large rooms with passive enemies (r029, task T10): solved by sim v1.4.** v12 needed 55-120 s, v13 83-109 s, v14 22-33 s and v15 26-31 s with no hits (scripted 39-45 s). Later policies never played that suite, but clear the big rooms of rooms-wide in 26-33 s on average (v22 81%, v24 86%, v25 81% cleared).
 

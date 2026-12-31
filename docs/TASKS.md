@@ -68,7 +68,7 @@ An eval's size and stopping rule are fixed before it starts. Don't stop one earl
 By hand, for what the queue can't know (what plays now: `python -m eval.evalq`):
 
 1. **Watch the first release check** (V24): r1 with v28, since 12-30. Then V26 on its deaths.
-2. **Build v29's sim changes: T22, T19, T20**, in that order. The recipe is in `train/recipes.toml`; it starts by itself once all three are listed there as merged and the user has approved it. T12 isn't in it: Vis Versa was in none of the 225 full runs of 12-25.
+2. **v29 trains by itself** as soon as the queue gets to it: T22, T19 and T20 are merged and listed in `train/recipes.toml` (12-31), about 5 hours. Then the sim, trial, gauntlet and endless.
 3. **Runs that get stuck on the same seeds** (C41).
 4. **Slides in cleared rooms** (C15, C34): the top cause of hits there.
 5. **S31**, exploring weighed against the fixed rule, once the release check is done.
@@ -103,12 +103,15 @@ Done as work; the endless runs on today's code will show whether they hold. The 
 | `combat` steps in cleared rooms with only friendly NPCs (seed F3SL 87FM) | C33 |
 | Health on arriving at stages 4 to 8 | S28 |
 | Super secret rooms found per floor, against the bombs spent | S30 |
+| v29 against v28: hits by Eyes per beam, in It Lives fights (v25, v27 and v28 together: 138 of 479) and elsewhere (v28: 43 of 125); laser hits per 100 rooms | T22 |
+| v29 against v28: hits by It Lives' spinning cross (40 in 43 crosses, all three fighters); The Frail (0 won of 5) | T19 |
+| v29 against v28: contact hits by The Haunt in its last phase, and fights won (3 of 8) | T20 |
 
 ## Needs the user
 
 ### Decide
 
-Nothing open. The v29 recipe is approved (12-30): it starts once T22, T19 and T20 are merged, or 3 days after the first of them.
+Nothing open. The v29 recipe is approved (12-30) and its three changes are merged (12-31).
 
 Decided 12-30: C29 is closed, T4 and T8 stay parked, practice for late bosses goes on through V4, S21 can start. The user's answers of 12-24 (the questions are word for word in `tasks-done.md`):
 
@@ -192,9 +195,6 @@ One bet at a time, each judged on endless as well as rooms. The survival model t
 | T9 | Vis reflex: step off the line when the charge starts (R) | Still in line for 43% of 81 beams | Vis hits | built (`a0f83ae`, `agent/beams.py`, opt-in with `--beams`). Replaying 87 logged charges with v22: a beam touches him in 31 without it, 10 with it. Room check with v25, 12-25: 1.35 hits per room against 1.57 without (p = 0.20, likely 0.08 worse to 0.53 better; against v22 p = 0.065). Not clear, so it stays opt-in; settling it takes more rooms (size with `eval.power`). Policies trained on schema v8 see the line themselves | v25 session, 12-23 |
 | T11 | Charge weapons as the main attack: Brimstone, Mom's Knife, Monstro's Lung, later Chocolate Milk, Tech X and the rest (user, 12-23; SPEC §8 and M6). **Details: [task-details.md](task-details.md)** | All blocklisted: he holds a direction and never releases on purpose. Brimstone, the Knife and the Lung were on 0 pedestals in the 100-run log, so the gain is small until he takes deals (S6) | Room suite with the weapon given, against the same rooms with normal tears | todo. Try the scripted version first | |
 | T12 | Homing beams (Vis Versa): show the policy the bent beam, and add bending beams to the sim | A third of the laser hits in rooms-wide (16-18 of 54-60), all in r009. The mod only sent a straight line; 0.3.7 sends points along it (`pts`) | Hits in r009 | todo, first step done 12-24: `pts` is right. All 82 observations of Vis Versa's beam in v26's room check have it; at the 6 hits he was 14 units from the points (median) but 28 from the straight line the policy sees. Next: encode the bent beam, then add bending beams to the sim. Not in v29 (12-30): Vis Versa was in none of the 225 full runs of 12-25 | v25 session, 12-24 |
-| T19 | Long boss beams that stay on and turn slowly, in the sim as a generic attack: he learns to leave the beam, not just its first line | The Frail (`pin/2`): 0 won of 5, entered at about 5.6 half hearts, all 5 runs ended there. 27 beam hits, 13 within 2 s of the one before (full-run scan, 12-25). Endless of 12-25: It Lives (`moms_heart/1`) cost v28 5.4 half hearts per fight, about a quarter of its boss damage, and 75 of the 93 hits there were lasers. **Checked 12-30** (docs/spikes.md): 40 of the 184 laser hits there, in all three fighters' runs, are of this kind, a cross of four thick beams that spins at about 1.7 degrees per update for about 110 updates; the other 144 are T22 | Sim rooms with such beams; The Frail and other beam bosses in full runs | todo, for v29. Two kinds: beams that turn after him (The Frail) and crosses that spin steadily. The policy has no memory and sees only a beam's angle, so it needs the turn rate as an appended hazard feature. Checked 12-26: `--beams` (T9) barely helps, 18 of 20 beams still touch him against 19 (docs/spikes.md) |  |
-| T20 | Bosses that patrol along a wall, with contact damage, in the sim as a generic movement: he learns to keep away from that wall | The Haunt: 3 won of 8, about 6 half hearts per fight. All 19 contact hits of its last phase came in the strip along the top wall, where he spent 38% of that phase (same scan) | Contact hits by such bosses in the sim; The Haunt in full runs | todo, for v29 |  |
-| T22 | Aimed beams that fix their aim before they fire: the sim aims them at the moment of firing, so they can't be dodged there. Show the policy the fixed line too (`beam_pending` is only for beams along an axis; `BEAM_EMITTERS` lacks the Eye) | Eyes (type 60) fix the line about 10 updates ahead: it passes within 0.4 units of where he stood then (604 beams). He is hit when he moved about 6 units sideways in the 12 updates before, missed at 19 to 37. They made 144 of 184 laser hits against It Lives (225 runs), and 105 of v28's 284 laser hits in all rooms (docs/spikes.md, 12-30) | Hits by Eyes per beam, in It Lives fights (138 of 479) and elsewhere (v28: 43 of 125); laser hits per 100 rooms | doing, first of v29's changes | v29 recipe session, 12-30 |
 | T21 | A channel for spiked rocks in the observation (left over from C31) | The fighter can't tell them from other rocks; a script keeps him off them | Damage by them in fights | todo, with the next schema change |  |
 
 ## 4. Measuring
