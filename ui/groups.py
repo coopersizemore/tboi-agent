@@ -26,6 +26,7 @@ import numpy as np
 from eval import evalq, gauntlet, paired
 from eval import verdict as V
 from eval.aggregate import UNSCORED, fisher_p, perm_p
+from eval.counting import boss_fights, succeeded
 from eval.suite_id import eval_name, known_suites
 from eval.triage import find_session
 from tools.names import same_folder
@@ -138,7 +139,7 @@ def numbers(g: dict) -> dict:
         return {"n": n, "unit": "runs", "main": _mean(stages), "ci": _interval(stages),
                 "reached": {s: sum(x >= s for x in stages) for s in range(1, top + 1)},
                 "best": top,
-                "wins": (sum(r["outcome"] == "success" for r in rs)
+                "wins": (sum(succeeded(r) for r in rs)
                          if g["eval"] == "endless" else None),
                 "stuck": sum(r["outcome"] in ("stuck", "timeout") for r in rs),
                 "rooms_per_run": rooms / n if n else None,
@@ -442,8 +443,9 @@ def _side(runs: list) -> dict:
             here = [v for v in r.visits if v.stage == s]
             first += [here[0].hp_in] if here else []
             fights += sum(RR._is_fight(v) for v in here)
-            bosses += sum(RR._is_boss_fight(v) for v in here)
-            won += sum(RR._is_boss_fight(v) and v.clear_out for v in here)
+            fought = [f for f in boss_fights(r.visits) if f.stage == s]
+            bosses += len(fought)
+            won += sum(f.won for f in fought)
         lost = sum(h.amount for r in runs for h in r.hits if h.stage == s
                    and h.area != "cleared" and RR._is_fight(r.visits[h.visit]))
         stages.append({"stage": s, "got": sum(r.stage >= s for r in runs),

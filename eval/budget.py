@@ -24,6 +24,7 @@ from dataclasses import asdict, dataclass
 import numpy as np
 
 from eval import run_report as RR
+from eval.counting import boss_fights
 from tools.names import folder
 
 N_BOOT = 4000
@@ -60,13 +61,14 @@ def features(r: RR.RunLog) -> np.ndarray:
     for v in r.visits:
         b = min(max(v.stage, 1), BUCKETS) - 1
         if RR._is_boss_fight(v):
-            add("boss_n", 1)
+            continue                     # counted below, once per boss room
         elif RR._is_fight(v):
             x[_N + b] += 1
             group = "low" if v.hp_in <= RR.LOW_HEALTH else "high" if v.hp_in >= 7 else ""
             if group:
                 add(f"{group}_near", v.near_steps)
                 add(f"{group}_steps", v.fight_steps)
+    add("boss_n", len(boss_fights(r.visits)))
     for h in r.hits:
         v = r.visits[h.visit]
         fight = h.area in ("normal", "boss", "approach")

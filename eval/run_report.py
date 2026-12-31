@@ -51,6 +51,7 @@ from agent.world import (
 )
 from bridge.encode import ENTITY_FIREPLACE, GRID_SPIKES_ONOFF
 from eval.aggregate import fisher_p, perm_p, wilson
+from eval.counting import boss_fights
 from eval.run_eval import same_seed
 from eval.triage import _hit, find_session, read_results
 from tools.names import folder
@@ -480,12 +481,13 @@ MEASURES = [
     Measure("T1", "Hits from lasers, per 100 rooms",
             _hits(lambda h: h.cause == "laser"), _rooms, 100),
     Measure("T2", "Damage per normal fight", _damage_in(_is_fight), _visits(_is_fight)),
-    Measure("T3", "Damage per boss fight", _damage_in(_is_boss_fight), _visits(_is_boss_fight)),
-    Measure("T3", "Boss fights won", _visits(lambda v: _is_boss_fight(v) and v.clear_out),
-            _visits(_is_boss_fight), 1, True),
+    Measure("T3", "Damage per boss fight", _damage_in(_is_boss_fight),
+            lambda r: len(boss_fights(r.visits))),
+    Measure("T3", "Boss fights won", lambda r: sum(f.won for f in boss_fights(r.visits)),
+            lambda r: len(boss_fights(r.visits)), 1, True),
     Measure("S5", f"Boss fights entered with {LOW_HEALTH} half hearts or less",
-            _visits(lambda v: _is_boss_fight(v) and v.hp_in <= LOW_HEALTH),
-            _visits(_is_boss_fight), 1, True),
+            lambda r: sum(f.hp_in <= LOW_HEALTH for f in boss_fights(r.visits)),
+            lambda r: len(boss_fights(r.visits)), 1, True),
     Measure("S3-S6", "Health on reaching a new floor", lambda r: sum(floor_starts(r)),
             lambda r: len(floor_starts(r))),
 ]
@@ -673,25 +675,25 @@ def _cleared(g: Group) -> list[str]:
 
 
 def _bosses(g: Group) -> list[str]:
-    fights = [(r, j, v) for r in g.runs for j, v in enumerate(r.visits) if _is_boss_fight(v)]
+    fights = [(r, f) for r in g.runs for f in boss_fights(r.visits)]
     by: dict[str, list] = defaultdict(list)
-    for f in fights:
-        by[f[2].boss].append(f)
+    for r, f in fights:
+        by[f.boss].append((r, f))
 
     def hits_in(fs: list) -> list[RunHit]:
-        return [h for r, j, _ in fs for h in r.hits if h.visit == j and h.area != "cleared"]
+        return [h for r, f in fs for h in r.hits if h.visit in f.visits and h.area != "cleared"]
 
     rows = []
     for name, fs in sorted(by.items(), key=lambda kv: (-len(kv[1]), kv[0])):
         hs = hits_in(fs)
-        rows.append([name, f"{sum(v.clear_out for *_, v in fs)}/{len(fs)}",
+        rows.append([name, f"{sum(f.won for _, f in fs)}/{len(fs)}",
                      f"{sum(h.amount for h in hs) / len(fs):.1f}", _top(h.cause for h in hs)])
     lines = ["## Bosses", "", f"{len(fights)} fights, "
-             f"{sum(v.clear_out for *_, v in fights)} won."]
+             f"{sum(f.won for _, f in fights)} won."]
     for text, fs in ((f"{LOW_HEALTH} half hearts or less",
-                      [f for f in fights if f[2].hp_in <= LOW_HEALTH]),
-                     ("more", [f for f in fights if f[2].hp_in > LOW_HEALTH])):
-        won = sum(v.clear_out for *_, v in fs)
+                      [x for x in fights if x[1].hp_in <= LOW_HEALTH]),
+                     ("more", [x for x in fights if x[1].hp_in > LOW_HEALTH])):
+        won = sum(f.won for _, f in fs)
         lines.append(f"- entered with {text}: {won}/{len(fs)} won ({_pct(won, len(fs))})")
     return [*lines, "", *_table(["boss", "won", "damage per fight", "hits by cause"], rows)]
 

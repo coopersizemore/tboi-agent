@@ -31,6 +31,7 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
+from eval.counting import succeeded
 from eval.suite_id import suite_of
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -253,7 +254,7 @@ def ledger_markdown(rs: dict[str, dict], rooms: dict, floors: dict, skipped: lis
                   "|---|---|---|---|---|"]
         for (policy, seeds), g in sorted(floors.items()):
             rows = g["rows"]
-            ok = sum(r["outcome"] == "success" for r in rows)
+            ok = sum(succeeded(r) for r in rows)
             hits = statistics.mean(r.get("hits_per_room", 0) for r in rows) if rows else 0
             lines.append(f"| `{policy}` | {seeds} | {len(g['dirs'])} | {ok}/{len(rows)} | "
                          f"{hits:.2f} |")

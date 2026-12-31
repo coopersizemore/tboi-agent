@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+from eval.counting import succeeded
 from eval.suite_id import eval_name, suite_of
 from eval.triage import find_session, list_sessions
 from tools.names import copy_of, find, same_folder, stamp_of
@@ -127,7 +128,7 @@ def eval_entry(d: Path, listed: dict[str, list] | None = None) -> dict:
     title = re.search(r"^# (.+)$", text, re.M)
     room = any("challenge" in r for r in rs)
     scored = [r for r in rs if r.get("outcome") not in UNSCORED]
-    k = sum(r.get("outcome") == "success" for r in scored)
+    k = sum(succeeded(r) for r in scored)
     hpr = [r.get("hits_per_room", 0) for r in scored]
     players = {r.get("player", "bot") for r in rs} or {"bot"}
     fighter = next((r.get("low_level") for r in rs if r.get("low_level")), None)

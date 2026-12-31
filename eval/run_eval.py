@@ -47,6 +47,7 @@ from agent.policy_combat import add_policy_args, combat_from_args
 from bridge import schema as S
 from bridge.games import CHOICES, game_port
 from bridge.server import Controller, serve
+from eval.counting import FINAL_STAGE, beat_final_boss, succeeded
 from eval.suite_id import with_abilities
 from tools.names import folder, label, with_label
 from tools.provenance import git_rev
@@ -446,7 +447,7 @@ class EvalController(Controller):
 def summarize(results: list[dict], suite: Suite, low_level: str = "scripted",
               rev: str | None = None) -> str:
     n = len(results)
-    ok = sum(r["outcome"] == "success" for r in results)
+    ok = sum(succeeded(r) for r in results)
     per_room = [r["hits_per_room"] for r in results]
     tiers: dict[str, int] = {}
     for r in results:
@@ -463,6 +464,8 @@ def summarize(results: list[dict], suite: Suite, low_level: str = "scripted",
         f"**{ok}/{n}**",
         f"- won (the game's own ending; evals before 12-24 stopped at the big chest after Isaac "
         f"or Satan and called that success): {sum(bool(r.get('won')) for r in results)}/{n}",
+        f"- final boss killed (won, or the big chest on stage {FINAL_STAGE} ignored him): "
+        f"{sum(beat_final_boss(r) for r in results)}/{n}",
         f"- outcomes: {count_summary(r['outcome'] for r in results)}",
         f"- hits per room: mean {statistics.mean(per_room):.2f}, "
         f"p90 {_p90(per_room):.2f}",

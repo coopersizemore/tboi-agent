@@ -398,3 +398,9 @@ Questions put to the user, with the recommendation given. The answers are in `TA
 | ID | What | Evidence | Judge by | Status | Who |
 |---|---|---|---|---|---|
 | V7 | Offline review of the planner's choices, then the 2 x 2 test with `ppo-seq1` | One set of runs answers both questions | SPEC §14.4 | done 12-30. The 2 x 2 test was dropped with `ppo-seq1`. The user judged 100 choices blind (the 12-24 page) and matched 70. Item values, the shop's points for bombs, cards and pills, and the price of soul hearts changed; today's rules then match 79 of the 100, against 70 before the change. No local LLM (SPEC §10's gate): what differs looks fixable in tables and rules (S36) | review session, 12-30 |
+
+## Counting wins and boss fights (12-30)
+
+| ID | What | Evidence | Judge by | Status | Who |
+|---|---|---|---|---|---|
+| V25 | Count a final boss killed as a win, and a boss room as one fight (`eval/counting.py`) | A big chest that ignored him on stage 11 didn't count: v28 showed 2 wins in 75 where 8 reached stage 11 and none died. A boss room entered again counted as another fight: It Lives read 28 of 53, is 28 of 33 | v28's results of 12-25 recounted | done 12-30: report, budget, dashboard, summaries, ledger and aggregate. Boss fights entered with 3 half hearts or fewer: 25 of 32 won (read 24 of 57). Verdicts of v27 and v28 against v25 still hold. A stage 10 chest that ignored him is still not a win: old rows don't say whether he held a photo | project assessment session, 12-30 |

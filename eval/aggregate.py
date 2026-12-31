@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from eval import paired
+from eval.counting import succeeded
 from eval.run_eval import RESULTS, _p90
 from tools.names import find
 
@@ -106,7 +107,7 @@ def _hpr(runs: list[Run]) -> list[float]:
 
 
 def _ok(r: dict) -> bool:
-    return r["outcome"] == "success"
+    return succeeded(r)
 
 
 def _stats(runs: list[Run]) -> dict:
