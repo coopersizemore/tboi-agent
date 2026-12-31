@@ -123,7 +123,8 @@ FEATURES_ADDED: dict[int, dict[str, tuple[str, ...]]] = {
         "enemies": ("state_time", "beam_pending", "beam_dx", "beam_dy", "beam_cos", "beam_sin"),
         "hazards": ("creep_hurts",),
         "tiles": ("spikes_down", "spikes_flip")},
-    9: {"enemies": ("aim_pending", "aim_dx", "aim_dy", "aim_cos", "aim_sin")},
+    9: {"enemies": ("aim_pending", "aim_dx", "aim_dy", "aim_cos", "aim_sin"),
+        "hazards": ("turn",)},
 }
 
 
@@ -182,6 +183,10 @@ HAZARD_FEATURES = (
                          # center and radius (Size) only
     # v8
     "creep_hurts",       # creep that damages; 0 for slowing and slippery creep, and other rows
+    # v9
+    "turn",              # laser: how fast its direction turned since the last observation,
+                         # degrees per update / BEAM_TURN_SCALE, positive from +x to +y; 0 when
+                         # just appeared, and for other rows
 )
 
 WINDOW_W, WINDOW_H = 15, 9                      # egocentric tile window (a 1x1 room incl. walls)
@@ -282,6 +287,9 @@ BEAM_FROM_WALL = (241,)         # these fire straight away from the nearest wall
 AIMED_EMITTERS = {
     (60, 0): None,              # Eye, 10-12 updates; also the Eyes of It Lives
 }
+BEAM_TURN_SCALE = 2.0           # degrees per update: It Lives' cross turns at about this
+BEAM_TURN_CLIP = 2.0
+BEAM_TURN_MAX = 15.0            # degrees per update: a faster one is taken for another beam
 BEAM_START_NEAR = 30.0          # world units: a laser starting this close is the emitter's own
 
 # Creep that doesn't hurt (EffectVariant): white and black slow, slippery brown slides.

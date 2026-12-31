@@ -394,7 +394,9 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = N
             jax.random.fold_in(key, 27), jnp.where(boss, cfg.proc_boss_prob, cfg.proc_prob)),
         lz_alive=jnp.zeros(LM, bool), lz_pos=z2(LM), lz_ang=jnp.zeros(LM, F32),
         lz_len=jnp.zeros(LM, F32), lz_half=jnp.zeros(LM, F32), lz_life=jnp.zeros(LM, F32),
-        lz_dmg=jnp.zeros(LM, jnp.int32),
+        lz_dmg=jnp.zeros(LM, jnp.int32), lz_turn=jnp.zeros(LM, F32),
+        lz_follow=jnp.zeros(LM, bool), lz_wait=jnp.zeros(LM, F32), lz_left=jnp.zeros(LM, F32),
+        lz_seen=jnp.full(LM, C.LASER_UNSEEN, F32), lz_rate=jnp.zeros(LM, F32),
         bm_alive=jnp.zeros(BM, bool), bm_pos=z2(BM), bm_age=jnp.zeros(BM, F32),
         bm_fuse=jnp.zeros(BM, F32), bm_dmg=jnp.zeros(BM, jnp.int32),
         cr_alive=cr_alive, cr_pos=jnp.where(cr_alive[:, None], cr_pos, 0.0),
@@ -423,6 +425,16 @@ def reset(key: jax.Array, cfg: C.SimConfig = DEFAULT_CFG, prev: State | None = N
     path, pdist = path_hint(state)
     state = track(state._replace(pl_path=path, pl_pdist=pdist))
     return state, observe(state)
+
+
+def _wrap(deg):
+    """An angle in degrees brought into [-180, 180)."""
+    return (deg + 180.0) % 360.0 - 180.0
+
+
+def _beams_turn(cfg: C.SimConfig) -> bool:
+    """Are there beams that turn at all? Known when compiling: off costs nothing."""
+    return cfg.beam_follow_prob > 0 or cfg.beam_spin_prob > 0 or sum(cfg.boss_beam_probs[1:]) > 0
 
 
 def _lobs(cfg: C.SimConfig) -> bool:
@@ -543,11 +555,15 @@ def track(s: State) -> State:
     axis = jnp.where((s.en_laser & s.en_shown & ~s.en_lcard)[:, None], line, axis)
     near = ((jnp.linalg.norm(s.lz_pos[None, :, :] - s.en_pos[:, None, :], axis=-1)
              < S.BEAM_START_NEAR) & s.lz_alive[None, :]).any(1)
+    turned = _wrap(s.lz_ang - s.lz_seen) / S.DECISION_INTERVAL        # tracks.py BeamTracks
+    known = s.lz_alive & (s.lz_seen < C.LASER_UNSEEN)
     return s._replace(
         en_code=jnp.where(s.en_alive, code, -1),
         en_since=jnp.where(same & s.en_alive, s.en_since + S.DECISION_INTERVAL, 0.0),
         en_baxis=jnp.where(onset[:, None], axis, s.en_baxis),
-        en_fired=jnp.where(onset, False, s.en_fired) | near)
+        en_fired=jnp.where(onset, False, s.en_fired) | near,
+        lz_rate=jnp.where(known, turned, 0.0),
+        lz_seen=jnp.where(s.lz_alive, s.lz_ang, C.LASER_UNSEEN))
 
 
 def _link_up(s: State, key, cfg) -> State:
@@ -852,6 +868,19 @@ def _enemies(s: State, key, walk, fly, cfg, field):
             stomp0, C.MOVE_STOMP, jnp.where(summon, C.MOVE_BASE, move))))))
     base_t = _uniform(km[1], cfg.boss_base_time, mt.shape)
     l_time = _uniform(jax.random.fold_in(key, 17), cfg.laser_time, mt.shape)
+    none = jnp.zeros(mt.shape, bool)
+    l_follow, b_spin, t_spin, spin_life = none, none, none, l_time
+    if _beams_turn(cfg):                      # v1.21: which attacks starting now turn
+        kb = jax.random.split(jax.random.fold_in(key, 61), 5)
+        does = jax.random.categorical(kb[0], jnp.log(jnp.array(cfg.boss_beam_probs, F32)),
+                                      shape=mt.shape)
+        b_spin = laser0 & (does == C.BEAM_SPIN)
+        l_follow = jnp.where(laser0, does == C.BEAM_FOLLOW, ~s.en_lcard & (
+            jax.random.uniform(kb[1], mt.shape) < cfg.beam_follow_prob))
+        t_spin = (s.en_beams > 1) & (jax.random.uniform(kb[2], mt.shape) < cfg.beam_spin_prob)
+        spin_life = _uniform(kb[3], cfg.beam_spin_life, mt.shape)
+        l_time = jnp.where(b_spin, spin_life, jnp.where(
+            l_follow, _uniform(kb[4], cfg.beam_follow_life, mt.shape), l_time))
     mt = jnp.where(summon, base_t, jnp.where(burst0, 0.0, jnp.where(laser0, l_time, mt)))
     mt = jnp.where(stomp0, _uniform(jax.random.fold_in(key, 22), cfg.stomp_shadow, mt.shape), mt)
     under0 = s.en_under | stomp0
@@ -961,7 +990,7 @@ def _enemies(s: State, key, walk, fly, cfg, field):
     wind = jnp.where(charging, wind - 1.0, wind)
     release = charging & (wind <= 0)
     t_beam = release & (s.en_beams > 0)
-    t_life = _uniform(k_t[0], cfg.laser_time)
+    t_life = jnp.where(t_spin, spin_life, _uniform(k_t[0], cfg.laser_time))
     hold = jnp.where(t_beam, t_life, hold)
     timer = jnp.where(release, s.en_period, timer)
     vel = jnp.where((trig & (charging | (hold > 0)))[:, None], 0.0, vel)
@@ -1075,9 +1104,10 @@ def _enemies(s: State, key, walk, fly, cfg, field):
     shots = (fire & ~s.en_laser & ~s.en_bomber) | b_fire | ring_fire | t_shot
     aim_dir = jnp.where(trig[:, None], tdir, dirp)
     s = _spawn_projectiles(s, shots, aim_dir, k_proj, cfg, force_ring=ring_fire)
-    s = _spawn_beams(s, t_beam, t_life, fly)
-    s = _spawn_laser(s, (fire & s.en_laser) | laser0, lock_ang, jax.random.fold_in(key, 18), cfg,
-                     fly)
+    s = _spawn_beams(s, t_beam, b_spin, t_spin, jnp.where(b_spin, spin_life, t_life),
+                     jax.random.fold_in(key, 62), cfg, fly)
+    s = _spawn_laser(s, (fire & s.en_laser) | (laser0 & ~b_spin), lock_ang, l_follow, l_time,
+                     jax.random.fold_in(key, 18), cfg, fly)
     s = _spawn_bomb(s, fire & s.en_bomber, jax.random.fold_in(key, 19), cfg, walk)
     return _summon(s, summon, km[5], cfg)
 
@@ -1093,15 +1123,22 @@ def _beam_length(start, ang, fly):
     return t[jnp.where(stop.any(), jnp.argmax(stop), C.LASER_RAY_N - 1)] + C.LASER_OVERSHOOT
 
 
-def _spawn_beams(s: State, fire, life, fly) -> State:
+def _spawn_beams(s: State, fire, cross, spin, life, key, cfg, fly) -> State:
     """v1.14: the first releasing emitter's 1, 2 (forward and back) or 4 beams along its
-    fixed axis, into free slots."""
-    L = C.LZ_MAX
+    fixed axis, into free slots. v1.21: or the `cross` of four of a boss, on the axes or the
+    diagonals. A boss's cross, and an emitter's beams if it is one that does (`spin`), start
+    to turn after a moment, all the same way."""
+    fire = fire | cross
     who = jnp.argmax(fire)
     free = ~s.lz_alive
     rank = jnp.cumsum(free) - 1
-    put = free & (rank < s.en_beams[who]) & fire.any()
+    put = free & (rank < jnp.where(cross[who], 4, s.en_beams[who])) & fire.any()
     base = jnp.degrees(jnp.arctan2(s.en_tdir[who, 1], s.en_tdir[who, 0]))
+    k = jax.random.split(key, 4)
+    base = jnp.where(cross[who], 45.0 * jax.random.bernoulli(k[0]), base)
+    spins = cross[who] | spin[who]
+    turn = _uniform(k[1], cfg.beam_spin_turn) * jnp.where(jax.random.bernoulli(k[2]), 1.0, -1.0)
+    dmg = jnp.where(s.en_boss[who], cfg.laser_damage_boss, 1).astype(jnp.int32)
     ang = base + jnp.array([0.0, 180.0, 90.0, -90.0], F32)[jnp.clip(rank, 0, 3)]
     ang = (ang + 180.0) % 360.0 - 180.0
     start = s.en_pos[who]
@@ -1111,14 +1148,18 @@ def _spawn_beams(s: State, fire, life, fly) -> State:
         lz_pos=jnp.where(put[:, None], start, s.lz_pos),
         lz_ang=jnp.where(put, ang, s.lz_ang), lz_len=jnp.where(put, length, s.lz_len),
         lz_half=jnp.where(put, s.en_lhalf[who], s.lz_half),
-        lz_life=jnp.where(put, life, s.lz_life),
-        lz_dmg=jnp.where(put, jnp.ones(L, jnp.int32), s.lz_dmg))
+        lz_life=jnp.where(put, life[who], s.lz_life), lz_dmg=jnp.where(put, dmg, s.lz_dmg),
+        lz_turn=jnp.where(put, turn, s.lz_turn), lz_follow=s.lz_follow & ~put,
+        lz_wait=jnp.where(put, _uniform(k[3], cfg.beam_spin_still), s.lz_wait),
+        lz_left=jnp.where(put, jnp.where(spins, life[who], 0.0), s.lz_left),
+        lz_seen=jnp.where(put, C.LASER_UNSEEN, s.lz_seen))
 
 
-def _spawn_laser(s: State, fire, lock_ang, key, cfg, fly) -> State:
+def _spawn_laser(s: State, fire, lock_ang, follow, f_life, key, cfg, fly) -> State:
     """The first firing enemy's laser into a free slot (one per update): from the enemy
     along `lock_ang` (degrees; nan: toward the player now, along the nearest axis if it
-    fires on axes), to the wall."""
+    fires on axes), to the wall. v1.21: one of an enemy in `follow` turns after the player
+    and lasts `f_life` updates, unless it is a flash."""
     L = C.LZ_MAX
     who = jnp.argmax(fire)
     free = ~s.lz_alive
@@ -1135,13 +1176,36 @@ def _spawn_laser(s: State, fire, lock_ang, key, cfg, fly) -> State:
     flash = (~s.en_lcard[who] & ~s.en_boss[who]
              & (jax.random.uniform(kf[0], ()) < cfg.laser_flash_prob))
     life = jnp.where(flash, _uniform(kf[1], cfg.laser_flash_time), life)
+    follows = follow[who] & ~flash
+    life = jnp.where(follows, f_life[who], life)
+    kt = jax.random.split(jax.random.fold_in(key, 2), 2)
     dmg = jnp.where(s.en_boss[who], cfg.laser_damage_boss, 1).astype(jnp.int32)
     return s._replace(
         lz_alive=s.lz_alive | put,
         lz_pos=jnp.where(put[:, None], start, s.lz_pos),
         lz_ang=jnp.where(put, ang, s.lz_ang), lz_len=jnp.where(put, length, s.lz_len),
         lz_half=jnp.where(put, s.en_lhalf[who], s.lz_half),
-        lz_life=jnp.where(put, life, s.lz_life), lz_dmg=jnp.where(put, dmg, s.lz_dmg))
+        lz_life=jnp.where(put, life, s.lz_life), lz_dmg=jnp.where(put, dmg, s.lz_dmg),
+        lz_turn=jnp.where(put, _uniform(kt[0], cfg.beam_follow_turn), s.lz_turn),
+        lz_follow=jnp.where(put, follows, s.lz_follow),
+        lz_wait=jnp.where(put, 0.0, s.lz_wait),
+        lz_left=jnp.where(put, jnp.where(follows, _uniform(kt[1], cfg.beam_follow_time), 0.0),
+                          s.lz_left),
+        lz_seen=jnp.where(put, C.LASER_UNSEEN, s.lz_seen))
+
+
+def _turn_beams(s: State, fly) -> State:
+    """v1.21: one update of the beams that turn: steadily, or toward the player, no faster
+    than `lz_turn`, until their time for it is up. They reach the wall wherever they point."""
+    on = s.lz_alive & (s.lz_wait <= 0) & (s.lz_left > 0)
+    to = s.pl_pos[None, :] - s.lz_pos
+    off = _wrap(jnp.degrees(jnp.arctan2(to[:, 1], to[:, 0])) - s.lz_ang)
+    turn = jnp.where(s.lz_follow, jnp.clip(off, -s.lz_turn, s.lz_turn), s.lz_turn)
+    ang = jnp.where(on, _wrap(s.lz_ang + turn), s.lz_ang)
+    length = jax.vmap(_beam_length, in_axes=(0, 0, None))(s.lz_pos, ang, fly)
+    return s._replace(lz_ang=ang, lz_len=jnp.where(on, length, s.lz_len),
+                      lz_wait=jnp.maximum(s.lz_wait - 1.0, 0.0),
+                      lz_left=s.lz_left - on.astype(F32))
 
 
 def _spawn_bomb(s: State, fire, key, cfg, walk) -> State:
@@ -1473,6 +1537,8 @@ def _update(s: State, move, shoot, key, cfg, field):
     died = alive0 & ~s.en_alive & s.en_explode
     boom_e = (died & (jnp.linalg.norm(s.en_pos - s.pl_pos, axis=-1) < C.BOMB_RADIUS)).any()
     pos0 = s.en_pos
+    if _beams_turn(cfg):
+        s = _turn_beams(s, fly)
     s = _enemies(s, key, walk, fly, cfg, field)
     s = _links(s, pos0, jax.random.fold_in(key, 21), cfg)
     s = _creep(s, jax.random.fold_in(key, 11), cfg)

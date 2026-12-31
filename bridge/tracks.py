@@ -1,5 +1,5 @@
 """What one observation can't show: how long an enemy has been in its state, and the beam it
-is charging (schema v8; aimed beams v9).
+is charging (schema v8; aimed beams v9), and how fast a beam turns (v9).
 
 A Vis fixes its firing line when the charge starts, about 28 updates before the beam. A player
 who sees the charge start knows the line; a policy without memory doesn't. `EnemyTracks`
@@ -123,6 +123,47 @@ class EnemyTracks:
         if any(math.hypot(x - n["x"], y - n["y"]) < S.BEAM_START_NEAR for x, y in starts):
             t.beams = 0                                       # it has fired: a hazard row now
         return t
+
+
+class BeamTracks:
+    """How fast each beam's direction turns, from one observation to the next. A raw beam has
+    no id: the same one starts in about the same place, points almost the same way and has
+    `dt` updates less left. `sim/env.py` `track` mirrors it."""
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self._frame: int | None = None
+        self._seen: list[dict] = []
+
+    def update(self, raw: dict) -> list[float]:
+        """Degrees per update for each entry of raw["lasers"] (0 for a new or round one)."""
+        frame, lasers = int(raw.get("frame", 0)), raw.get("lasers", [])
+        dt = frame - self._frame if self._frame is not None else 0
+        seen = self._seen if 0 < dt <= MAX_GAP else []
+        self._frame, self._seen = frame, lasers
+        most = min(S.BEAM_TURN_MAX * dt, 40.0)      # beams of a cross are 90 degrees apart
+        pairs = []
+        for i, z in enumerate(lasers):
+            for j, w in enumerate(seen):
+                if z.get("circle") or w.get("circle") or z.get("var") != w.get("var"):
+                    continue
+                left = w.get("timeout", 0) - z.get("timeout", 0)
+                if left < 0:
+                    continue                                    # fired anew
+                off = math.hypot(z["x"] - w["x"], z["y"] - w["y"])
+                turn = (z.get("angle", 0.0) - w.get("angle", 0.0) + 180.0) % 360.0 - 180.0
+                if off < S.BEAM_START_NEAR and abs(turn) <= most:
+                    pairs.append((abs(left - dt) + abs(turn) + off, i, j, turn / dt))
+        out, used = [0.0] * len(lasers), set()
+        done = set()
+        for _, i, j, rate in sorted(pairs):
+            if i not in done and j not in used:
+                done.add(i)
+                used.add(j)
+                out[i] = rate
+        return out
 
 
 def _off_wall(n: dict, room: dict) -> tuple[float, float]:

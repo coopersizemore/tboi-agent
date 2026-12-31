@@ -176,7 +176,9 @@ def _hazards(s: State):
     length, half = s.lz_len / S.TILE, s.lz_half / S.TILE
     t = jnp.clip(-(dl[:, 0] * cos + dl[:, 1] * sin), 0.0, length)
     lasers = table({"is_laser": 1.0, "dx": dl[:, 0], "dy": dl[:, 1], "cos": cos, "sin": sin,
-                    "length": length, "radius": half}, half.shape[0])
+                    "length": length, "radius": half,
+                    "turn": jnp.clip(s.lz_rate / S.BEAM_TURN_SCALE, -S.BEAM_TURN_CLIP,
+                                     S.BEAM_TURN_CLIP)}, half.shape[0])
     laser_key = jnp.hypot(dl[:, 0] + cos * t, dl[:, 1] + sin * t) - half
 
     return _sorted(jnp.concatenate([creep, bombs, lasers]),

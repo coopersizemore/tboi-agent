@@ -162,6 +162,12 @@ class State(NamedTuple):
     lz_half: Array        # half-width, world units
     lz_life: Array        # float32 updates left
     lz_dmg: Array         # int32 half-hearts
+    lz_turn: Array        # float32 degrees per update it turns (signed); after him: at most (v1.21)
+    lz_follow: Array      # bool: turns after the player, else steadily
+    lz_wait: Array        # float32 updates until it starts to turn
+    lz_left: Array        # float32 updates of turning left
+    lz_seen: Array        # float32 its angle in the last observation (LASER_UNSEEN: none yet)
+    lz_rate: Array        # float32 degrees per update it turned between the last two
 
     # Troll bombs [BM_MAX].
     bm_alive: Array

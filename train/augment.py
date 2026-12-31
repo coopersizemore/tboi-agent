@@ -71,7 +71,9 @@ _ENT_SIGN = {ax: _sign(S.ENEMY_FEATURES, ax, (("dx", "dy"), ("vx", "vy"),
              for ax in (0, 1)}
 _PROJ_SIGN = {ax: _sign(S.PROJECTILE_FEATURES, ax, (("dx", "dy"), ("vx", "vy")))
               for ax in (0, 1)}
-_HAZ_SIGN = {ax: _sign(S.HAZARD_FEATURES, ax, (("dx", "dy"), ("cos", "sin"))) for ax in (0, 1)}
+# A beam that turns clockwise turns the other way in either mirror.
+_HAZ_SIGN = {ax: _sign(S.HAZARD_FEATURES, ax, (("dx", "dy"), ("cos", "sin"), ("turn", "turn")))
+             for ax in (0, 1)}
 _PLAYER = {ax: _player_perm_and_sign(ax) for ax in (0, 1)}
 _ROOM = {ax: _room_perm(ax) for ax in (0, 1)}
 _TILE_AXIS = {0: 2, 1: 1}            # batched tiles are (B, H, W, C): x flips W, y flips H

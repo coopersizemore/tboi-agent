@@ -27,7 +27,8 @@ OPEN = C.SimConfig(rock_density=(0.0, 0.0), pit_density=(0.0, 0.0), door_prob=0.
                    proc_boss_prob=0.0, proc_prob=0.0,
                    lake_prob=0.0, cling_prob=0.0, trig_prob=0.0, explode_walker_prob=0.0,
                    spike_cycle_prob=0.0, explosive_prob=0.0,
-                   guard_tear_hold=0.0, lob_prob=0.0, boss_lob_prob=0.0)
+                   guard_tear_hold=0.0, lob_prob=0.0, boss_lob_prob=0.0,
+                   boss_beam_probs=(1.0, 0.0, 0.0), beam_follow_prob=0.0, beam_spin_prob=0.0)
 E = S.MOVE.index("E")
 W = S.MOVE.index("W")
 
@@ -1008,6 +1009,97 @@ def test_reset_gives_lines_only_to_those_whose_charge_shows():
     assert not (laser & (arch == C.ARCH_HOPPER)).any()
     assert not (shown & ((arch == C.ARCH_CHARGER) | np.asarray(s.en_explode)
                          | (np.asarray(s.en_guard) == C.GUARD_NEAR))).any()
+
+
+def _beams(s):
+    i = np.flatnonzero(np.asarray(s.lz_alive))
+    return i, np.asarray(s.lz_ang)[i]
+
+
+def _turned(a, b):
+    return (np.asarray(b) - np.asarray(a) + 180.0) % 360.0 - 180.0
+
+
+SPIN = dataclasses.replace(OPEN, boss_beam_probs=(0.0, 0.0, 1.0), beam_spin_turn=(2.0, 2.0),
+                           beam_spin_still=(6.0, 6.0), beam_spin_life=(60.0, 60.0),
+                           boss_base_time=(1e3, 1e3))
+
+
+def _laser_boss(**over):
+    return {"col": 7, "row": 4, "arch": C.ARCH_SHOOTER, "boss": 1, "hp": 1e4, "mtimer": 1.0,
+            "telegraph": 2.0, "moves": 1 << C.BOSS_MOVES.index(C.MOVE_LASER), **over}
+
+
+def test_a_boss_cross_stands_still_and_then_spins_steadily():
+    s = scene([_laser_boss()], player=(1, 1), pl_iframes=jnp.int32(10_000))
+    first = seen = None
+    turn_seen, f = [], S.HAZARD_FEATURES.index("turn")
+    for t in range(45):
+        s, out = run(s, [(0, 0)], key=t, cfg=SPIN)
+        i, ang = _beams(s)
+        if first is None and len(i):
+            first = seen = ang
+            assert len(i) == 4
+            assert sorted(np.round(_turned(ang[0], ang)) % 360) == [0, 90, 180, 270]
+            assert np.round(ang[0]) % 45 == 0
+        elif first is not None and len(i):
+            step_ = _turned(seen, ang)
+            assert np.ptp(step_) < 1e-3                      # all the same way
+            row = np.asarray(out[0][0]["hazards"])
+            lasers = row[row[:, S.HAZARD_FEATURES.index("is_laser")] > 0]
+            np.testing.assert_allclose(lasers[:, f], step_[0] / 2 / S.BEAM_TURN_SCALE, atol=1e-3)
+            turn_seen.append(step_[0])
+            seen = ang
+    turn_seen = np.array(turn_seen)
+    assert (turn_seen[:2] == 0).all()                        # still at first
+    assert np.allclose(np.abs(turn_seen[5:]), 4.0, atol=1e-3) and np.ptp(turn_seen[5:]) < 1e-3
+    assert 24 <= len(turn_seen) + 1 <= 31                    # gone after 60 updates
+
+
+def test_a_spinning_beam_reaches_the_wall_wherever_it_points():
+    s = scene([_laser_boss()], player=(1, 1), pl_iframes=jnp.int32(10_000))
+    for t in range(24):
+        s, _ = run(s, [(0, 0)], key=t, cfg=SPIN)
+        for i in _beams(s)[0]:
+            a = np.radians(float(s.lz_ang[i]))
+            end = np.asarray(s.lz_pos[i]) + float(s.lz_len[i]) * np.array([np.cos(a), np.sin(a)])
+            gaps = [end[0], 14 * C.TILE - end[0], end[1], 8 * C.TILE - end[1]]
+            assert min(gaps) < C.TILE / 2 + 1 and min(gaps) > -C.TILE
+
+
+def test_a_beam_turns_after_him_no_faster_than_it_can_and_then_stops():
+    cfg = dataclasses.replace(OPEN, boss_beam_probs=(0.0, 1.0, 0.0), beam_follow_turn=(0.5, 0.5),
+                              beam_follow_time=(20.0, 20.0), beam_follow_life=(60.0, 60.0))
+    s = scene([_laser_boss(col=2)], player=(9, 4), pl_iframes=jnp.int32(10_000))
+    while not np.asarray(s.lz_alive).any():
+        s, _ = run(s, [(0, 0)], cfg=cfg)
+    i = int(_beams(s)[0][0])
+    a0 = float(s.lz_ang[i])
+    s = s._replace(pl_pos=at(9, 7))                          # below: a larger angle
+    s, _ = run(s, [(0, 0)] * 5, cfg=cfg)
+    assert float(s.lz_ang[i]) - a0 == pytest.approx(5.0, abs=0.01)
+    s, _ = run(s, [(0, 0)] * 10, cfg=cfg)
+    a1 = float(s.lz_ang[i])
+    assert 9.0 <= a1 - a0 <= 10.01                           # 20 updates of 0.5
+    s, _ = run(s, [(0, 0)] * 5, cfg=cfg)
+    assert float(s.lz_ang[i]) == a1 and bool(s.lz_alive[i])
+    # And once on him it stays on him.
+    s = s._replace(lz_left=s.lz_left.at[i].set(20.0), pl_pos=at(9, 5))
+    s, _ = run(s, [(0, 0)] * 8, cfg=cfg)
+    want = np.degrees(np.arctan2(1, 7))
+    assert float(s.lz_ang[i]) == pytest.approx(want, abs=0.1)
+
+
+def test_emitters_with_several_beams_spin_and_single_ones_do_not():
+    cfg = dataclasses.replace(OPEN, beam_spin_prob=1.0, beam_spin_still=(2.0, 2.0),
+                              beam_spin_life=(80.0, 80.0))
+    for beams, spins in ((1, False), (2, True), (4, True)):
+        s = scene([{**_emitter(4, 4), "beams": beams, "hp": 1e4}], player=(9, 4),
+                  pl_iframes=jnp.int32(10_000))
+        s, _ = run(s, [(0, 0)] * 20, cfg=cfg)
+        i, ang = _beams(s)
+        assert len(i) == beams
+        assert (np.abs(_turned(np.round(ang / 90) * 90, ang)) > 1).all() == spins
 
 
 def test_boss_laser_move_fires_and_hits_for_a_full_heart():

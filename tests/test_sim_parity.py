@@ -50,6 +50,7 @@ def assert_parity(state, obs, where="", encoder=None):
     info.n_proj = len(raw["projectiles"])
     info.n_pending = int(enc["enemies"][:, S.ENEMY_FEATURES.index("beam_pending")].sum())
     info.n_aimed = int(enc["enemies"][:, S.ENEMY_FEATURES.index("aim_pending")].sum())
+    info.n_turning = int((enc["hazards"][:, S.HAZARD_FEATURES.index("turn")] != 0).sum())
     info.n_flip = int((enc["tiles"][..., S.TILE_CHANNELS.index("spikes_flip")] > 0).sum())
     info.n_down = int(enc["tiles"][..., S.TILE_CHANNELS.index("spikes_down")].sum())
     info.state_time = float(enc["enemies"][:, S.ENEMY_FEATURES.index("state_time")].max())
@@ -267,6 +268,19 @@ def test_parity_lines_of_timed_lasers():
                       hearts=(200, 200))
     infos = rollout(cfg, n_envs=16, n_steps=50, seed=53, check_every=2)
     assert sum(i.n_aimed for i in infos) > 30 and sum(i.n_pending for i in infos) > 30
+
+
+def test_parity_beams_that_turn():
+    # Crosses that spin, beams that follow him, still ones: the encoder works out how fast
+    # each turns from one observation to the next.
+    cfg = C.SimConfig(n_enemies=(2, 4), boss_prob=0.6, boss_base_time=(4.0, 20.0),
+                      boss_move_probs=(0.0, 0.1, 0.0, 0.0, 1.0, 0.0), laser_armed_prob=0.5,
+                      armed_prob=0.5, laser_telegraph=(4.0, 10.0), trig_prob=0.5,
+                      trig_laser_prob=1.0, trig_rest=(4.0, 20.0), beam_spin_prob=0.6,
+                      beam_follow_prob=0.6, beam_spin_life=(30.0, 60.0), hearts=(200, 200))
+    infos = rollout(cfg, n_envs=16, n_steps=70, seed=57, check_every=2)
+    assert sum(i.n_turning for i in infos) > 100
+    assert sum(i.n_lasers for i in infos) > sum(i.n_turning for i in infos) + 50
 
 
 def test_parity_bombs_and_exploders():

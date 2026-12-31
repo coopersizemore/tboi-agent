@@ -170,6 +170,8 @@ LASER_HALF_THICK, LASER_HALF_THIN = 16.0, 5.0
 LASER_VAR_THICK, LASER_VAR_THIN = 1, 2  # raw `var` (LaserVariant THICK_RED, THIN_RED)
 LASER_RAY_STEP, LASER_RAY_N = 8.0, 180  # wall search along the beam: up to 1440 units
 LASER_OVERSHOOT = 16.0                  # past the first sample inside a wall
+LASER_UNSEEN = 1e4                      # `lz_seen` of a beam no observation has shown yet
+BEAM_PLAIN, BEAM_FOLLOW, BEAM_SPIN = 0, 1, 2    # what a boss's laser does (v1.21)
 
 # --- bombs ---
 # Logged troll bombs (Little Horn's, 404; Bumbino throws butt bombs): dropped near the
@@ -316,7 +318,8 @@ class SimConfig:
     # (runs p50 ~30-40 updates), attack states 45% (p50 ~40), airborne 8.5% (p50 14,
     # p90 48 updates), dashing >6 units/update 8% (p50 8, p90 34), minions spawned in
     # 68% of fights; speed and fire rate don't change with HP, so no HP phases.
-    boss_move_probs: tuple[float, ...] = (0.5, 0.65, 0.6, 0.45, 0.15, 0.35)  # BOSS_MOVES
+    boss_move_probs: tuple[float, ...] = (0.5, 0.65, 0.6, 0.45, 0.25, 0.35)  # BOSS_MOVES
+                                       # (lasers 0.15 up to v1.20, when they were all alike)
     # Stomps (v1.11). Logged (Lil Blub, Daddy Long Legs, Mom's foot, Satan's foot, Monstro
     # II): collision class 0 in a STOMP/ATTACK state at floor height, near the player
     # (20-50 units) for 8-14 decision steps (p90 36), then tangible in the same state.
@@ -461,6 +464,21 @@ class SimConfig:
     laser_flash_time: tuple[float, float] = (2.0, 4.0)   # logged Eyes: 2 to 4 updates
     laser_thick_prob: float = 0.85     # thick (half-width 16), else thin (5)
     laser_damage_boss: int = 2         # half-hearts (other lasers: 1)
+    # Beams that turn (v1.21, task T19; docs/spikes.md "It Lives' beams"). Logged: a cross of
+    # four that stands still for ~10 updates, then spins at a steady 1.5-2 degrees per update,
+    # either way, for 54-180 updates; and a single beam that turns after him at 0.2-0.36 for
+    # ~50 updates, then stops. Up to v1.20 every beam stayed where it was fired:
+    # boss_beam_probs=(1, 0, 0), beam_follow_prob=0, beam_spin_prob=0.
+    boss_beam_probs: tuple[float, float, float] = (0.4, 0.3, 0.3)  # per laser move: one that
+                                       # stays, one that follows him, a cross that spins
+    beam_follow_prob: float = 0.15     # of the other aimed lasers that aren't flashes
+    beam_spin_prob: float = 0.15       # of triggered attacks with 2 or 4 beams
+    beam_follow_turn: tuple[float, float] = (0.15, 0.6)  # degrees per update at most
+    beam_follow_time: tuple[float, float] = (30.0, 60.0) # updates it turns
+    beam_follow_life: tuple[float, float] = (40.0, 70.0) # updates it lasts
+    beam_spin_turn: tuple[float, float] = (1.0, 3.0)     # degrees per update, either way
+    beam_spin_still: tuple[float, float] = (6.0, 14.0)   # updates before it starts
+    beam_spin_life: tuple[float, float] = (50.0, 180.0)
     # Bombs (v1.9). Shooters and armed enemies (bosses too) whose volleys are a troll bomb
     # dropped near the player instead; flies that explode when they die.
     bomber_prob: float = 0.08

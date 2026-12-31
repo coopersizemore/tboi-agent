@@ -1,4 +1,4 @@
-"""bridge/tracks.py and the schema v8 features the encoder builds from it."""
+"""bridge/tracks.py and the schema v8 and v9 features the encoder builds from it."""
 
 import numpy as np
 import pytest
@@ -121,6 +121,50 @@ def test_an_eye_right_on_top_of_him_has_no_line():
     t = EnemyTracks().update(obs_at(100, [{**vis(3, 1, ATTACK, 50), "type": 60}],
                                     {"x": x, "y": y}))[0]
     assert t.aimed and t.axis == (0.0, 0.0)
+
+
+def turns(enc, frame, angles, left, x=320.0, y=280.0):
+    """The `turn` of the beams from (x, y), by the direction each points in."""
+    beams = [{**laser(x, y, a), "timeout": left} for a in angles]
+    o, _ = enc.encode(obs_at(frame, [], lasers=beams))
+    h = o["hazards"][o["hazards_mask"]]
+    f = S.HAZARD_FEATURES.index
+    deg = np.degrees(np.arctan2(h[:, f("sin")], h[:, f("cos")]))
+    return {round(float(d)): float(t) for d, t in zip(deg, h[:, f("turn")], strict=True)}
+
+
+def test_a_spinning_cross_shows_how_fast_it_turns():
+    enc = Encoder()
+    cross = np.array([0, 90, 180, -90])
+    assert turns(enc, 100, cross, 60) == {0: 0, 90: 0, 180: 0, -90: 0}      # just appeared
+    assert turns(enc, 102, cross, 58) == {0: 0, 90: 0, 180: 0, -90: 0}      # still
+    got = turns(enc, 104, cross + 4, 56)                    # through +-180, too
+    assert len(got) == 4 and list(got.values()) == pytest.approx([1.0] * 4, abs=1e-4)
+    got = turns(enc, 108, cross[::-1] - 2, 52)              # 4 updates, back, in another order
+    assert list(got.values()) == pytest.approx([-0.75] * 4, abs=1e-4)
+
+
+def test_another_beam_is_not_one_that_turned():
+    enc = Encoder()
+    turns(enc, 100, [0], 20)
+    assert turns(enc, 102, [3], 40) == {3: 0}               # fired anew: more time left
+    assert turns(enc, 104, [3 + 60], 38) == {63: 0}         # too far to have turned
+    assert turns(enc, 106, [66], 36, x=420.0) == {66: 0}    # from somewhere else
+    enc.reset()
+    assert turns(enc, 108, [70], 34, x=420.0) == {70: 0}
+
+
+def test_two_beams_from_one_place_are_told_apart_by_the_time_they_have_left():
+    enc = Encoder()
+    def obs(frame, *beams):
+        zs = [{**laser(320.0, 280.0, a), "timeout": left} for a, left in beams]
+        return enc.encode(obs_at(frame, [], lasers=zs))[0]["hazards"]
+    obs(100, (10, 50), (12, 20))
+    h = obs(102, (12, 48), (13, 18))                        # the older one turned 1, not 2
+    f = S.HAZARD_FEATURES.index
+    left = {round(float(np.degrees(np.arctan2(r[f("sin")], r[f("cos")])))): float(r[f("turn")])
+            for r in h[:2]}
+    assert left == pytest.approx({12: 0.5, 13: 0.25}, abs=1e-4)
 
 
 def test_a_log_without_ages_has_no_tracks():

@@ -128,11 +128,13 @@ class Encoder:
     def __init__(self) -> None:
         self.grid: RoomGrid | None = None
         self.tracks = tracks.EnemyTracks()
+        self.beams = tracks.BeamTracks()
         self.spikes = tracks.SpikeTimer()
 
     def reset(self) -> None:
         self.grid = None
         self.tracks.reset()
+        self.beams.reset()
         self.spikes.reset()
 
     def encode(self, raw: dict, prev_action: tuple[int, int] = (0, 0)
@@ -163,7 +165,7 @@ class Encoder:
                  int(raw.get("frame", 0)), self.tracks.update(raw))
         _projectiles(raw.get("projectiles", []), px, py, pvx, pvy, obs, info)
         _hazards(raw.get("creep", []), raw.get("lasers", []), raw.get("bombs", []),
-                 px, py, obs, info, raw.get("effects", []))
+                 px, py, obs, info, raw.get("effects", []), self.beams.update(raw))
         obs["player"][PLAYER_PATH] = (0.0, 0.0, 1.0, 1.0)     # no grid: nothing reachable
         if self.grid is not None and not info.grid_missing:
             classes = _room_classes(self.grid, raw.get("npcs", []), raw.get("slots", []))
@@ -303,35 +305,35 @@ def _projectiles(projs, px, py, pvx, pvy, obs, info):
     _fill(rows, obs, "projectiles", S.M_PROJECTILES, info)
 
 
-def _hazards(creep, lasers, bombs, px, py, obs, info, effects=()):
+def _hazards(creep, lasers, bombs, px, py, obs, info, effects, turns):
     # Rows follow S.HAZARD_FEATURES:
     # is_creep, is_laser, is_bomb, dx, dy, cos, sin, length, radius, age, is_effect,
-    # creep_hurts
+    # creep_hurts, turn
     rows = []
     for c in creep:
         dx, dy = (c["x"] - px) / S.TILE, (c["y"] - py) / S.TILE
         r = c["size"] / S.TILE
         rows.append((math.hypot(dx, dy) - r,
                      (1.0, 0.0, 0.0, dx, dy, 0.0, 0.0, 0.0, r, 0.0, 0.0,
-                      float(c.get("var") not in S.CREEP_HARMLESS))))
+                      float(c.get("var") not in S.CREEP_HARMLESS), 0.0)))
     for b in bombs:
         dx, dy = (b["x"] - px) / S.TILE, (b["y"] - py) / S.TILE
         r = S.BOMB_BLAST_RADIUS * (b.get("radius_mult") or 1.0) / S.TILE
         age = min(b.get("age", 0) / S.BOMB_AGE_SCALE, 1.0)
         rows.append((math.hypot(dx, dy) - r,
-                     (0.0, 0.0, 1.0, dx, dy, 0.0, 0.0, 0.0, r, age, 0.0, 0.0)))
+                     (0.0, 0.0, 1.0, dx, dy, 0.0, 0.0, 0.0, r, age, 0.0, 0.0, 0.0)))
     for e in effects:
         dx, dy = (e["x"] - px) / S.TILE, (e["y"] - py) / S.TILE
         r = e.get("size", 0) / S.TILE
         rows.append((math.hypot(dx, dy) - r,
-                     (0.0, 0.0, 0.0, dx, dy, 0.0, 0.0, 0.0, r, 0.0, 1.0, 0.0)))
-    for las in lasers:
+                     (0.0, 0.0, 0.0, dx, dy, 0.0, 0.0, 0.0, r, 0.0, 1.0, 0.0, 0.0)))
+    for las, rate in zip(lasers, turns, strict=True):
         dx, dy = (las["x"] - px) / S.TILE, (las["y"] - py) / S.TILE
         half_w = las.get("size", 0) / S.TILE
         if las.get("circle"):
             r = las.get("radius", 0) / S.TILE
             rows.append((abs(math.hypot(dx, dy) - r),
-                         (0.0, 1.0, 0.0, dx, dy, 0.0, 0.0, 0.0, r, 0.0, 0.0, 0.0)))
+                         (0.0, 1.0, 0.0, dx, dy, 0.0, 0.0, 0.0, r, 0.0, 0.0, 0.0, 0.0)))
             continue
         a = math.radians(las.get("angle", 0.0))
         cos, sin = math.cos(a), math.sin(a)
@@ -342,7 +344,8 @@ def _hazards(creep, lasers, bombs, px, py, obs, info, effects=()):
         t = min(max(-(dx * cos + dy * sin), 0.0), length)
         d = math.hypot(dx + cos * t, dy + sin * t) - half_w
         rows.append((d, (0.0, 1.0, 0.0, dx, dy, cos, sin, length, half_w,
-                         0.0, 0.0, 0.0)))
+                         0.0, 0.0, 0.0,
+                         max(min(rate / S.BEAM_TURN_SCALE, S.BEAM_TURN_CLIP), -S.BEAM_TURN_CLIP))))
     _fill(rows, obs, "hazards", S.H_HAZARDS, info)
 
 
