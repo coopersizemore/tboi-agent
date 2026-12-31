@@ -5,7 +5,7 @@ description: Working practices for the tboi-agent repo that CLAUDE.md doesn't co
 
 # Working on tboi-agent
 
-Complements CLAUDE.md (rules, commands) and `docs/SPEC.md` (architecture, milestones). Not repeated here.
+Complements CLAUDE.md (rules, everyday commands), `docs/commands.md` (all commands) and `docs/SPEC.md` (architecture, milestones). Not repeated here.
 
 ## Data flow
 

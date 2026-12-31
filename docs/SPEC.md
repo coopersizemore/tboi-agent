@@ -9,6 +9,38 @@ An autonomous agent that plays **The Binding of Isaac: Repentance+** through a L
 
 ---
 
+## Section index
+
+**Read this, then only the sections your topic needs.** To open one, search for its heading (`^#+ 14.4`, `^### M5`) and read from that line to the next heading. When you add or move a section, update this table.
+
+| § | What it holds | Read it when |
+|---|---|---|
+| 1 | Goals, success metric, non-goals | Judging whether something is in scope |
+| 2 | Diagram, the three tiers and who decides what, hardware | New to the project, or moving a job between tiers |
+| 3 | Version pinning, `--luadebug` rules, save backups | Setting up or updating the game |
+| 4 | REPENTOGON: install, version and Lua differences, vanilla-first policy | Using anything beyond the vanilla API |
+| 5 | Lua mod: 5.1 modes, 5.2 callbacks, 5.3 raw fields, 5.4 lockstep, 5.5 console commands, 5.6 damage tags | Editing `mod/` |
+| 6 | Bridge protocol: transport and message types | Editing `bridge/server.py`, or adding a message |
+| 7 | Schema: 7.1 observation, 7.2 action heads, 7.3 active items | Changing the encoder, the schema or `sim/obs.py` |
+| 8 | Weapon classes and the item blocklist | Charge weapons, or items that break the fighter |
+| 9 | Room controller: modes, A*, handoff, approach, dodging without the fighter | Editing `agent/room_controller.py`, navigation or dodging |
+| 10 | Strategy: approach, errands, the `Chooser` interface | Any strategic decision or new chooser |
+| 10.1 | Items: run state, item database, value table; 10.1.4 chests, shops, deals and the price of health | Item values, buying, trades of health |
+| 11 | Simulator design: state, archetypes, emitters, physics, randomization, calibration | Editing `sim/` (what each version added: § 16 M4 and M5) |
+| 12 | Network, BC, PPO, DAgger, run outputs | Editing `train/` or the policy network |
+| 13 | Intentional and unintentional damage, reward terms | Damage tagging or rewards |
+| 14 | Suites, metrics, baselines; 14.4 the eval queue, its protocols and decision rules | Planning or judging an eval, editing the queue |
+| 15 | Repository layout, code conventions | Finding where something lives or belongs |
+| 16 | Milestones M0-M7: exit criteria, decisions, results | See below |
+| 17, 18 | Risks, open questions | Planning ahead |
+
+**§ 16 is about half of this file, mostly history.** M0-M3: spikes, bridge, scripted baseline, BC. M4: the first sim versions and PPO. M6: charge weapons and active items. M7: the planner. **M5 alone is a third of the file:** don't read it through, search it for what you need:
+- A sim version (`Sim v1.4` to `Sim v1.21`): what it added, why, its settings, and how to switch it off again.
+- A policy (`ppo-v22`, `ppo-seq1`): how it was trained, and its sim and real-game results.
+- The improve and evaluate loop: `The loop (proposed`. Why fine-tuning cycles stopped: `plateauing`. Shield prototype: `Dodge shield`.
+
+---
+
 ## 1. Goals and non-goals
 
 ### Goals
@@ -691,6 +723,7 @@ A survival model fitted to the logs (S12's run simulator) turns the lines into a
 tboi-agent/
 ├── CLAUDE.md
 ├── docs/SPEC.md                  # this file
+├── docs/commands.md              # every command, by topic
 ├── docs/spikes.md                # M0 findings
 ├── docs/TASKS.md                 # what to try next, with status (open work only)
 ├── docs/tasks-done.md            # finished tasks: results and details
