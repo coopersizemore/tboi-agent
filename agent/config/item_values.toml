@@ -10,8 +10,8 @@
 # The bot holds a direction and shoots along the four axes, doesn't know its own items,
 # buys and pays by shop.toml (S6), and presses only the actives listed in use.toml. So an active
 # that isn't there is worth 1 at most, unless holding it helps or picking it up gives something.
-# Health is worth more to it than damage: 100 runs showed no link between more damage and fewer
-# hits. The blocklist in items.toml overrides this table; its items are 0 here too.
+# Health is worth more to it than damage: in normal rooms the logs show no link between more
+# damage and fewer hits. Against bosses they do (64 runs of 12-30; S43 is to use that). The blocklist in items.toml overrides this table; its items are 0 here too.
 #
 # id = [value, "tags", "why"]   Tags with a meaning in the code: `flight` and `health` ([adjust]).
 

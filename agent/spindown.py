@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from agent.item_values import gain
+
 SPINDOWN_DICE = 723
 CAR_BATTERY = 356
 DADS_NOTE = 668
@@ -23,16 +25,6 @@ def result(item: int, ids: frozenset[int], steps: int = 1) -> int:
             break
         item = next((i for i in range(item - 1, 0, -1) if i in ids), 0)
     return item
-
-
-def _to_him(value: float, active: bool, once: bool, held_value: float | None,
-            margin: int, take_from: int) -> float:
-    """What getting this item would gain him: an active costs him the one he holds."""
-    if value < take_from:
-        return 0
-    if active and not once and held_value is not None:
-        return value - held_value if value >= held_value + margin else 0
-    return value
 
 
 def gains(facts: Iterable[dict], held_value: float | None,
@@ -51,11 +43,9 @@ def gains(facts: Iterable[dict], held_value: float | None,
         keys.append(key)
         before = after = 0
         if f.get("can", True):
-            before = _to_him(f["value"], f["active"], f["once"], held_value,
-                             limits["swap_margin"], limits["take_from"])
+            before = gain(f["value"], limits, held_value, f["active"], f["once"])
         if f.get("spun_can", True):
-            after = _to_him(f["spun_value"], f["spun_active"], f["spun_once"], held_value,
-                            limits["swap_margin"], limits["take_from"])
+            after = gain(f["spun_value"], limits, held_value, f["spun_active"], f["spun_once"])
         cost, best = f.get("cost", 0), units.setdefault(key, [0, 0])
         best[0], best[1] = max(best[0], before - cost), max(best[1], after - cost)
     each = {k: after - before for k, (before, after) in units.items()}

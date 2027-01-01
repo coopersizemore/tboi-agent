@@ -36,7 +36,7 @@ from agent.bombing import (
 )
 from agent.dodge import ROAMING
 from agent.navigation import avoid_spikes
-from agent.shopping import ONE_SLOT, Shopping, off_limits, value_of
+from agent.shopping import ONE_SLOT, Shopping, item_gain, off_limits, value_of
 from agent.use_items import health
 from agent.world import (
     CHEST_BROWN,
@@ -98,8 +98,9 @@ class Loot:
     def __post_init__(self) -> None:
         self.chests = {int(k): v for k, v in self.conf["chests"].items()}
         self.locks = {int(k): v for k, v in self.conf["keys"].items()}
-        # Shop prices for the rest, but keys and bombs at what spending them costs here.
+        # As in shops, but for keys.
         points = {**self.shopping.conf["points"], **self.conf["cost"]}
+        self.costs = {k: points[k] for k in ("keys", "bombs")}
         self.prices = {**self.shopping.conf, "points": points}
 
     def reset(self) -> None:
@@ -111,7 +112,7 @@ class Loot:
         """What it costs to spend `n` of `have` keys or bombs."""
         if have >= UNLIMITED:
             return 0.0
-        table = self.conf["cost"][what]
+        table = self.costs[what]
         return sum(table[min(i, len(table) - 1)] for i in range(max(have - n, 0), have))
 
     def chest(self, var: int, stats: dict, bombs: int, spare: int) -> float:
@@ -132,7 +133,7 @@ class Loot:
               spare: int, keys: int) -> float:
         """What these are worth to him, all together, with this many bombs and keys left. Only
         what he would really take counts."""
-        stats, shop, limits = world.stats, self.shopping, self.shopping.values.limits
+        stats, shop = world.stats, self.shopping
         purse = {**shop.purse(world, phase), "bombs": bombs, "keys": keys}
         total, facts, slots, coins = 0.0, [], set(), 0
         for pk in sorted(pickups, key=lambda p: -shop.values.base(p.sub)
@@ -153,11 +154,8 @@ class Loot:
             slot = "active" if fact.get("active") else ONE_SLOT.get(fact["what"])
             if slot in slots or pk.group and pk.group in slots:
                 continue
-            if fact["what"] == "item":
-                swaps = fact["active"] and purse["held_value"] is not None
-                least = purse["held_value"] + limits["swap_margin"] if swaps else 0
-                if fact["value"] < max(least, limits["take_from"]):
-                    continue
+            if fact["what"] == "item" and item_gain(purse, fact, shop.conf) <= 0:
+                continue
             slots |= {slot, pk.group} - {None, 0}
             facts += [fact] * COUNT.get((pk.var, pk.sub), 1)
         return total + max(0.0, value_of(purse, facts, self.prices))

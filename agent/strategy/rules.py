@@ -23,7 +23,7 @@ and buys the best set of what is on offer (agent/shopping.py).
 
 from __future__ import annotations
 
-from agent.item_values import ItemValues
+from agent.item_values import ItemValues, gain
 from agent.shopping import best_buys, load_config
 from agent.strategy.options import Decision, Option
 from agent.world import ROOM_BOSS, ROOM_PLANETARIUM, ROOM_TREASURE, SECRET_TYPES, UNLIMITED
@@ -163,13 +163,8 @@ class ValueChooser(RulesChooser):
         me = s["items"][s["this"]]
 
         def good(it: dict) -> bool:
-            # One he uses up on the spot costs him nothing: he takes the old one back.
-            swap = it["active"] and s["held_value"] is not None and not it["once"]
-            # He gave up his own one for a book: the margin is for swapping it away, not for
-            # getting it back (the D6 stayed behind for Book of Belial, 12-24).
-            margin = 1 if it.get("old") else limit["swap_margin"]
-            return it["quest"] or it["value"] >= max(
-                limit["take_from"], s["held_value"] + margin if swap else 0)
+            return it["quest"] or gain(it["value"], limit, s["held_value"], it["active"],
+                                       it["once"], it.get("old", False)) > 0
 
         # Of items he may take only one of, the best one (the first of equals).
         rivals = [it for it in s["items"] if it["group"] == me["group"]] if me["group"] else [me]

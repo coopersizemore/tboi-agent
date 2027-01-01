@@ -8,12 +8,27 @@ from __future__ import annotations
 
 import tomllib
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from agent.use_items import health, heart_room
 
 CONFIG = Path(__file__).parent / "config" / "item_values.toml"
 MAX_VALUE = 10
+
+
+def gain(value: float, limits: dict[str, int], held_value: float | None = None,
+         active: bool | None = False, once: bool = False, old: bool = False) -> float:
+    """What getting an item worth `value` brings him; 0: leave it. The one rule for swaps: an
+    active costs him the one he holds (`held_value`; None: none), and must be worth
+    `swap_margin` more. Not one he uses up on the spot (`once`): he takes the old one back.
+    `old`: it was his before. He gave it up for a book, and the margin is for swapping it
+    away, not for getting it back (the D6 stayed behind for Book of Belial, 12-24)."""
+    if value < limits["take_from"]:
+        return 0
+    if not active or once or held_value is None:
+        return value
+    return value - held_value if value >= held_value + (1 if old else limits["swap_margin"]) else 0
 
 
 @dataclass
@@ -46,3 +61,7 @@ class ItemValues:
             elif health(stats) <= self.adjust["low_health"]:
                 value += self.adjust["health_low"]
         return min(MAX_VALUE, max(1, value))
+
+@lru_cache(maxsize=1)
+def limits() -> dict[str, int]:
+    return ItemValues.load().limits

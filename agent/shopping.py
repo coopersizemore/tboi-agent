@@ -21,7 +21,7 @@ from pathlib import Path
 from agent import health_value
 from agent.astar import INF
 from agent.bombing import tinted_rocks
-from agent.item_values import ItemValues
+from agent.item_values import ItemValues, gain, limits
 from agent.secrets import candidates
 from agent.use_items import health, heart_room, red_missing
 from agent.world import (
@@ -185,7 +185,7 @@ class Shopping:
         for _, o in self.offers(pickups, stats):
             short = o["price"] - coins
             if o["what"] == "item":
-                if (o["value"] >= c["item_from"] and _swap(s, o) > 0
+                if (o["value"] >= c["item_from"] and item_gain(s, o, self.conf) > 0
                         and 0 < short <= c["item_short"]):
                     return True
             elif (health(stats) <= c["low"] and 0 < short <= c["heart_short"]
@@ -216,9 +216,10 @@ def off_limits(world: World, cost):
 
 
 def load_config(path: Path | str = CONFIG) -> dict:
-    """shop.toml, with the model of what health is worth under "health"."""
+    """shop.toml, with the model of what health is worth under "health", and when an item is
+    worth taking (item_values.toml) under "limits"."""
     with open(path, "rb") as f:
-        return {**tomllib.load(f), "health": health_value.default()}
+        return {**tomllib.load(f), "health": health_value.default(), "limits": limits()}
 
 
 def is_locked(world: World, room: int) -> bool:
@@ -286,11 +287,9 @@ def allowed(s: dict, offers: list[dict], conf: dict) -> bool:
     return not deals or conf["health"].keeps(s, left, min(deals))
 
 
-def _swap(s: dict, o: dict) -> float:
-    """An active's worth, less what the one he drops for it is worth."""
-    if o["active"] and s["held_value"] is not None and not o["once"]:
-        return o["value"] - s["held_value"]
-    return o["value"]
+def item_gain(s: dict, o: dict, conf: dict) -> float:
+    """What the item on offer brings him, less the active he would drop for it."""
+    return gain(o["value"], conf["limits"], s["held_value"], o["active"], o["once"])
 
 
 def _value(s: dict, offers: list[dict], conf: dict) -> tuple[float, float] | None:
@@ -311,7 +310,7 @@ def _value(s: dict, offers: list[dict], conf: dict) -> tuple[float, float] | Non
     soul = min(s["room"], sum(o["soul"] for o in hearts))
     after = {**left, "hearts": left["hearts"] + red, "soul": left["soul"] + soul}
     points = -model.cost(s, after, s["stage"])
-    points += sum(_swap(s, o) for o in items)
+    points += sum(item_gain(s, o, conf) for o in items)
     for what, wanted in (("key", s["want_key"]), ("bomb", s["want_bomb"])):
         table, have = p[what + "s"], s[what + "s"]
         for n in range(have, have + sum(o["what"] == what for o in offers)):
@@ -330,8 +329,8 @@ def _value(s: dict, offers: list[dict], conf: dict) -> tuple[float, float] | Non
         due = max(0, min(red + soul, first["low"] + 1 - s["health"]))
     else:
         # The best item first, whatever else the money would buy (the user's rule).
-        due = max((_swap(s, o) for o in items if o["value"] >= first["item_from"]
-                   and _swap(s, o) > 0), default=0)
+        due = max((item_gain(s, o, conf) for o in items
+                   if o["value"] >= first["item_from"]), default=0)
     return float(due), points
 
 
@@ -348,7 +347,7 @@ def saving(s: dict, offers: list[dict], conf: dict) -> int:
         return 0
     return min((o["price"] for o in offers
                 if o["what"] == "item" and o["value"] >= conf["first"]["item_from"]
-                and _swap(s, o) > 0
+                and item_gain(s, o, conf) > 0
                 and s["coins"] < o["price"] <= s["coins"] + conf["points"]["save_within"]),
                default=0)
 

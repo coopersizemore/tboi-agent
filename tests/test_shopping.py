@@ -6,7 +6,9 @@ import pytest
 
 from agent.controller import AgentController
 from agent.damage import classify
-from agent.shopping import HEALTH_PRICES, SPIKE_PRICES, best_buys, load_config
+from agent.loot import Loot
+from agent.room_controller import ItemPolicy
+from agent.shopping import HEALTH_PRICES, SPIKE_PRICES, Shopping, best_buys, load_config
 from tests.fixtures import G0, tile_center
 from tests.test_abilities import Sim, agent_act, door, obs, pickup, play
 
@@ -399,3 +401,18 @@ def test_paying_with_health_is_not_a_hit():
     assert {classify(268435584, room, 0) for room in (14, 22, 2, 4)} == {"intentional"}
     # Real spikes next to a deal, and an enemy there.
     assert classify(128, 14, 0) == classify(128, 2, 0) == classify(0, 14, 81) == "hit"
+
+
+# ------------------------------------------------------------------ one rule, one price (S41)
+
+@pytest.mark.parametrize("value,once,buys", [(5, False, []), (6, False, [0]), (5, True, [0])])
+def test_the_swap_margin_holds_in_shops_too(value, once, buys):
+    """One point better than the active he holds isn't worth a swap, however cheap."""
+    s = _purse(coins=20, held=D6, held_value=4)
+    assert best_buys(s, [_item(value, 1, active=True, once=once)], CONF)[0] == buys
+
+
+def test_a_bomb_costs_the_same_everywhere():
+    shop = Shopping(ItemPolicy.load())
+    table = shop.conf["points"]["bombs"]
+    assert [Loot(shop).spent("bombs", have, 1) for have in range(1, len(table) + 1)] == table

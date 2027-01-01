@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from agent import health_value
-from agent.shopping import _swap
+from agent.shopping import item_gain
 from agent.use_items import health
 from agent.world import PICKUP_COLLECTIBLE, ROOM_SHOP, World, bombs_held, keys_held
 
@@ -134,7 +134,7 @@ class Machines:
         missing = [o["price"] - int(s.get("coins", 0))
                    for m in world.floor.rooms.values() if m.type == ROOM_SHOP and m.view is not None
                    for _, o in shop.offers(m.view.pickups, s)
-                   if o["what"] == "item" and o["price"] > 0 and _swap(me, o) > 0
+                   if o["what"] == "item" and o["price"] > 0 and item_gain(me, o, shop.conf) > 0
                    and o["value"] >= shop.conf["first"]["item_from"]]
         return max(0, min(missing, default=0))
 

@@ -25,9 +25,9 @@ bombs = 2               # at most this many for one group of pickups
 bombs_free = 4          # ... with a golden bomb
 
 # With a golden key or bomb, keys or bombs cost nothing on that floor, and any gain will do (user).
-# What it costs to spend the last one, the second last, ... (the last number: any before that).
+# What it costs to spend the last key, the second last, ... (the last number: any before that).
+# Bombs cost what shop.toml says one is worth (S41).
 # Keys: arriving on a floor with none, he got into 49 of 62 locked treasure rooms, with one 68
 # of 71 (docs/spikes.md). A sixth of a treasure room, and a shop now and then.
 [cost]
 keys = [1.5, 0.6, 0.3]
-bombs = [2.5, 1.0, 0.6, 0.3]
