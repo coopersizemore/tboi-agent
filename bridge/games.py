@@ -12,7 +12,9 @@ from __future__ import annotations
 import argparse
 import json
 import socket
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 from bridge.schema import DEFAULT_PORT
@@ -117,7 +119,36 @@ def in_a_run(port: int, wait: float = 6.0) -> bool:
     try:
         with socket.create_server(("127.0.0.1", port)) as s:
             s.settimeout(wait)
-            s.accept()[0].close()
+            hang_up(s.accept()[0])
             return True
     except OSError:                                  # nobody called, or the port is taken
         return False
+
+
+def hang_up(conn: socket.socket, wait: float = 1.0) -> None:
+    """Close a connection from the mod so that it notices. Closing with its hello unread resets
+    the connection, and the game's LuaSocket takes a reset for silence when it doesn't wait
+    (`receive(0)`): on a death screen, where the mod sends nothing, it then believed for hours
+    that it was connected and never called again (C50)."""
+    with conn:
+        conn.settimeout(wait)
+        try:
+            conn.recv(65536)                         # the hello
+            conn.shutdown(socket.SHUT_WR)            # the mod reads this as closed...
+            end = time.monotonic() + wait
+            while conn.recv(65536) and time.monotonic() < end:
+                pass                                 # ...and closes its side
+        except OSError:
+            pass
+
+
+def press_space(port: int) -> str:
+    """Press space in the window of the game that is connected to this port, and in no other
+    (tools/press_space.ps1). Takes the focus for about a second. Returns what happened."""
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                            str(ROOT / "tools" / "press_space.ps1"), "-Port", str(port)],
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"couldn't press space: {e}"
+    return r.stdout.strip() or "couldn't press space"

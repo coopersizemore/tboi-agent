@@ -9,6 +9,7 @@ import pytest
 from agent.controller import AgentController
 from eval.run_eval import (
     CHEST_STEPS,
+    ENDING_PRESSES,
     FRESH_STEPS,
     RETRY_S,
     Arm,
@@ -180,6 +181,76 @@ def test_an_ending_is_a_win_recorded_once(tmp_path):
     assert ec.take_commands() == ["seed CCCC DDDD"]       # on to the next seed
     ec.on_event(started("CCCC DDDD"))
     assert ec.state == "running" and ec.chest_steps == 0
+
+
+END = {"t": "event", "name": "game_end", "gameover": False}
+
+
+def _silence(ec, seconds):
+    for s in range(3, seconds):
+        ec.on_stall(float(s))
+
+
+def test_after_a_win_space_leads_back_into_a_run(tmp_path):
+    """The game goes to its title screen, where `restart` doesn't run. Outside the queue nobody
+    pressed anything: two games stood still for 8.5 and 3 hours (01-01)."""
+    ec = _running(tmp_path, seeds='["AAAA BBBB", "CCCC DDDD"]')
+    pressed = []
+    ec.press = lambda: pressed.append(1) or "pressed space"
+    _silence(ec, 50)
+    assert not pressed                                    # a pause in a run is the user's
+    ec.act(_at_the_chest(), 2)
+    ec.on_event(END)
+    _silence(ec, 15)
+    assert not pressed                                    # the cutscene begins
+    _silence(ec, 48)
+    assert len(pressed) == 5
+    _silence(ec, 500)
+    assert len(pressed) == ENDING_PRESSES                 # then it leaves the keyboard alone
+    ec.on_event(started("ZZZZ ZZZZ"))
+    ec.on_event(started("CCCC DDDD"))
+    assert ec.state == "running"
+    ec.act(raw_obs(mode="control"), 3)
+    _silence(ec, 500)
+    assert len(pressed) == ENDING_PRESSES
+
+
+def test_a_win_in_the_last_run_ends_the_eval_once_the_game_is_in_a_run(tmp_path):
+    for back in (True, False):
+        out = tmp_path / str(back)
+        out.mkdir()
+        ec = _running(out)
+        ec.press = lambda: "pressed space"
+        ec.act(_at_the_chest(), 2)
+        ec.on_event(END)
+        assert len(_rows(out)) == 1 and ec.state == "leaving"
+        assert ec.take_commands() == ["restart 0"]
+        if back:
+            ec.on_event(started("ZZZZ ZZZZ"))
+        else:
+            _silence(ec, 90)                              # it gives up, and the eval still ends
+        assert ec.state == "done" and len(_rows(out)) == 1
+
+
+def test_a_game_taken_back_after_a_win_is_left_alone(tmp_path):
+    ec = _running(tmp_path, seeds='["AAAA BBBB", "CCCC DDDD"]')
+    ec.press = lambda: pytest.fail("the user has the game")
+    ec.user_command("finish")
+    ec.act(_at_the_chest(), 2)
+    ec.stopping = True
+    ec.on_event(END)
+    assert ec.state == "done"
+    _silence(ec, 200)
+
+
+def test_the_lambs_prompt_is_answered(tmp_path):
+    ec = _running(tmp_path)
+    pressed = []
+    ec.press = lambda: pressed.append(1) or "pressed space"
+    ec.suite.stop_stage = 99
+    ec.on_event({"t": "event", "name": "new_level", "stage": 11})
+    _silence(ec, 500)
+    assert len(pressed) == 2
 
 
 def test_the_chest_that_leads_on_is_not_the_end(tmp_path):

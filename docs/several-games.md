@@ -118,7 +118,7 @@ Steam's saves have three slots, and those are taken. With Steam Cloud off (`Stea
 
 | What you see | Do this |
 |---|---|
-| A game sits on the death screen after `give`, then `resume` (12-30, games 2 and 3; the runner hadn't pressed anything after some minutes) | Look with `tools/game_keys.ps1 -Game <n> -Out <png>`, then `-Keys space` |
+| A game sits on the death screen and the next job doesn't start (fixed 01-01, TASKS C50 and V28; a runner started before that still does it) | Look with `tools/game_keys.ps1 -Game <n> -Out <png>`, then `-Keys space` |
 | "The new copy closed again" | Steam handed over to the open copy. Check that Steam is running, then try again |
 | "The new copy went for Steam's saves" | Nothing was changed. If another copy was in its menu just then, that confused the check: try again |
 | "The game's log doesn't say which saves" | Try again, and press a key when the title screen shows |

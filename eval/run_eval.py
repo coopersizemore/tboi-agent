@@ -39,13 +39,14 @@ import statistics
 import time
 import tomllib
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from agent.controller import AgentController
 from agent.policy_combat import add_policy_args, combat_from_args
 from bridge import schema as S
-from bridge.games import CHOICES, game_port
+from bridge.games import CHOICES, game_port, press_space
 from bridge.server import Controller, serve
 from eval.counting import FINAL_STAGE, beat_final_boss, succeeded
 from eval.suite_id import with_abilities
@@ -100,6 +101,12 @@ ARM_OPTIONS = ("beams", "shield", "release", "sample", "no-abilities", "weigh-ex
 RANDOM = "random"      # stands in for a random seed until the game has picked it
 FRESH_STEPS = 300      # `finish` this early (20 s) drops the run instead of playing it out
 INIT_STALL_S = 2.0     # connected but no obs this long: a death screen or prompt
+# After a win the game plays a cutscene and goes to its title screen, where commands don't run.
+# Five presses of space lead back into a run (cutscene, title, save file, New Run, start), in the
+# save file it had. Done before the eval queue's own presses would begin (90 s of silence).
+ENDING_S, ENDING_EVERY_S, ENDING_PRESSES = 15.0, 8.0, 8
+# The Lamb's "victory lap?" prompt stops the game before it says that the run is won.
+PROMPT_STAGE, PROMPT_S, PROMPT_PRESSES = 11, 60.0, 2
 
 
 def played_seeds(dirs: list[Path]) -> list[str]:
@@ -172,8 +179,10 @@ class EvalController(Controller):
 
     def __init__(self, suite: Suite, out_dir: Path | None, harvest: int = 0,
                  agent: AgentController | None = None, arms: list[Arm] | None = None,
-                 played: int = 0) -> None:
+                 played: int = 0, press: Callable[[], str] | None = None) -> None:
         self.suite = suite
+        self.press = press          # presses space in this game's window; None: nobody does
+        self.presses_made, self.press_at = 0, 0.0
         self.played = played         # runs of the same eval before this one, to count on from
         self.arms = arms or [Arm("", agent or AgentController("play"), out_dir)]
         self.order: list[int] = []   # the arms of this seed, in the order they play it
@@ -184,7 +193,7 @@ class EvalController(Controller):
         self.harvested: list[str] = []
         self.results: list[dict] = []        # of every arm
         self.index = 0
-        self.state = "init"          # init | restarting | seeding | running | done
+        self.state = "init"          # init | restarting | seeding | running | leaving | done
         self.commands: list[str] = []
         self.seed_tries = 0
         self.rng = random.Random()
@@ -230,9 +239,11 @@ class EvalController(Controller):
         self.agent.on_encoded(obs)
 
     def observe(self, msg: dict) -> None:
+        self.presses_made = 0
         self.agent.observe(msg)              # F5 takeovers: the agent keeps up with the room
 
     def act(self, msg: dict, step: int) -> tuple[int, int]:
+        self.presses_made = 0                # the game runs
         if self.state == "init":
             self._start_next()
         elif (self.state in ("restarting", "seeding")
@@ -242,6 +253,8 @@ class EvalController(Controller):
             print(f"the game played on for {RETRY_S:.0f} s without a new run: asking again")
             self._ask(self._seed_command() if self.state == "seeding"
                       else f"restart {self.suite.character}")
+        elif self.state == "leaving" and time.monotonic() - self.asked_t >= RETRY_S:
+            self._done()                     # back in a run, whoever started it
         if self.state != "running":
             return 0, 0
         move, shoot = self.agent.act(msg, step)
@@ -306,7 +319,9 @@ class EvalController(Controller):
         if line.strip() == "finish":
             self.stopping = True
             fresh = self.state == "running" and self.steps < FRESH_STEPS
-            if self.pos == 0 and (fresh or self.state in ("restarting", "seeding")):
+            if self.state == "leaving":
+                self._done()
+            elif self.pos == 0 and (fresh or self.state in ("restarting", "seeding")):
                 print("the next run had barely begun: stopping here")
                 self._done()
             else:
@@ -319,6 +334,25 @@ class EvalController(Controller):
         if self.state == "init" and seconds >= INIT_STALL_S:
             print(f"the game sent no obs for {seconds:.1f} s: restarting it")
             self._start_next()
+        elif self.press and self.ending and self.state in ("restarting", "leaving"):
+            if self._press_space(seconds, ENDING_S, ENDING_EVERY_S, ENDING_PRESSES):
+                return
+            if self.state == "leaving" and seconds >= self.press_at + ENDING_EVERY_S:
+                print("the game didn't get back into a run after the win")
+                self._done()
+        elif self.press and self.state == "running" and self.stage >= PROMPT_STAGE:
+            self._press_space(seconds, PROMPT_S, PROMPT_S, PROMPT_PRESSES)
+
+    def _press_space(self, silent: float, first: float, every: float, most: int) -> bool:
+        """Press space if it is time to, after `silent` seconds without obs. False once all
+        `most` presses are made."""
+        if self.presses_made >= most:
+            return False
+        if silent >= (self.press_at + every if self.presses_made else first):
+            self.presses_made, self.press_at = self.presses_made + 1, silent
+            print(f"no obs for {silent:.0f} s{' after the win' if self.ending else ''}: "
+                  f"{self.press()} (press {self.presses_made})")
+        return True
 
     def status(self) -> str:
         if self.state == "running":
@@ -342,7 +376,12 @@ class EvalController(Controller):
 
     def _start_next(self) -> None:
         if not self.harvest and (self.seed is None or self.stopping):
-            self._done()
+            if self.ending and self.press and not self.stopping:
+                # Not left at the title screen, where the next eval couldn't reach the game.
+                self.state = "leaving"
+                self._ask(f"restart {self.suite.character}")
+            else:
+                self._done()
             return
         self.state = "restarting"
         self.seed_tries = 0
@@ -353,6 +392,9 @@ class EvalController(Controller):
         self.commands.append(command)
 
     def _on_game_started(self, seed: str) -> None:
+        if self.state == "leaving":
+            self._done()
+            return
         if self.state == "restarting" and self.harvest:
             if seed and not any(same_seed(seed, s) for s in self.harvested):
                 self.harvested.append(seed)
@@ -566,7 +608,7 @@ def main(argv: list[str] | None = None) -> None:
                                               abilities=not args.no_abilities,
                                               weigh_explore=args.weigh_explore)
     serve(args, EvalController(suite, out_dir, harvest=args.harvest, agent=agent, arms=arms,
-                               played=args.played))
+                               played=args.played, press=lambda: press_space(args.port)))
 
 
 if __name__ == "__main__":

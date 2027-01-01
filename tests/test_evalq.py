@@ -353,6 +353,11 @@ def test_a_run_is_shown_by_a_log_since_the_game_started(tmp_path):
     log("20261224-130000-p8125", age=Q.RECENT_S + 60)
     assert not was(age=10000.0)                         # too long ago
     assert Q.last_heard(8123, tmp_path) > Q.last_heard(8125, tmp_path)
+    # Since 12-25 the names go on after the stamp: nothing was found, so nothing was pressed.
+    log("20261231-163605-p8126-ppo-v29-600m-endless", age=200.0)
+    assert was(game=3) and not was(game=2, age=10000.0)
+    log("20261231-163700-ppo-v29-600m-endless", age=100.0)
+    assert Q.last_heard(8123, tmp_path) > Q.last_heard(8126, tmp_path) > 0
 
 
 def test_recover_requeues_what_a_dead_runner_left(store):
@@ -522,6 +527,40 @@ def test_games_have_their_own_port_and_are_found_when_in_a_run():
     t.start()
     assert games.in_a_run(port, wait=5)
     t.join()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Winsock errors")
+def test_the_mod_notices_when_the_look_for_a_run_hangs_up():
+    """12-31: on a death screen the mod believed for hours that it was still connected (C50)."""
+    import threading
+
+    def receive_0(c):
+        """LuaSocket 3.0's socket_recv on Windows (src/wsocket.c) with a timeout of 0."""
+        try:
+            return "data" if c.recv(8192) else "closed"
+        except BlockingIOError:
+            return "timeout"
+        except OSError as e:
+            return "timeout" if e.winerror == 10054 else "closed"     # WSAECONNRESET
+
+    def after(close):
+        with socket.create_server(("127.0.0.1", 0)) as s, \
+                socket.create_connection(s.getsockname()) as c:
+            conn = s.accept()[0]
+            c.sendall(b'{"t": "hello"}\n')
+            time.sleep(0.05)                                  # it has arrived
+            c.setblocking(False)
+            t = threading.Thread(target=close, args=(conn,))
+            t.start()
+            end, said = time.time() + 0.5, "timeout"
+            while said == "timeout" and time.time() < end:    # a render frame each
+                time.sleep(0.016)
+                said = receive_0(c)
+        t.join()
+        return said
+
+    assert after(socket.socket.close) == "timeout"            # why hang_up is there
+    assert after(games.hang_up) == "closed"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows processes")

@@ -73,6 +73,7 @@ from bridge import games
 from bridge.schema import DEFAULT_PORT, port_tag
 from eval import fighters as F
 from eval import verdict as V
+from tools.names import stamp_of
 
 ROOT = Path(__file__).resolve().parent.parent
 HOME = ROOT / "data" / "evalq"
@@ -738,13 +739,14 @@ def press_space(game: int = 1) -> str:
 def last_heard(port: int, root: Path = ROOT) -> float:
     """When a session log last got something from the game on this port (0: never)."""
     newest = 0.0
-    name = re.compile(r"\d{8}-\d{6}" + re.escape(port_tag(port)))
+    tag = re.compile(r"\d{8}-\d{6}" + re.escape(port_tag(port)))
     for kind in LOGS:
         folder = root / "data" / kind
         if not folder.is_dir():
             continue
         found = 0
-        for d in sorted((d for d in folder.iterdir() if name.fullmatch(d.name)), reverse=True):
+        for d in sorted((d for d in folder.iterdir() if tag.fullmatch(stamp_of(d.name))),
+                        reverse=True):
             times = [f.stat().st_mtime for f in d.glob("chunk_*.npz")]
             raw = d / "raw.jsonl.gz"
             if raw.exists() and (times or raw.stat().st_size > LOGGED_BYTES):
