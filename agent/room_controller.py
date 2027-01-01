@@ -70,9 +70,8 @@ from agent.navigation import (
     tnt_at,
 )
 from agent.rooms import Rooms
-from agent.shopping import Shopping, allowed, keepers, payable, value_of
-from agent.shopping import cost as price_of
-from agent.spindown import CAR_BATTERY, gains, result
+from agent.shopping import Shopping, keepers, value_of
+from agent.strategy.item_menus import ItemMenus
 from agent.strategy.options import Decider, Decision, Option
 from agent.strategy.rules import RulesChooser, ValueChooser
 from agent.use_items import CONFIG as USE_CONFIG
@@ -83,6 +82,7 @@ from agent.world import (
     CHEST_SPIKED,
     CHEST_WOODEN,
     CHESTS,
+    COLLECTIBLE_NULL,
     GRID_PRESSURE_PLATE,
     GRID_ROCK_SPIKED,
     GRID_STAIRS,
@@ -99,7 +99,6 @@ from agent.world import (
     PICKUP_TRINKET,
     PLATE_PRESSED,
     ROOM_CRAWLSPACE,
-    ROOM_LIBRARY,
     TROLL_BOMBS,
     Enemy,
     Pickup,
@@ -184,7 +183,6 @@ CLIMB_PUSH = 90           # steps up the ladder before shaking loose
 BED_REACH = 40.0          # world units
 BED_WAIT = 45             # steps on a bed before he has slept in it
 CHEST_MOVED = 60.0        # world units a chest may have been pushed and still be the same one
-COLLECTIBLE_NULL = 0      # empty pedestal
 # Walking onto one of these while holding one swaps them: the held one drops.
 SWAPPABLE = frozenset({PICKUP_TRINKET, PICKUP_PILL, PICKUP_TAROTCARD})
 TRINKET_ID_MASK = 0x7FFF  # TrinketType: strips TRINKET_GOLDEN_FLAG (0x8000)
@@ -430,7 +428,7 @@ class _RoomState:
     fires_round: set[tuple[int, int]] = field(default_factory=set)    # walked around instead
     # Spindown Dice was pressed: (step, {tile: (item there, what it should turn into)})
     spun: tuple[int, dict] | None = None
-    spin: tuple | None = None           # what it would do now (RoomController._spin)
+    spin: tuple | None = None           # what it would do now (ItemMenus.spin)
     pickup_dodges: Counter = field(default_factory=Counter)   # ... on the way to each pickup
 
 
@@ -452,6 +450,8 @@ class RoomController:
         self.chests = {int(k): v for k, v in loot_config()["chests"].items()}
         self.shopping = None if use is None else Shopping(self.policy, self.values)
         self.rooms = None if use is None else Rooms(use=use.rules)
+        self.menus = ItemMenus(self.policy, self.values, self.decider, use, self.shopping,
+                               self.rooms)
         self.beds: set[tuple[int, int]] = set()      # (stage, room) slept in this run
         # (stage, room, var, col, row) of pickups he walked at and couldn't get to
         self.unreachable: set[tuple[int, int, int, int, int]] = set()
@@ -655,9 +655,13 @@ class RoomController:
         out = self._puzzle(world, cost, step)
         if out is not None:
             return out
-        spin = st.spin = self._spin(world, step, goal.hearts)
-        take, reroll = self._pedestals(world, step, spin)
-        buy, reroll_offers = self._offers(world, step, goal, spin)
+        spin = st.spin = self.menus.spin(world, step, goal.hearts, self.touched_items)
+        take, reroll = self.menus.pedestals(world, step, self.touched_items, spin)
+        buy = reroll_offers = None
+        if self.shopping is not None and world.room_clear:
+            self._check_bought(world)
+            buy, reroll_offers = self.menus.offers(world, step, goal.hearts, st.ignored, spin)
+            st.buying = buy
         if not take and reroll is None:
             reroll = reroll_offers
         press = self._button(world, goal, step, fighting=False, reroll=None if take else reroll)
@@ -728,45 +732,6 @@ class RoomController:
         field = distance_field(avoid_spikes(grid, room_cost(world)), grid.tile_of(p.x, p.y))
         return any(grid.inside(c, r) and field[r, c] < INF for c, r in tiles)
 
-    def _spin(self, world: World, step: int, phase: str) -> tuple | None:
-        """What Spindown Dice would do here: (button and held, {tile: facts}, total gain), over
-        all pedestals, priced ones too. None without it, or with a quest item about."""
-        use, policy, s = self.use, self.policy, world.stats
-        if use is None or not world.room_clear or (spinner := use.spinner(world, step)) is None:
-            return None
-        items = [pk for pk in world.pickups
-                 if pk.var == PICKUP_COLLECTIBLE and pk.sub != COLLECTIBLE_NULL]
-        if not items or any(pk.sub in policy.quest for pk in items):
-            return None
-        steps = 2 if CAR_BATTERY in self.touched_items else 1
-        held = int(s.get("active", 0))
-        held_value = self.values.worth(held, s)
-        purse, conf = self.shopping.purse(world, phase), self.shopping.conf
-
-        def value(item: int) -> int:
-            return 0 if item == 0 or item in policy.blocklist else self.values.worth(item, s)
-
-        facts = []
-        for pk in items:
-            # What a "?" becomes is as unknown as what it is.
-            to = HIDDEN if pk.sub == HIDDEN else result(pk.sub, policy.spindown_ids, steps)
-            f = {"spins_to": None if to == HIDDEN else to, "group": pk.group, "cost": 0}
-            for key, item in (("", pk.sub), ("spun_", to)):
-                f[key + "value"] = value(item)
-                f[key + "active"] = item in policy.actives
-                f[key + "once"] = use.once(world, item)
-                if pk.price != 0:                        # the price stays [VERIFY]
-                    offer = {"price": pk.price, "value": value(item), "what": "item"}
-                    f[key + "can"] = payable(pk.price) and allowed(purse, [offer], conf)
-                    f["cost"] = f["cost"] or f[key + "can"] and -value_of(purse, [
-                        {**offer, "value": 0, "group": 0, "active": False, "once": False}], conf)
-            facts.append(f)
-        each, total = gains(facts, held_value, self.values.limits)
-        tiles = {world.grid.tile_of(pk.x, pk.y):
-                 {"item": pk.sub, "spins_to": f["spins_to"], "spun_value": f["spun_value"],
-                  "gain": g} for pk, f, g in zip(items, facts, each, strict=True)}
-        return spinner, tiles, total
-
     def _check_spin(self, world: World, step: int) -> None:
         """Did the pedestals turn into what the table said? Logged, to check the rule."""
         st = self.state
@@ -795,122 +760,17 @@ class RoomController:
                                        "predicted": predicted, "got": got})
         st.spun = None
 
-    def _pedestals(self, world: World, step: int, spin: tuple | None = None,
-                   ) -> tuple[dict[tuple[int, int], Option], tuple[str, tuple] | None]:
-        """What to do about the free items in a cleared room: the tiles to take from, and what
-        to reroll (or spin down) the rest with once those are taken. Each pedestal is its own
-        decision, with all of them in view."""
-        s, grid, policy = world.stats, world.grid, self.policy
-        items = [pk for pk in world.pickups if pk.var == PICKUP_COLLECTIBLE
-                 and pk.sub != COLLECTIBLE_NULL and pk.price == 0]
-        if not items or not world.room_clear:
-            return {}, None
-        reroller = self.use.reroller(world, step) if self.use is not None else None
-        held = int(s.get("active", 0))
-        if (reroller is not None and reroller[1][0] in self.use.rules.no_actives
-                and any(pk.sub == HIDDEN or pk.sub in policy.actives for pk in items)):
-            reroller = None                      # Void would swallow an active as well
-        # None: not for him to know (HIDDEN).
-        seen = {grid.tile_of(pk.x, pk.y): {
-            "item": pk.sub if pk.sub != HIDDEN else None,
-            "quality": policy.quality.get(pk.sub, 0) if pk.sub != HIDDEN else None,
-            "value": 0 if pk.sub in policy.blocklist else self.values.worth(pk.sub, s),
-            "active": pk.sub in policy.actives if pk.sub != HIDDEN else None,
-            "quest": pk.sub in policy.quest,
-            "once": self.use is not None and self.use.once(world, pk.sub),
-            "wanted": policy.wants(pk, s), "group": pk.group} for pk in items}
-        for pk, item in zip(items, seen.values(), strict=True) if len(seen) == len(items) else ():
-            if item["active"] and (pk.touched or pk.sub in self.touched_items):
-                item["old"] = True                   # he held it before
-        if world.room_type == ROOM_LIBRARY and self.rooms is not None:
-            c, had = self.rooms.conf["library"], self.touched_items | {held}
-            books = frozenset(c["books"])
-            for item in seen.values() if len(books & had) < c["want"] else ():
-                if item["item"] in books - had and not item["group"]:
-                    item["book"] = True              # three different ones make him Bookworm
-        state = {"room": world.room_id, "type": world.room_type, "stage": world.stage,
-                 "health": health(s), "max_hearts": int(s.get("max_hearts", 0)), "held": held,
-                 "held_value": self.values.worth(held, s) if held in policy.actives else None,
-                 "blind": any(pk.sub == HIDDEN for pk in items),
-                 "items": list(seen.values())}
-        if spin is not None:
-            state["spin_total"] = spin[2]
-            for tile, item in seen.items():
-                item |= {k: spin[1][tile][k] for k in ("spins_to", "spun_value", "gain")}
-        take, reroll, spun = {}, False, False
-        for n, (tile, item) in enumerate(seen.items()):
-            options = []
-            if item["item"] not in policy.blocklist:
-                args = {k: item[k] for k in ("item", "quality", "value", "wanted")}
-                if held in policy.actives and item["active"]:
-                    args |= {"once": item["once"], "drops": held,
-                             "drops_quality": policy.quality.get(held, 0),
-                             "drops_value": state["held_value"]}
-                options.append(Option("take", args))
-            if reroller is not None:
-                options.append(Option("reroll", {"with": reroller[1][0]}))
-            if spin is not None:
-                options.append(Option("spin", {"with": spin[0][1][0], "becomes": item["spins_to"],
-                                               "total": spin[2]}))
-            chosen, _ = self.decider.ask(
-                Decision("pedestal", {**state, "item": item["item"], "this": n},
-                         [*options, Option("leave")]), world.room_id, tile)
-            if chosen.skill == "take":
-                take[tile] = chosen
-            reroll |= chosen.skill == "reroll"
-            spun |= chosen.skill == "spin"
-        if spun:
-            return take, spin[0]
-        return take, reroller if reroll else None
-
-    def _offers(self, world: World, step: int, goal: Goal, spin: tuple | None = None,
-                ) -> tuple[Pickup | None, tuple[str, tuple] | None]:
-        """What to buy next of all that has a price in a cleared room, or what to reroll (or
-        spin down) it with. One decision for the lot (agent/shopping.py)."""
-        st, shop, priced = self.state, self.shopping, [p for p in world.pickups if p.price != 0]
-        if shop is None or not world.room_clear:
-            return None, None
+    def _check_bought(self, world: World) -> None:
+        """Is what he chose to buy gone from the room, so his now? He is asked again each step."""
+        st = self.state
         was, st.buying = st.buying, None
         if was is not None and not any(
                 (p.var, p.sub, p.price) == (was.var, was.sub, was.price)
-                and math.dist((p.x, p.y), (was.x, was.y)) < S.TILE / 2 for p in priced):
+                and math.dist((p.x, p.y), (was.x, was.y)) < S.TILE / 2
+                for p in world.pickups if p.price != 0):
             self.counts["bought"] += 1
             self.decider.outcome("offer", "bought")
             st.buy_wait = 0
-        tile_of = world.grid.tile_of
-        found = shop.offers([p for p in priced if (p.var, *tile_of(p.x, p.y)) not in st.ignored],
-                            world.stats, lambda i: self.use.once(world, i))
-        # A spin may make something of what he has no use for now.
-        if spin is not None and not any(
-                pk.var == PICKUP_COLLECTIBLE and pk.sub != COLLECTIBLE_NULL for pk in priced):
-            spin = None
-        if not found and spin is None:
-            return None, None
-        offers = [fact for _, fact in found]
-        state = {"room": world.room_id, "type": world.room_type,
-                 **shop.purse(world, goal.hearts), "offers": offers}
-        if spin is not None:
-            for pk, f in found:
-                if f["what"] == "item":
-                    f |= {k: spin[1][tile_of(pk.x, pk.y)][k] for k in ("spins_to", "gain")}
-            state["spin_total"] = spin[2]
-        options = [Option("buy", {"offer": n, "what": f["what"], "id": f["id"]}, cost=price_of(f),
-                          plan=pk)
-                   for n, (pk, f) in enumerate(found) if allowed(state, [f], shop.conf)]
-        conf, reroller = shop.conf["reroll"], self.use.reroller(world, step)
-        if (reroller is not None and goal.hearts in conf["from_phase"]
-                and reroller[1][0] not in conf["not_with"]
-                and any(f["what"] == "item" and shop.could_pay(state, f) for f in offers)):
-            options.append(Option("reroll", {"with": reroller[1][0]}))
-        if spin is not None:
-            options.append(Option("spin", {"with": spin[0][1][0], "total": spin[2]}))
-        chosen, _ = self.decider.ask(Decision("offer", state, [*options, Option("leave")]))
-        if chosen.skill == "spin":
-            return None, spin[0]
-        if chosen.skill == "reroll":
-            return None, reroller
-        st.buying = chosen.plan if chosen.skill == "buy" else None
-        return st.buying, None
 
     def _worth_spikes(self, world: World, pk: Pickup, phase: str) -> bool:
         """Is what lies there worth walking over spikes for? (agent/health_value.py)"""

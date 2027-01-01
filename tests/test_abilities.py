@@ -184,7 +184,7 @@ def _user(**kw):
 def _press(u, w, fighting=False, step=1):
     """The button the room controller presses, by today's rules."""
     rc = RoomController(use=u)
-    return rc._button(w, Goal(), step, fighting, rc._pedestals(w, step)[1])
+    return rc._button(w, Goal(), step, fighting, rc.menus.pedestals(w, step, rc.touched_items)[1])
 
 
 D6 = {"active": 105, "active_charge": 6, "active_max": 6}

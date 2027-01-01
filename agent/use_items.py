@@ -3,7 +3,7 @@
 `ItemUser.menu` lists what could be used now and why it is due, if it is; the chooser picks
 (agent/strategy/options.py) and `press` keeps count: one that changes nothing after TRIES
 presses is left alone for the rest of the room. Rerolls are chosen per pedestal
-(`RoomController._pedestals`); `reroller` says what he could do them with.
+(`ItemMenus.pedestals`); `reroller` says what he could do them with.
 """
 
 from __future__ import annotations

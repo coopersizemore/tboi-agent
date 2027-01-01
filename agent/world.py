@@ -73,6 +73,7 @@ SHAPE_CELLS = {
 
 
 CURSE_BLIND = 64              # LevelCurse: pedestals show "?" instead of the item
+COLLECTIBLE_NULL = 0          # `Pickup.sub` of an empty pedestal
 HIDDEN = -1                   # `Pickup.sub` of an item he can't see
 
 
