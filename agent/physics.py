@@ -39,6 +39,21 @@ def predict(x: float, y: float, vx: float, vy: float, move: int, speed: float,
     return out
 
 
+def glide(x: float, y: float, vx: float, vy: float, move: int, speed: float,
+          updates: int = 1) -> tuple[float, float, float, float]:
+    """(x, y, vx, vy) after holding `move` for `updates`. Like `predict`, but each update he moves
+    by the mean of the old and the new velocity: on 90,000 logged decisions `predict` stops him
+    1.7 units too early after letting go at speed 1, and 5 when he turns round at speed 1.5
+    (0.5 and 1.6 here). `predict` stays as it is for the scripted fighter, a frozen baseline."""
+    ux, uy = move_dir(move)
+    accel = MAX_VEL_PER_SPEED * max(speed, 0.1) * (1 - FRICTION)
+    for _ in range(updates):
+        nx, ny = vx * FRICTION + ux * accel, vy * FRICTION + uy * accel
+        x, y = x + (vx + nx) / 2 * VEL_TO_DISP, y + (vy + ny) / 2 * VEL_TO_DISP
+        vx, vy = nx, ny
+    return x, y, vx, vy
+
+
 def step_disp(vx: float, vy: float, updates: float) -> tuple[float, float]:
     """Displacement of a constant-velocity entity over `updates` game updates.
 

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from agent.astar import COST_SHOOTABLE, INF, astar
-from agent.physics import FRICTION, VEL_TO_DISP, predict
+from agent.physics import FRICTION, VEL_TO_DISP, glide
 from agent.spikes import LAUNCH, MARGINS, SpikeClock, timed_path, way_off
 from agent.world import World
 from bridge import schema as S
@@ -20,7 +20,8 @@ PROGRESS_EPS = 8.0          # world units that count as progress
 TIMED_LIMIT = 300           # decision steps (20 s) for a timed spike route before giving it up
 AHEAD = 12                  # updates he may be ahead of a crossing's schedule
 WAIT_BACK = 8.0             # world units to wait back from the spikes' side of the tile
-COAST = VEL_TO_DISP * FRICTION / (1 - FRICTION)   # slide after release, per unit of Velocity
+# Slide after release, per unit of Velocity (`physics.glide`).
+COAST = VEL_TO_DISP * (FRICTION / (1 - FRICTION) + 0.5)
 
 
 def direction_to_move(dx: float, dy: float) -> int:
@@ -307,6 +308,9 @@ class Navigator:
         dx, dy = c - cur[0], r - cur[1]
         if abs(dx) + abs(dy) != 1:                    # on it, or bumped off the line
             return NavResult(direction_to_move(cx - sx, cy - sy), "moving")
+        if len(self.crossing) == 1 and grid.spiky(c + dx, r + dy):
+            # Landing with more spikes behind it: brake in time (at speed 2 he slides 1.7 tiles).
+            return NavResult(brake_to(world, cx, cy), "moving")
         ex, ey = cx - sx, cy - sy                     # drift off the line counts the slide
         tol = _reach(speed)
         if dx:
@@ -334,9 +338,7 @@ def brake_to(world: World, x: float, y: float) -> int:
     reach = S.TILE / 2 + HITBOX + 2
 
     def miss(move: int) -> float:
-        px, py = predict(p.x, p.y, p.vx, p.vy, move, speed, 2)[-1]
-        qx, qy = predict(p.x, p.y, p.vx, p.vy, move, speed, 1)[-1]
-        vx, vy = (px - qx) / VEL_TO_DISP, (py - qy) / VEL_TO_DISP
+        px, py, vx, vy = glide(p.x, p.y, p.vx, p.vy, move, speed, 2)
         rx, ry = px + COAST * vx, py + COAST * vy
         over = any(max(abs(rx - sx), abs(ry - sy)) < reach for sx, sy in spikes)
         return math.hypot(rx - x, ry - y) + (S.TILE if over else 0.0)

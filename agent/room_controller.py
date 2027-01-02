@@ -52,7 +52,7 @@ from agent.bombing import (
     standing,
     tnt_tiles,
 )
-from agent.dodge import HARMLESS, ROAMING, Dodger
+from agent.dodge import HARMLESS, ROAMING, SLIDE, SLIDE_DASH, Dodger, slide_lines
 from agent.firing import aimed_shot, firing_spot
 from agent.item_values import ItemValues
 from agent.loot import COINS, unsafe
@@ -70,7 +70,7 @@ from agent.navigation import (
     tnt_at,
 )
 from agent.rooms import Rooms
-from agent.shopping import Shopping, keepers, value_of
+from agent.shopping import Shopping, after_paying, keepers, value_of
 from agent.strategy.item_menus import ItemMenus
 from agent.strategy.options import Decider, Decision, Option
 from agent.strategy.rules import RulesChooser, ValueChooser
@@ -161,6 +161,8 @@ HEART_FIT = 0.75          # share of a red heart that must heal, or it is left f
 # Total half hearts at which he takes a red heart even if most of it is wasted, by how soon
 # he can come back for it: exploring | next stop the boss | leaving the floor.
 HEART_NEED = {"save": 3, "boss": 4, "leave": 99}
+COST_SLIDE_LINE = 1.2     # a tile in the row or column of a waiting Slide, or of two (twice)
+COST_SLIDE = 50.0         # ... and the tile it waits on
 COST_SAVED_HEART = 4.0    # walk around a heart left for later
 # Walking onto a priced thing buys it. High, not solid: he must never be shut in by one.
 COST_FOR_SALE = 5.0
@@ -426,6 +428,7 @@ class _RoomState:
     fire_job: tuple[tuple[int, int], tuple[int, int], int, int] | None = None
     fires_failed: set[tuple[int, int]] = field(default_factory=set)
     fires_round: set[tuple[int, int]] = field(default_factory=set)    # walked around instead
+    slides: set[tuple[int, int]] = field(default_factory=set)    # tiles where Slides wait
     # Spindown Dice was pressed: (step, {tile: (item there, what it should turn into)})
     spun: tuple[int, dict] | None = None
     spin: tuple | None = None           # what it would do now (ItemMenus.spin)
@@ -524,6 +527,9 @@ class RoomController:
         st.pickup = None
         self.nav.over_spikes = False
         self.dodger.watch(world)
+        st.slides |= {world.grid.tile_of(n["x"], n["y"]) for n in world.raw.get("npcs", [])
+                      if (n["type"], n.get("var", 0)) == SLIDE and abs(n["vx"]) + abs(n["vy"]) < 0.3
+                      and n.get("state") != SLIDE_DASH}
         out = self._decide(world, goal, step)
         if (out.mode in ("puzzle", "approach", "stuck", "blocked")
                 or (out.tier == "mid" and world.room_clear)):
@@ -608,11 +614,15 @@ class RoomController:
                     None)
         # Nor onto plain spikes by sliding or cutting a corner, unless they are the way.
         spikes = None
-        if not (done or st.crossing is not None and st.crossing == st.pickup
-                or self.nav.over_spikes or out.mode == "tap"):
+        crossing = (st.crossing is not None and st.crossing == st.pickup
+                    or self.nav.over_spikes or out.mode == "tap")
+        if not (done or crossing):
             clock = world.spike_clock
             spikes = world.grid.spikes if clock is None else world.grid.spikes & ~clock.cycling
         move = self.dodger.steer(world, out.move, door, only_bombs=done, keep_off=spikes,
+                                 over_spikes=crossing,
+                                 goal=self.nav.goal if out.move and self.nav.path else None,
+                                 held=st.dodges,
                                  machines=not (goal.kind == "play" and out.mode == "open"))
         if move == out.move:
             return
@@ -773,23 +783,39 @@ class RoomController:
             st.buy_wait = 0
 
     def _worth_spikes(self, world: World, pk: Pickup, phase: str) -> bool:
-        """Is what lies there worth walking over spikes for? (agent/health_value.py)"""
-        stats, model = world.stats, health_value.default()
-        price = model.conf["spikes"]["crossing"]
-        if not model.keeps(stats, health_value.damage(stats, price)):
-            return False
-        value = 0.0
-        if pk.var == PICKUP_COLLECTIBLE:
-            value = self.values.worth(pk.sub, stats)
-        elif self.shopping is not None:              # without abilities: items only
+        """Is what lies there worth walking over spikes for? (agent/health_value.py) What has a
+        price must be worth both (C49): its gain is what the price leaves of it, and the spikes
+        are paid from the health that is left."""
+        stats, model, shop = world.stats, health_value.default(), self.shopping
+        price, left, value, very_good = model.conf["spikes"]["crossing"], stats, 0.0, 0
+        if pk.price != 0:
+            fact = None if shop is None else shop.fact(
+                pk, stats, lambda item: self.use.once(world, item))
+            purse = None if fact is None else shop.purse(world, phase)
+            left = None if fact is None else after_paying(purse, fact, shop.conf)
+            if left is None:
+                return False
+            value, very_good = value_of(purse, [fact], shop.conf), fact.get("value", 0)
+        elif pk.var == PICKUP_COLLECTIBLE:
+            value = self._swap_gain(world, pk)
+        elif shop is not None:                       # without abilities: items only
             if pk.var == PICKUP_COIN:
                 coins = int(stats.get("coins", 0))
                 value = model.coins(coins, coins + COINS.get(pk.sub, 0))
             elif pk.var in self.chests:
                 value = self.chests[pk.var]
-            elif (fact := self.shopping.fact(pk, stats)) is not None:
-                value = value_of(self.shopping.purse(world, phase), [fact], self.shopping.conf)
-        return model.pays(value, model.damage_cost(stats, price, world.stage))
+            elif (fact := shop.fact(pk, stats)) is not None:
+                value = value_of(shop.purse(world, phase), [fact], shop.conf)
+        return (model.keeps(stats, health_value.damage(left, price), very_good)
+                and model.pays(value, model.damage_cost(left, price, world.stage)))
+
+    def _swap_gain(self, world: World, pk: Pickup) -> float:
+        """What a free item is worth to him, less the active he would drop for it."""
+        value, held = self.values.worth(pk.sub, world.stats), int(world.stats.get("active", 0))
+        if (pk.sub == HIDDEN or pk.sub not in self.policy.actives or held not in self.policy.actives
+                or self.use is not None and self.use.once(world, pk.sub)):
+            return value
+        return value - self.values.worth(held, world.stats)
 
     # ------------------------------------------------------------------ modes
 
@@ -1058,6 +1084,8 @@ class RoomController:
             # Already on the spikes for it: the heart is paid, so don't turn back.
             paid = st.crossing == (pk.var, col, row) and self._on_spikes(world)
             if not on_foot and not paid and not self._worth_spikes(world, pk, hearts):
+                if pk == buy:
+                    st.ignored.add((pk.var, col, row))       # the next best offer, if any
                 continue                         # only reachable over spikes: not worth a heart
             wanted.append((p.dist(pk.x, pk.y), pk, (col, row), not on_foot))
         if len(wanted) > 1:
@@ -1740,6 +1768,13 @@ class RoomController:
                 cost[r, c] = max(cost[r, c], COST_BAD_CHEST)     # walking over it takes it
             if _would_swap(pk, world.stats) and grid.inside(c, r):
                 cost[r, c] = max(cost[r, c], COST_SWAP)
+        # Not along a Slide's row or column (C15): across it, it mostly comes too late.
+        if self.state.slides:
+            floor = cost < COST_SHOOTABLE
+            lines = np.minimum(slide_lines(world, self.state.slides), 2)
+            cost[floor] = np.minimum(cost + COST_SLIDE_LINE * lines, COST_SHOOTABLE - 0.1)[floor]
+            for c, r in self.state.slides:
+                cost[r, c] = max(cost[r, c], COST_SLIDE)
         if world.room_clear and red_missing(world.stats):
             for pk in world.pickups:
                 if (pk.var == PICKUP_HEART and pk.price == 0 and pk.sub in RED_VALUE

@@ -8,7 +8,7 @@ import math
 import numpy as np
 import pytest
 
-from agent.physics import VEL_TO_DISP, predict
+from agent.physics import glide
 from agent.room_controller import GUARDED_LIMIT, Goal, RoomController
 from agent.spikes import OVERDUE, PERIOD, SpikeClock, timed_path
 from agent.world import World
@@ -30,7 +30,7 @@ HURT_REACH = 8.0            # half-width of the player that spikes touch
 
 
 class SpikeRoom:
-    """A room whose on/off spikes cycle 60/60, with the player moved by `physics.predict`.
+    """A room whose on/off spikes cycle 60/60, with the player moved by `physics.glide`.
 
     `spikes`: {tile: first flip, in updates after entry}; all start `first_state`
     (or (first flip, first state) for one tile). A flip of None never happens.
@@ -77,9 +77,8 @@ class SpikeRoom:
     def _move(self, move):
         """Two updates, sliding along walls; records a hit on any spike that is up."""
         for _ in range(2):
-            (nx, ny), = predict(self.x, self.y, self.vx, self.vy, move,
-                                 self.speed * self.pace, 1)
-            self.vx, self.vy = (nx - self.x) / VEL_TO_DISP, (ny - self.y) / VEL_TO_DISP
+            nx, ny, self.vx, self.vy = glide(self.x, self.y, self.vx, self.vy, move,
+                                             self.speed * self.pace)
             if self._free(nx, self.y):
                 self.x = nx
             else:

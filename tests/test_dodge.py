@@ -8,7 +8,7 @@ from collections import Counter
 import pytest
 
 from agent import dodge
-from agent.physics import VEL_TO_DISP, predict
+from agent.physics import VEL_TO_DISP, glide
 from agent.room_controller import (
     DODGE_LIMIT,
     Goal,
@@ -69,12 +69,14 @@ class Walk:
         self.world.update(obs)
         out = self.rc.act(self.world, self.goal, self.t)
         for _ in range(2):
-            x, y = predict(self.x, self.y, self.vx, self.vy, out.move, self.speed, 1)[0]
-            x, y = self.pushed_out(x, y)
+            nx, ny, vx, vy = glide(self.x, self.y, self.vx, self.vy, out.move, self.speed)
+            x, y = self.pushed_out(nx, ny)
             if any(math.dist((x, y), (b["x"], b["y"])) < min(23, self.dist(b))
                    for b in obs["bombs"]):
                 x, y = self.x, self.y
-            self.vx, self.vy = (x - self.x) / VEL_TO_DISP, (y - self.y) / VEL_TO_DISP
+            # Pushed aside: the speed he really had.
+            self.vx = vx if x == nx else (x - self.x) / VEL_TO_DISP
+            self.vy = vy if y == ny else (y - self.y) / VEL_TO_DISP
             self.x, self.y = x, y
         self.t += 1
         self.outs.append(out)
@@ -172,19 +174,20 @@ def test_a_troll_bomb_may_go_off_at_45():
     assert w.dist(b) > S.BOMB_BLAST_RADIUS + 10
 
 
-@pytest.mark.parametrize("fuse", (46, 52, 60))
-def test_gets_away_from_a_bomb_that_chases_him(fuse):
-    """Super troll bombs came straight at him at 4.5 units per update: 10 of the 14 hits by
-    them were in cleared rooms (12-22 to 12-24)."""
-    w = Walk(9, 4, goal=Goal("tile", tile=(7, 4)))
+@pytest.mark.parametrize("start", ((9, 4), (3, 1), (12, 7)))
+@pytest.mark.parametrize("fuse", (46, 60, 70, 77))
+def test_gets_away_from_a_bomb_that_chases_him(fuse, start):
+    """Super troll bombs come straight at him, at 3.2 units per update until they are 22 old and
+    5.0 from then on (29 logged hits). He ran until a wall stopped him, and was caught (C22)."""
+    w = Walk(*start, goal=Goal("tile", tile=(7, 4)))
     b = bomb(5, 4, var=4)
     while b["age"] < fuse:
         w.step(bombs=[b])
         for _ in range(2):
-            d = max(w.dist(b), 4.5)
-            b["vx"], b["vy"] = 4.5 * (w.x - b["x"]) / d, 4.5 * (w.y - b["y"]) / d
-            b["x"], b["y"] = b["x"] + b["vx"], b["y"] + b["vy"]
-        b["age"] += 2
+            d = max(w.dist(b), 1e-6)
+            pace = min(3.2 if b["age"] < 22 else 5.0, max(d - 25, 0.0))     # stops against him
+            b["vx"], b["vy"] = pace * (w.x - b["x"]) / d, pace * (w.y - b["y"]) / d
+            b["x"], b["y"], b["age"] = b["x"] + b["vx"], b["y"] + b["vy"], b["age"] + 1
     assert w.dist(b) > S.BOMB_BLAST_RADIUS + 10
 
 
@@ -194,26 +197,127 @@ def test_wall_hugger_is_predicted_around_the_corner():
     world.update(raw_obs(room={"clear": True, "grid": grid_1x1(cells)}))
     # Along the top of a lone rock, going east: it turns down its far side.
     x, y = tile_center(6, 3)
-    tracks = dodge._crawl(world, x, y, 7.5, 0.0)
-    assert len(tracks) == len(dodge.HUGGER_SPEEDS)
-    end = tracks[0][20]                                      # 157 units on: 3.9 tiles
-    assert world.grid.tile_of(*end) in ((7, 5), (6, 5))
+    track = dodge._crawl(world, x, y, 7.5, 0.0)
+    assert world.grid.tile_of(*track[18]) in ((7, 4), (7, 5))
+
+
+def test_wall_hugger_keeps_its_wall_on_the_right():
+    """1,700 logged turns, all to that side. Just past a corner the other wall was taken for its
+    own, and it was expected to turn into the wrong lane (C34)."""
+    cells = {(c, r): (GRID_ROCK, 1, COLL_SOLID) for c in (4, 6) for r in (3, 4, 5)}
+    world = World()
+    world.update(raw_obs(room={"clear": True, "grid": grid_1x1(cells)}))
+    # Down the lane between two walls of rock: out of it, it goes round the western one.
+    x, y = tile_center(5, 4)
+    assert world.grid.tile_of(*dodge._crawl(world, x, y, 0.0, 7.5)[21])[0] in (3, 4)
+
+
+def test_wall_hugger_in_the_middle_of_a_turn():
+    """It coasts on for an update or two while it picks up speed the new way."""
+    cells = {(6, 4): (GRID_ROCK, 1, COLL_SOLID)}
+    world = World()
+    world.update(raw_obs(room={"clear": True, "grid": grid_1x1(cells)}))
+    x, y = tile_center(7, 3)
+    track = dodge._crawl(world, x + 1, y + 2, 3.07, 2.7)     # round the rock's corner
+    assert world.grid.tile_of(*track[7]) == (7, 4)
+
+
+class Huggers:
+    """Wall Huggers that go along their predicted tracks from where they start."""
+
+    def __init__(self, walk, *at):
+        walk.world.update(raw_obs(room=walk.room))
+        self.tracks = [dodge._crawl(walk.world, *tile_center(c, r), 7.5 * ux, 7.5 * uy, 2000)
+                       for (c, r), (ux, uy) in at]
+        self.n = 0
+
+    def now(self):
+        self.n += 2
+        out = []
+        for i, t in enumerate(self.tracks):
+            (x, y), (ox, oy) = t[self.n], t[self.n - 1]
+            out.append({**npc(0, 0, type=dodge.WALL_HUGGER, size=16, vuln=False,
+                              age=100 + 1000 * i + self.n), "x": x, "y": y,
+                        "vx": x - ox, "vy": y - oy})
+        return out
+
+
+@pytest.mark.parametrize("ahead", range(0, 60, 6))
+def test_times_a_lane_between_wall_huggers(ahead):
+    """One lane leads over a block of rock, and a hugger goes round it. He went in when nothing
+    was near and met it in the lane (C34)."""
+    cells = {(c, r): (GRID_ROCK, 1, COLL_SOLID) for c in range(5, 10) for r in range(2, 8)}
+    w = Walk(2, 4, cells=cells)
+    h = Huggers(w, ((4, 4), (0, -1)), ((10, 4), (0, 1)))
+    h.n = 2 * ahead
+    for _ in range(300):
+        npcs = h.now()
+        w.step(npcs=npcs)
+        assert min(w.dist(n) for n in npcs) > 26
+        if w.left():
+            break
+    assert w.left()
+
+
+@pytest.mark.parametrize("speed", [0.5 + 0.05 * i for i in range(31)])
+def test_refuge_at_any_speed(speed):
+    """A tile that ends just at REFUGE left nothing to look at, and that raised."""
+    world = World()
+    world.update(raw_obs(room={"clear": True}, player={"speed": speed},
+                         npcs=[npc(9, 1, type=dodge.WALL_HUGGER, size=16, vuln=False, vx=-7.5)]))
+    times, grids, _ = dodge._refuge(world, None, (3, 3))
+    assert times[-1] < dodge.REFUGE
+    assert all(len(g) == len(times) for g in grids)
 
 
 @pytest.mark.parametrize("row", [1, 2, 3, 4, 5, 6])
 def test_not_caught_by_a_wall_hugger_on_the_way_out(row):
     """Seen in 17 hits: it comes along the wall while he crosses its track to the door."""
     w = Walk(9, 4)
-    y = tile_center(13, 1)[1]
-    h = npc(13, row, type=dodge.WALL_HUGGER, size=16, vuln=False, vy=7.5, age=100)
-    for _ in range(80):                                      # down the east wall, over the door
+    y = tile_center(13, 7)[1]
+    h = npc(13, row + 1, type=dodge.WALL_HUGGER, size=16, vuln=False, vy=-7.5, age=100)
+    for _ in range(80):                                      # up the east wall, over the door
         w.step(npcs=[h])
-        h["y"] = h["y"] + 15 if h["y"] < tile_center(0, 7)[1] else y
+        h["y"] = h["y"] - 15 if h["y"] > tile_center(0, 1)[1] else y
         h["age"] += 2
         assert w.dist(h) > 26
         if w.left():
             break
     assert w.left()
+
+
+@pytest.mark.parametrize("col", [7, 8, 9, 10])
+@pytest.mark.parametrize("row", [1, 2, 6, 7])
+def test_a_slide_that_dashes_is_dodged_at_its_real_speed(col, row):
+    """It starts slowly, so at the speed it had it seemed far off: 131 of 149 hits were dashes
+    (C15). v -> 0.8 v + 2.72 is what 800 logged dashes did."""
+    w = Walk(4, 4, goal=Goal("tile", tile=(12, 4)))
+    x, y = tile_center(col, row)
+    way = 1 if row < 4 else -1
+    h = npc(col, row, type=44, var=1, size=13, vuln=False, state=4, age=100)
+    v = 0.0
+    for _ in range(40):
+        if h["state"] == 4 and v == 0 and abs(w.x + 12 * w.vx - x) < 28 and w.x < x:
+            h["state"] = 8
+        w.step(npcs=[h])
+        for _ in range(2):
+            if h["state"] == 8:
+                v = 0.8 * v + 2.72
+                if not tile_center(0, 1)[1] - 7 < h["y"] + way * v < tile_center(0, 7)[1] + 7:
+                    h["state"], v = 9, 0.0
+                h["y"] += way * v
+            assert w.dist(h) > 23
+        h["vy"], h["age"] = way * v, h["age"] + 2
+    assert w.world.grid.tile_of(w.x, w.y) == (12, 4)
+
+
+def test_slide_lines():
+    cells = {(8, 4): (GRID_ROCK, 1, COLL_SOLID)}
+    world = World()
+    world.update(raw_obs(room={"clear": True, "grid": grid_1x1(cells)}))
+    lines = dodge.slide_lines(world, {(5, 4), (5, 1)})
+    assert lines[3, 5] == 2 and lines[4, 7] == 1             # between the two; beside one
+    assert lines[4, 9] == 0 and lines[2, 6] == 0             # behind the rock; in no line
 
 
 def test_speed_of_an_entity_that_reports_none():
@@ -298,17 +402,19 @@ def test_does_not_slide_round_a_corner_onto_spikes():
 SPIKED = (25, 1, COLL_SOLID)
 
 
-@pytest.mark.parametrize("kind", (SPIKED, (GRID_POOP, 0, COLL_SOLID)))
-def test_does_not_slide_into_a_spiked_rock(kind):
+@pytest.mark.parametrize("kind, flies", ((SPIKED, False), (SPIKED, True),
+                                         ((GRID_POOP, 0, COLL_SOLID), False)))
+def test_does_not_slide_into_a_spiked_rock(kind, flies):
     """v25 with strategy, 12-24: two half hearts in one secret room, walking to where he bombs
     from (C21). They hurt when his hitbox touches them, 30 units from the center;
-    so does red poop (6 hits in the same night), which is logged like any other."""
+    so does red poop (6 hits in the same night), which is logged like any other. Spiked rocks
+    hurt him in the air too (16 of 60 hits, C45)."""
     rocks = ((12, 1), (13, 2), (1, 2), (2, 1))
     for start, v, speed, goal in (((9.69, 3.31), (4.4, -4.4), 1.5, (11, 2)),
                                   ((3.6, 2.6), (-4.0, -2.0), 1.5, (2, 2)),
                                   ((10.54, 1.88), (5.6, -5.6), 1.94, (11, 2))):
         w = Walk(*start, dict.fromkeys(rocks, kind), Goal("tile", tile=goal))
-        (w.vx, w.vy), w.speed = v, speed
+        (w.vx, w.vy), w.speed, w.player = v, speed, {"can_fly": flies}
         for _ in range(40):
             w.step()
             for c, r in rocks:
@@ -760,3 +866,31 @@ def test_foresees_a_shot_from_a_shooter_with_a_wall_behind_it():
 def test_a_wall_in_front_of_a_shooter_stops_the_foreseen_shot():
     xs = shooter_with_its_back_to_a_wall({(4, 4): (GRID_ROCK, 1, COLL_SOLID)})
     assert xs.size and xs.max() < tile_center(4, 4)[0] - 20
+
+
+def test_a_fire_does_not_hold_him_on_the_spikes_he_chose_to_cross():
+    """The dodger counted the spikes ahead as a hit while a fire was near, so he waited on the
+    first ones until they hurt again (11 hits on the way back, C49)."""
+    cells = {(c, r): (GRID_SPIKES, 0, COLL_NONE) for c in (7, 8) for r in range(1, 8)}
+    world = World()
+    x, y = tile_center(6, 4)
+    world.update(raw_obs(room={"clear": True, "grid": grid_1x1(cells)},
+                         player={"x": x + 12, "y": y, "vx": 4.0, "vy": 0.0, "iframes": 0},
+                         npcs=[npc(7, 2, type=33, size=13, vuln=False),
+                               npc(2, 4, type=96, size=10, vuln=False, vx=6.0)]))
+    assert dodge.Dodger().steer(world, EAST, over_spikes=True) == EAST
+
+
+def test_keeps_off_on_off_spikes_only_while_they_are_up():
+    """Nothing kept him from sliding onto them beside what he picked up (21 hits, C49)."""
+    def steer(state):
+        world = World()
+        for frame in range(100, 140, 2):
+            x, y = tile_center(6, 4)
+            grid = grid_1x1({(7, r): (9, state if frame > 110 else 1 - state, COLL_NONE)
+                             for r in range(1, 8)})
+            world.update(raw_obs(frame=frame, room={"clear": True, "grid": grid},
+                                 player={"x": x + 5, "y": y, "vx": 4.0, "vy": 0.0}))
+        return dodge.Dodger().steer(world, EAST)
+    assert steer(0) != EAST                                  # up for another 30 updates
+    assert steer(1) == EAST

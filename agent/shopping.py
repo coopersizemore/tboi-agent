@@ -277,6 +277,11 @@ def _pay(s: dict, offers: list[dict], conf: dict) -> dict | None:
     return {**left, "coins": coins, "health": health_value.total(left)}
 
 
+def after_paying(s: dict, offer: dict, conf: dict) -> dict | None:
+    """His health and coins once he has bought it; None if he can't pay."""
+    return _pay({"bone": 0, **s}, [offer], conf)
+
+
 def allowed(s: dict, offers: list[dict], conf: dict) -> bool:
     """Can he pay for all of these, and may he? Whether it is worth it is `best_buys`'."""
     left = _pay(s, offers, conf)

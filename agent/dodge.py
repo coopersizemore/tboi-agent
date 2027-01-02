@@ -11,13 +11,16 @@ when it has to, so the walk goes on around the danger.
 
 Predicted, from the raw observation: shots (straight, stopped by rocks and walls), bodies
 (at the speed they were seen to move: some, like Eternal Flies, report velocity 0; Wall
-Huggers around the corners they follow), bomb blasts (from the shortest fuse seen on,
+Huggers around the corners they follow, Slides along the line they dash), bomb blasts (from the shortest fuse seen on,
 with the TNT barrels they set off),
 fires, lasers already firing, and the next shots of what can't be killed and keeps firing the
 same way (stone shooters), once it has been seen to (`watch`). Spikes and other
 rooms' doors are never dodged into. Without any threat it still keeps him from sliding or
 cutting a corner onto plain spikes (`keep_off`). Not foreseen: other shots not fired yet,
 other enemies' turns.
+
+Two things outlast HORIZON and have a longer plan: super troll bombs that come after him
+(`_outrun`: routes in circles) and Wall Huggers (`_refuge`: tile by tile over time).
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ from collections import Counter
 import numpy as np
 
 from agent import physics
+from agent import spikes as SP
 from agent.bombing import blasts
 from agent.world import GRID_ROCK_SPIKED, PLAYER_TYPE, World
 from bridge import schema as S
@@ -47,14 +51,20 @@ BEAM_TAIL = 10              # updates a beam goes on hurting after its timeout r
 BEAM_LENGTH = 1500.0        # world units: to the far wall of any room
 BOMB_FRICTION = 0.85        # rough: a pushed bomb slides to a stop
 BOMB_SUPERTROLL = 4         # comes straight after him, at half his speed
-CHASE_SPEED = 4.5           # world units per update (median of the logged ones)
-CHASE_GAIN = 4.0            # world units per update he gains on it at full speed (8.7)
+# World units per update, slower until it has got going (29 logged hits: 3 to age 22, then 5.0).
+CHASE_SPEED, CHASE_START, CHASE_SLOW = 5.0, 22, 3.2
+FUSE_MAX = 78               # updates: the last a troll bomb was seen to go off was 77
+CIRCLE = 128.0              # world units: on a circle this wide it stays about 105 behind him
+LEAD = 0.75                 # radians along the circle that he steers ahead
+CHASE_SOLID = 20.0          # world units: closer than this he would be walking through it
+CHASE_TOUCH = 25.0          # world units: it stops against him
 DOOR_JAM = 60.0             # world units: a bomb this close to a door's center blocks it
 IFRAMES_PER_UPDATE = 2      # GetDamageCooldown falls by 2 per game update
 SPIKE_NEAR = 80.0           # world units to a spike tile's center: he slides about 29
 SPIKE_MARGINS = (4.0, 1.0)  # world units to stay off plain spikes: the first that leaves a way
 ROCK_TOUCH = 30.0           # world units from a spiked rock's center: he touches it
 ROCK_MARGINS = (31.0, 29.5) # world units from the center of one: touching it is at about 30
+FLIP_SLACK = 2              # updates around a flip that an on/off spike may be out
 HITBOX = 0.7                # of the player's radius: what counts as standing on spikes
 TOUCH = 18.0                # world units beyond his own radius: a deal was taken at 26 or less
 # Machines and beggars take their price at a touch: contact is at his radius plus theirs (hits
@@ -65,7 +75,20 @@ SAME_SHOT = 2               # times a shooter must have fired a shot the same wa
 FRIENDLY = 1 << 29          # EntityFlag.FLAG_FRIENDLY
 
 WALL_HUGGER = 218           # EntityType: rolls along walls and rocks, never leaving them
-HUGGER_SPEEDS = (7.5, 4.5)  # world units per update: straight on, and slowed by corners
+# v -> v * 0.64 + 2.7 along its way, so 7.5 at most; it turns when this close to a tile's center.
+HUGGER_KEEP, HUGGER_GAIN, HUGGER_TURN, HUGGER_CENTER = 0.64, 2.7, 10.0, 0.3
+REFUGE_SPARE = (10.0, 5.0, 0.0)   # world units more than he needs: the first that leaves a way
+REFUGE_HELD = 60            # steps (4 s) of dodging after which he makes do with the next
+REFUGE_SLACK = 12.0         # updates that his own move may take longer to the goal
+REFUGE_CENTER = 10.0        # world units: that close to its center he is on a tile for good
+REFUGE = 72                 # updates ahead that he looks for somewhere out of their way
+
+# Slides: they wait on a tile, and dash along their row or column when he is about to cross it
+# (`slide_lines`), then go back. 800 logged dashes; the speed after an update is exactly this.
+SLIDE, SLIDE_DASH = (44, 1), 8     # (EntityType, variant), and their State while they dash
+DASH_KEEP, DASH_GAIN = 0.8, 2.72   # v -> v * 0.8 + 2.72
+SLIDE_REACH = 5                    # tiles: 90% of the dashes began within 153 units
+DASH_LEAD = 6.0                    # updates ahead of him that they aim
 
 # Entities that are "active" but don't hurt to touch (EntityType): the stone turrets (their
 # tile is already an obstacle), frozen enemies.
@@ -177,13 +200,20 @@ class Dodger:
 
     def steer(self, world: World, move: int, door_idx: int | None = None,
               only_bombs: bool = False, keep_off: np.ndarray | None = None,
-              machines: bool = False) -> int:
+              machines: bool = False, over_spikes: bool = False,
+              goal: tuple[int, int] | None = None, held: int = 0) -> int:
         """The move to play instead of `move` (the same one when it is safe).
 
         `door_idx`: grid index of the door being walked to, the only one he may leave by.
         `only_bombs`: ignore everything else (the way out of a standoff).
-        `keep_off`: (h, w) spike tiles he has no business on.
-        `machines`: keep off machines and beggars, which take their price at a touch."""
+        `keep_off`: (h, w) spike tiles he has no business on. On/off ones count only while
+        they are up.
+        `over_spikes`: spikes are the way he chose, so they are no reason to hold him back. A
+        fire nearby did, until the immunity from the way in was used up (C49).
+        `machines`: keep off machines and beggars, which take their price at a touch.
+        `goal`: the tile he walks to, to time the way there between Wall Huggers.
+        `held`: steps he has been dodging in this room: he takes closer shaves by them."""
+        move = self._outrun(world, move, door_idx)
         velocity = self._velocities(world)
         threats = self._threats(world, velocity, only_bombs)
         coming = [] if only_bombs else self._coming(world)
@@ -193,13 +223,15 @@ class Dodger:
         if beams:
             threats.append(_beams(beams))
         edges = _edges(world, keep_off)
+        cycling = None if only_bombs or over_spikes else _cycling(world)
         rocks = np.empty((0, 2)) if only_bombs else _prickly(world, machines)
-        if not threats and not len(edges) and not len(rocks):
+        if not threats and not len(edges) and not len(rocks) and cycling is None:
             return move
         paths, left = _paths(world, door_idx)                 # (9, 9, H, 2), (9, 9, H)
         hit = np.zeros(paths.shape[:3], bool)
         if threats:
-            new, hit = self._avoid(world, move, threats, paths, left)
+            refuge = None if only_bombs else _refuge(world, door_idx, goal, held)
+            new, hit = self._avoid(world, move, threats, paths, left, over_spikes, refuge)
             if new != move:
                 return new
         if len(rocks):                                        # against one already: no closer
@@ -208,8 +240,12 @@ class Dodger:
         tries = [(m, r) for m, r in zip(SPIKE_MARGINS, ROCK_MARGINS, strict=True)]
         if len(edges) and len(rocks):
             tries.append((SPIKE_MARGINS[-1], 0.0))            # the rocks only if there is a way
-        for spike, rock in tries if len(edges) or len(rocks) else ():
+        for spike, rock in tries if len(edges) or len(rocks) or cycling is not None else ():
             bad = hit.copy()
+            if cycling is not None:
+                at, up = cycling
+                over = np.abs(paths[..., None, :] - at).max(-1) < S.TILE / 2 + spike
+                bad |= (over & up).any(-1) & ~left
             if len(edges):
                 bad |= _off(paths, edges) < S.TILE / 2 + spike
             if len(rocks):
@@ -220,6 +256,52 @@ class Dodger:
             if safe.any():
                 return _closest(np.flatnonzero(safe), move)
         return move
+
+    @staticmethod
+    def _outrun(world: World, move: int, door_idx: int | None) -> int:
+        """The move to play against super troll bombs: `move`, if one of `_routes` after it still
+        keeps him out of the blast until the last of them must have gone off.
+
+        They come straight after him for up to FUSE_MAX updates. He is faster, but running away
+        ends at a wall: 27 of 29 logged hits in cleared rooms came after 60 to 100 units of lead,
+        in a corner (C22). Round a circle the lead lasts."""
+        bombs = [b for b in world.raw.get("bombs", []) if b.get("var") == BOMB_SUPERTROLL]
+        if not bombs:
+            return move
+        ages = np.array([b.get("age", 0) for b in bombs])
+        n = int(np.clip(FUSE_MAX - ages.min(), COMMIT + 2, FUSE_MAX))
+        paths, left = _routes(world, door_idx, n)             # (9, K, n, 2), (9, K, n)
+        unsafe, least = np.zeros(paths.shape[:3], bool), np.full(paths.shape[:3], np.inf)
+        for b, age in zip(bombs, ages, strict=True):
+            reach = S.BOMB_BLAST_RADIUS * (b.get("radius_mult") or 1.0) + BLAST_MARGIN \
+                + world.player.r - 10.0
+            at = np.broadcast_to(np.array([b["x"], b["y"]], np.float64),
+                                 (*paths.shape[:2], 2)).copy()
+            last = np.full(paths.shape[:2], math.dist((b["x"], b["y"]),
+                                                      (world.player.x, world.player.y)))
+            for t in range(n):
+                d = paths[:, :, t] - at
+                far = np.maximum(np.sqrt((d * d).sum(-1)), 1e-9)
+                # It is solid: no way leads through it.
+                unsafe[:, :, t] |= (far < CHASE_SOLID) & (far < last - 0.01)
+                last = far
+                pace = CHASE_SLOW if age + t < CHASE_START else CHASE_SPEED
+                step = np.clip(far - CHASE_TOUCH, 0.0, pace)
+                at += d * (step / far)[..., None]
+                if FUSE_MIN <= age + t + 1 <= FUSE_MAX:
+                    spare = far - step - reach
+                    least[:, :, t] = np.minimum(least[:, :, t], spare)
+                    unsafe[:, :, t] |= spare < 0
+        unsafe &= ~left
+        count = unsafe.sum(-1)
+        safe = np.flatnonzero((count == 0).any(1))
+        if move in safe:
+            return move
+        if len(safe):
+            return _closest(safe, move)
+        # Not safe for the whole time: as short as possible, then with the most room.
+        room = np.clip(np.where(left, np.inf, least).min(-1), -200.0, 0.0)
+        return int(np.argmax((-count + room / 400.0).max(1)))
 
     def keep_away(self, world: World, move: int, things: list[tuple[float, float]]) -> int:
         """The move to play instead of `move` so that he doesn't walk into `things` (what costs
@@ -249,7 +331,7 @@ class Dodger:
         `move` stays. `walls`: what he must not walk into either (`keep_away`'s things)."""
         p = world.player
         machines = world.slots if slots else []
-        rocks = np.empty((0, 2)) if world.stats.get("can_fly") else _spiked_rocks(world)
+        rocks = _spiked_rocks(world)
         at = np.vstack([np.array([(m.x, m.y) for m in machines]).reshape(-1, 2), rocks])
         contact = np.array([p.r + m.r for m in machines] + [ROCK_TOUCH] * len(rocks))
         square = np.arange(len(at)) >= len(machines)                # a rock fills its tile
@@ -308,8 +390,11 @@ class Dodger:
 
     @staticmethod
     def _avoid(world: World, move: int, threats: list, paths: np.ndarray,
-               left: np.ndarray) -> tuple[int, np.ndarray]:
-        """(the move to play, (9, 9, H) when each path is hit)"""
+               left: np.ndarray, over_spikes: bool = False,
+               refuge: tuple | None = None) -> tuple[int, np.ndarray]:
+        """(the move to play, (9, 9, H) when each path is hit)
+
+        `refuge`: see `_refuge`. A path is then only as good as the tiles it gets him to."""
         size = world.player.r
         clear = np.full(paths.shape[:3], np.inf)              # distance to spare
         for dist in threats:
@@ -317,7 +402,15 @@ class Dodger:
         clear[left] = np.inf                                  # out of the door: gone
         immune = int(world.stats.get("iframes", 0)) / IFRAMES_PER_UPDATE
         hit = (clear < 0) & (_T > immune)
-        if not hit[move].any(-1).all():
+        if refuge is not None:
+            new = _by_refuge(world, move, clear, paths, left, refuge, over_spikes)
+            if new is not None:
+                return new, hit
+        if over_spikes:
+            spikes = np.zeros_like(hit)
+            if not hit[move].any(-1).all():
+                return move, hit
+        elif not hit[move].any(-1).all():
             if not hit.any():
                 return move, hit
             # Safe as far as the threats go; look at the spikes only if he isn't crossing some.
@@ -372,12 +465,12 @@ class Dodger:
         def near(x, y, vx, vy, r) -> bool:
             return math.hypot(x - p.x, y - p.y) < reach + math.hypot(vx, vy) * HORIZON + r + p.r
 
-        booms, chasing = [], []
+        booms = []
         for b in raw.get("bombs", []):
             r = S.BOMB_BLAST_RADIUS * (b.get("radius_mult") or 1.0) + BLAST_MARGIN
             fuse = FUSE_MIN_OWN if b.get("spawner") == PLAYER_TYPE else FUSE_MIN
             if b.get("var") == BOMB_SUPERTROLL:
-                chasing.append((b["x"], b["y"], r, fuse - b.get("age", 0) - _T))
+                pass                                          # `_outrun`
             elif near(b["x"], b["y"], b["vx"], b["vy"], r):
                 slide = (1 - BOMB_FRICTION ** _T) / (1 - BOMB_FRICTION)
                 track = np.stack([b["x"] + b["vx"] * slide, b["y"] + b["vy"] * slide], -1)
@@ -389,7 +482,6 @@ class Dodger:
                     booms.append((np.tile([x, y], (HORIZON, 1)), r, b.get("age", 0) + _T >= fuse))
         if booms:
             out.append(_discs(booms))
-        out += [_chaser(*c) for c in chasing]
         if only_bombs:
             return out
 
@@ -409,10 +501,13 @@ class Dodger:
                 continue
             else:
                 r = n["size"] + BODY_MARGIN
-            if near(n["x"], n["y"], vx, vy, r):
+            dashing = n.get("state") == SLIDE_DASH and (n["type"], n.get("var", 0)) == SLIDE
+            if dashing or near(n["x"], n["y"], vx, vy, r):
                 track = np.array([n["x"], n["y"]]) + _T[:, None] * np.array([vx, vy])
-                if n["type"] == WALL_HUGGER and math.hypot(vx, vy) > 1:
-                    discs += [(t, r, always) for t in _crawl(world, n["x"], n["y"], vx, vy)]
+                if dashing:
+                    discs.append((_dash(world, n), r, always))
+                elif n["type"] == WALL_HUGGER and math.hypot(vx, vy) > 1:
+                    discs.append((_crawl(world, n["x"], n["y"], n["vx"], n["vy"]), r, always))
                 else:
                     discs.append((track, r, always))
         if discs:
@@ -449,24 +544,6 @@ def _discs(discs: list):
         d = paths[..., None, :] - track
         d = np.sqrt((d * d).sum(-1)) - radius
         return np.where(live, d, np.inf).min(-1)
-    return spare
-
-
-def _chaser(x: float, y: float, r: float, wait: np.ndarray):
-    """A bomb that comes after him wherever he goes. `wait`: (H,) updates until it may go off;
-    before that he must be far enough away to still get out of the blast in time."""
-    need = r - CHASE_GAIN * np.maximum(wait, 0)
-
-    def spare(paths: np.ndarray) -> np.ndarray:
-        at = np.broadcast_to(np.array([x, y], np.float64), (*paths.shape[:-2], 2)).copy()
-        out = np.full(paths.shape[:-1], np.inf)
-        for t in range(HORIZON):
-            d = paths[..., t, :] - at
-            far = np.sqrt((d * d).sum(-1))
-            at += d * np.minimum(1.0, CHASE_SPEED / np.maximum(far, 1e-9))[..., None]
-            if need[t] > 0:
-                out[..., t] = np.maximum(far - CHASE_SPEED, 0.0) - need[t]
-        return out
     return spare
 
 
@@ -513,50 +590,210 @@ def _solid(world: World) -> np.ndarray:
             | (c[..., CH["pit"]] > 0) | (world.grid.types == GRID_DOOR))
 
 
-def _crawl(world: World, x: float, y: float, vx: float, vy: float) -> list[np.ndarray]:
-    """Possible (H, 2) tracks of a Wall Hugger: along the obstacle at its side, around the
-    corners, at each of HUGGER_SPEEDS; for both sides when it can't be told which it follows.
-
-    On the logs the main track is within 16 units of the truth 16 updates ahead 71% of the
-    time, against 37% for a straight line (it covers three tiles in that time).
-    """
+def _crawl(world: World, x: float, y: float, vx: float, vy: float,
+           updates: int = HORIZON) -> np.ndarray:
+    """(updates, 2) track of a Wall Hugger: along the obstacle on its right-hand side, around the
+    corners, which slow it. They all keep to that side (1,700 logged turns)."""
     g, solid = world.grid, _solid(world)
 
     def shut(c: int, r: int) -> bool:
         return not g.inside(c, r) or bool(solid[r, c])
 
-    c0, r0 = g.tile_of(x, y)
-    d0 = max(range(4), key=lambda i: _AXES[i][0] * vx + _AXES[i][1] * vy)
-    ux, uy = _AXES[d0]
-    sides = []
-    for bc, br in ((c0, r0), (c0 - ux, r0 - uy)):              # beside it, or just passed
-        sides = sides or [k for k in (1, -1) if shut(bc + _AXES[(d0 + k) % 4][0],
-                                                     br + _AXES[(d0 + k) % 4][1])]
-    cx, cy = g.center(c0, r0)
-    ahead = (cx - x) * ux + (cy - y) * uy
-    out = []
-    for side in sides or (1, -1):
-        c, r, d = c0, r0, d0
-        pts, length = [(x, y)], [0.0]
-        past = ahead <= 0 and not shut(c + ux, r + uy)
-        if ahead > 0:
-            pts.append((cx, cy))
-            length.append(math.dist(*pts))
-        while length[-1] < HUGGER_SPEEDS[0] * HORIZON:
-            if not past:                                      # at a tile's center: turn?
-                turn = next((k for k in (side, 0, -side, 2)
-                             if not shut(c + _AXES[(d + k) % 4][0], r + _AXES[(d + k) % 4][1])),
-                            None)
-                if turn is None:
-                    break                                     # walled in
-                d = (d + turn) % 4
-            past = False
-            c, r = c + _AXES[d][0], r + _AXES[d][1]
-            pts.append(g.center(c, r))
-            length.append(length[-1] + math.dist(pts[-2], pts[-1]))
-        xy = np.array(pts)
-        out += [np.stack([np.interp(_T * v, length, xy[:, i]) for i in (0, 1)], -1)
-                for v in HUGGER_SPEEDS]
+    def turn(c: int, r: int, d: int) -> int | None:
+        return next((k for k in (d + 1, d, d + 3, d + 2)
+                     if not shut(c + _AXES[k % 4][0], r + _AXES[k % 4][1])), None)
+
+    c, r = g.tile_of(x, y)
+    d, other = sorted(range(4), key=lambda i: -_AXES[i][0] * vx - _AXES[i][1] * vy)[:2]
+    at, v = [x, y], [vx, vy]
+    cx, cy = g.center(c, r)
+    turned = (x - cx) * _AXES[d][0] + (y - cy) * _AXES[d][1] > 0    # past this tile's center
+    if min(abs(vx), abs(vy)) > 1:                             # in the middle of a turn
+        way = turn(c, r, d)
+        if way is not None and way % 4 == other:
+            d, turned = other, True
+        else:
+            way = turn(c, r, other)
+            turned |= way is not None and way % 4 == d
+    out = np.empty((updates, 2))
+    for t in range(updates):
+        ux, uy = _AXES[d]
+        cx, cy = g.center(c, r)
+        push = True
+        if not turned and (at[0] - cx) * ux + (at[1] - cy) * uy >= -HUGGER_TURN:
+            way = turn(c, r, d)
+            if way is None:
+                out[t:] = at                                  # walled in
+                break
+            push, turned = way == d, True
+            d = way % 4
+            ux, uy = _AXES[d]
+        v = [HUGGER_KEEP * v[0] + HUGGER_GAIN * ux * push,
+             HUGGER_KEEP * v[1] + HUGGER_GAIN * uy * push]
+        at = [at[0] + v[0], at[1] + v[1]]
+        side = int(ux != 0)                                   # back to the middle of its lane
+        at[side] += ((cx, cy)[side] - at[side]) * HUGGER_CENTER
+        if (at[0] - cx) * ux + (at[1] - cy) * uy > S.TILE / 2:
+            c, r, turned = c + ux, r + uy, False
+        out[t] = at
+    return out
+
+
+def _off_center(world: World, xy: np.ndarray) -> np.ndarray:
+    """(...) how far points (..., 2) are from the center of their tile, along the worse axis."""
+    g = world.grid
+    off = (xy - (g.g0_x, g.g0_y)) / S.TILE
+    return np.abs(off - np.round(off)).max(-1) * S.TILE
+
+
+def _refuge(world: World, door_idx: int | None,
+            goal: tuple[int, int] | None, held: int = 0) -> tuple[list[int], list, tuple] | None:
+    """Where he can keep out of the Wall Huggers' way: (updates from now, for some of REFUGE_SPARE
+    (K, h, w) how many updates it takes from that tile then to `goal`, tile by tile without
+    meeting one; inf where there is no way to keep clear of them until REFUGE; those spares).
+
+    A move and a straight line after it don't get round the corners of a one-tile lane, and a
+    hugger that comes in at its other end is further off than HORIZON (C34)."""
+    g, p = world.grid, world.player
+    huggers = [n for n in world.raw.get("npcs", []) if n["type"] == WALL_HUGGER
+               and n.get("coll", 1) and math.hypot(n["vx"], n["vy"]) > 1]
+    if not huggers:
+        return None
+    pace = physics.MAX_VEL_PER_SPEED * physics.VEL_TO_DISP \
+        * max(0.1, float(world.stats.get("speed", 1.0)))
+    each = S.TILE / pace                                      # updates per tile
+    times = [t for k in range(int(REFUGE / each) + 1) if (t := round(k * each)) < REFUGE]
+    free = ~_solid(world)
+    if world.stats.get("can_fly"):
+        free |= g.classes[..., CH["pit"]] > 0
+    else:
+        free &= ~g.spikes
+    for f in world.fires + world.lasting_fires:
+        c, r = g.tile_of(f.x, f.y)
+        if g.inside(c, r):
+            free[r, c] = False
+    at = np.stack(np.meshgrid(g.g0_x + np.arange(g.w) * S.TILE,
+                              g.g0_y + np.arange(g.h) * S.TILE), -1).astype(np.float64)
+    gap = np.full((REFUGE, g.h, g.w), np.inf)
+    for n in huggers:
+        track = _crawl(world, n["x"], n["y"], n["vx"], n["vy"], REFUGE)
+        d = at - track[:, None, None, :]
+        gap = np.minimum(gap, np.sqrt((d * d).sum(-1)) - n["size"] - p.r - BODY_MARGIN)
+    gap[:int(world.stats.get("iframes", 0)) // IFRAMES_PER_UPDATE] = np.inf
+    end = _tiles_to(free, goal) * each
+    spares = REFUGE_SPARE[min(held // REFUGE_HELD, len(REFUGE_SPARE) - 1):]
+    return times, [_timed(free, gap, times, each, spare, end, goal, door_idx)
+                   for spare in spares], spares
+
+
+def _beside(a: np.ndarray) -> np.ndarray:
+    """(h, w) the least of `a` on each tile and the four beside it."""
+    out = a.copy()
+    out[1:] = np.minimum(out[1:], a[:-1])
+    out[:-1] = np.minimum(out[:-1], a[1:])
+    out[:, 1:] = np.minimum(out[:, 1:], a[:, :-1])
+    out[:, :-1] = np.minimum(out[:, :-1], a[:, 1:])
+    return out
+
+
+def _tiles_to(free: np.ndarray, goal: tuple[int, int] | None) -> np.ndarray:
+    """(h, w) tiles from each free tile to `goal`, as if nothing moved; as far as the room is big
+    where there is no way, 0 everywhere without a goal, inf where he can't be."""
+    if goal is None:
+        return np.where(free, 0.0, np.inf)
+    far = np.full(free.shape, float(free.size))
+    far[goal[1], goal[0]] = 0.0
+    while True:
+        new = np.where(free, np.minimum(far, _beside(far) + 1), far)
+        if (new == far).all():
+            break
+        far = new
+    return np.where(free, far, np.inf)
+
+
+def _timed(free: np.ndarray, gap: np.ndarray, times: list[int], each: float, spare: float,
+           end: np.ndarray, goal: tuple[int, int] | None, door_idx: int | None) -> np.ndarray:
+    """`_refuge` for one width of `spare`, from the last of `times` back to now."""
+    out, after = np.empty((len(times), *free.shape)), end
+    for k in range(len(times) - 1, -1, -1):
+        until = times[k + 1] if k + 1 < len(times) else REFUGE
+        clear = free & (gap[times[k]:until].min(0) >= spare)
+        after = np.where(clear, _beside(after) + each * (goal is not None), np.inf)
+        if goal is not None and clear[goal[1], goal[0]]:
+            after[goal[1], goal[0]] = 0.0
+        if door_idx is not None:
+            after.flat[door_idx] = 0.0                        # out of the room
+        out[k] = after
+    return out
+
+
+def _by_refuge(world: World, move: int, clear: np.ndarray, paths: np.ndarray, left: np.ndarray,
+               refuge: tuple, over_spikes: bool) -> int | None:
+    """The move to play by `_refuge`: `move` while it leaves a way to stay clear of them, or the
+    one that gets him to his goal the soonest; None if none does."""
+    times, grids, spares = refuge
+    immune = int(world.stats.get("iframes", 0)) / IFRAMES_PER_UPDATE
+    spikes = False if over_spikes else _on_spikes(world, paths)
+    checks = [k for k, t in enumerate(times) if 0 < t <= HORIZON]
+    at = [paths[..., times[k] - 1, :] for k in checks]
+    tiles = [_tiles(world, q) for q in at]
+    centered = [_off_center(world, q) < REFUGE_CENTER for q in at]
+    tries = [(spare, left_in, True) for spare, left_in in zip(spares, grids, strict=True)]
+    for spare, left_in, whole in (*tries, (spares[-1], grids[-1], False)):
+        bad = (clear < spare) & (_T > immune) | spikes
+        fine = ~np.logical_or.accumulate(bad, -1)             # (9, 9, H)
+        score = np.where((fine & left).any(-1), 0.0, np.inf)  # (9, 9) updates to his goal
+        for i, k in enumerate(checks):
+            if whole and i < len(checks) - 1:
+                continue
+            on = fine[..., -1] if whole else fine[..., times[k] - 1] & centered[i]
+            score = np.minimum(score, np.where(on, times[k] + left_in[k][tiles[i]], np.inf))
+        score = score.min(1)
+        best = score.min()
+        if best < np.inf:
+            if score[move] <= best + REFUGE_SLACK:
+                return move
+            return _closest(np.flatnonzero(score <= best + 1.0), move)
+    return None
+
+
+def _dash(world: World, n: dict) -> np.ndarray:
+    """(H, 2) where a Slide that has begun to dash will be: along its row or column, faster and
+    faster, until something solid stops it."""
+    p, at, v = world.player, np.array([n["x"], n["y"]], np.float64), (n["vx"], n["vy"])
+    axis = int(abs(v[1]) > abs(v[0]))
+    if abs(v[axis]) > DASH_GAIN:
+        way, speed = math.copysign(1.0, v[axis]), abs(v[axis])
+    else:                                                     # not moving yet: it will at him
+        ahead = [d + DASH_LEAD * physics.VEL_TO_DISP * w
+                 for d, w in ((p.x - at[0], p.vx), (p.y - at[1], p.vy))]
+        axis, speed = int(abs(ahead[0]) < abs(ahead[1])), 0.0
+        way = math.copysign(1.0, (p.x, p.y)[axis] - at[axis])
+    out, solid = np.empty((HORIZON, 2)), _solid(world)
+    for t in range(HORIZON):
+        speed = speed * DASH_KEEP + DASH_GAIN
+        new = at.copy()
+        new[axis] += way * speed
+        edge = new.copy()
+        edge[axis] += way * n["size"]
+        if solid[_tiles(world, edge)]:
+            out[t:] = at
+            break
+        out[t] = at = new
+    return out
+
+
+def slide_lines(world: World, homes) -> np.ndarray:
+    """(h, w) how many Slides waiting at `homes` (tiles) could dash over each tile."""
+    g, solid = world.grid, _solid(world)
+    out = np.zeros(solid.shape, int)
+    for c0, r0 in homes:
+        for dc, dr in _AXES:
+            for n in range(1, SLIDE_REACH + 1):
+                c, r = c0 + n * dc, r0 + n * dr
+                if not g.inside(c, r) or solid[r, c]:
+                    break
+                out[r, c] += 1
     return out
 
 
@@ -573,12 +810,37 @@ def _edges(world: World, keep_off: np.ndarray | None) -> np.ndarray:
     return none if off.min() < S.TILE / 2 else at[off < SPIKE_NEAR]
 
 
+def _cycling(world: World) -> tuple[np.ndarray, np.ndarray] | None:
+    """On/off spikes close enough to matter: their centers (N, 2), and (H, N) when they are up and
+    would hurt him. A tile whose timing isn't known yet stays as it is."""
+    clock, g, p = world.spike_clock, world.grid, world.player
+    if clock is None or world.stats.get("can_fly"):
+        return None
+    r, c = np.nonzero(clock.cycling)
+    at = np.stack([g.g0_x + c * S.TILE, g.g0_y + r * S.TILE], -1).astype(np.float64)
+    near = np.abs(at - (p.x, p.y)).max(-1) < SPIKE_NEAR
+    if not near.any():
+        return None
+    r, c, at = r[near], c[near], at[near]
+    since = _T[:, None] + (clock.now - clock.since[r, c])            # (H, N) since its last flip
+    flips = np.floor(since / SP.PERIOD) * clock.known[r, c]
+    # It may be out a little before and after: the flip is seen up to an update late.
+    early = (since + FLIP_SLACK) // SP.PERIOD * clock.known[r, c]
+    late = np.maximum(since - FLIP_SLACK, 0) // SP.PERIOD * clock.known[r, c]
+    up = np.zeros_like(flips, bool)
+    for n in (flips, early, late):
+        up |= clock.up[r, c] ^ (n % 2 == 1)
+    return at, up & (_T[:, None] > int(world.stats.get("iframes", 0)) / IFRAMES_PER_UPDATE)
+
+
 def _prickly(world: World, machines: bool) -> np.ndarray:
     """(N, 2) centers of the standing tiles that hurt to touch (`Grid.prickly_tiles`: spiked
-    rocks, red poop) and of the machines close enough to matter."""
+    rocks, red poop) and of the machines close enough to matter. Spiked rocks hurt him in the
+    air too (16 logged hits, C45)."""
     g, p = world.grid, world.player
     if world.stats.get("can_fly"):
-        return np.empty((0, 2))
+        at = _spiked_rocks(world)
+        return at[np.abs(at - (p.x, p.y)).max(-1) < SPIKE_NEAR]
     stands = (g.classes[..., CH["rock"]] > 0) | (g.classes[..., CH["shootable"]] > 0)
     r, c = np.nonzero(g.prickly_tiles() & stands)
     at = np.stack([g.g0_x + c * S.TILE, g.g0_y + r * S.TILE], -1).astype(np.float64)
@@ -600,12 +862,18 @@ def _off(at: np.ndarray, tiles: np.ndarray) -> np.ndarray:
 
 
 def _on_spikes(world: World, paths: np.ndarray) -> np.ndarray:
-    """(..., H) whether his hitbox is on spikes to keep off (retracting ones included)."""
-    spikes = world.grid.spikes
+    """(..., H) whether his hitbox is on spikes: on/off ones while they are up, or at any time
+    while their timing isn't known."""
+    spikes, clock = world.grid.spikes, world.spike_clock
     out = np.zeros(paths.shape[:-1], bool)
     if world.stats.get("can_fly") or not spikes.any():
         return out
     k = HITBOX * world.player.r
+    if (cycling := _cycling(world)) is not None:
+        at, up = cycling
+        out |= ((np.abs(paths[..., None, :] - at).max(-1) < S.TILE / 2 + k) & up).any(-1)
+    if clock is not None:
+        spikes = spikes & ~(clock.cycling & clock.known)
     for off in ((-k, -k), (k, -k), (-k, k), (k, k)):
         out |= spikes[_tiles(world, paths + np.array(off))]
     return out
@@ -647,12 +915,11 @@ def _slide(world: World, solid: np.ndarray, q: np.ndarray, new: np.ndarray, v: n
     return new - push * side, vel
 
 
-def _paths(world: World, door_idx: int | None,
-           through_prickly: bool = False) -> tuple[np.ndarray, np.ndarray]:
-    """Where he'd be over HORIZON updates with move a for COMMIT updates, then move b:
-    (9, 9, H, 2), and whether he has left through the door `door_idx` by then.
-    `through_prickly`: as if those tiles didn't stop him, to see what would touch one."""
-    g, p, stats = world.grid, world.player, world.stats
+def _body(world: World, door_idx: int | None,
+          through_prickly: bool = False) -> tuple[np.ndarray, np.ndarray, float]:
+    """What stops him (h, w), the door `door_idx` if he can leave by it (h, w), and his
+    acceleration."""
+    g, stats = world.grid, world.stats
     c = g.classes
     solid = ((c[..., CH["wall"]] > 0) | (c[..., CH["rock"]] > 0) | (c[..., CH["shootable"]] > 0)
              | (g.types == GRID_DOOR))
@@ -669,15 +936,61 @@ def _paths(world: World, door_idx: int | None,
         if c[r, col, CH["door_open"]] > 0 and not jammed:
             solid[r, col], exits[r, col] = False, True
 
-    accel = (physics.MAX_VEL_PER_SPEED * max(float(stats.get("speed", 1.0)), 0.1)
-             * (1 - physics.FRICTION))
+    return solid, exits, (physics.MAX_VEL_PER_SPEED * max(float(stats.get("speed", 1.0)), 0.1)
+                          * (1 - physics.FRICTION))
+
+
+def _routes(world: World, door_idx: int | None, n: int) -> tuple[np.ndarray, np.ndarray]:
+    """Ways to keep running for `n` updates: each move for COMMIT updates, then straight on one
+    way, or round a circle either way. (9, K, n, 2), and whether he has left by then (9, K, n)."""
+    g, p = world.grid, world.player
+    solid, exits, accel = _body(world, door_idx)
+    # The circles: in the middle of the floor, and as near him on all sides as they fit.
+    lo = np.array([g.g0_x, g.g0_y]) + S.TILE / 2 + p.r
+    hi = np.array([g.g0_x + (g.w - 1) * S.TILE, g.g0_y + (g.h - 1) * S.TILE]) - S.TILE / 2 - p.r
+    here, span = np.array([p.x, p.y]), (hi - lo) / 2
+    radius = np.minimum(CIRCLE, span)                         # flatter in a narrow room
+    centers = np.clip(here + radius * np.vstack([[0, 0], _DIRS[1:]]), lo + radius, hi - radius)
+    centers = np.unique(np.vstack([centers, (lo + hi) / 2]).round(), axis=0)
+    straight, circles = S.N_MOVE - 1, 2 * len(centers)
+    k = straight + circles
+    c = np.tile(np.repeat(centers, 2, 0), (S.N_MOVE, 1))      # (9 * circles, 2)
+    spin = np.tile((1.0, -1.0), len(centers) * S.N_MOVE)
+    first = np.repeat(_DIRS, k, 0)
+    dirs = np.tile(np.vstack([_DIRS[1:], np.zeros((circles, 2))]), (S.N_MOVE, 1))
+    round_ = np.tile(np.arange(k) >= straight, S.N_MOVE)
+    q = np.tile(here.astype(np.float64), (len(first), 1))
+    v = np.tile(np.array([p.vx, p.vy], np.float64), (len(first), 1))
+    path = np.empty((len(first), n, 2))
+    for t in range(n):
+        if t >= COMMIT and (t - COMMIT) % COMMIT == 0:
+            rel = (q[round_] - c) / radius
+            angle = np.arctan2(rel[:, 1], rel[:, 0]) + LEAD * spin
+            aim = c + radius * np.stack([np.cos(angle), np.sin(angle)], -1) - q[round_]
+            octant = np.round(np.arctan2(aim[:, 1], aim[:, 0]) / (math.pi / 4)) * (math.pi / 4)
+            dirs[round_] = np.stack([np.cos(octant), np.sin(octant)], -1)
+        was, v = v, v * physics.FRICTION + (first if t < COMMIT else dirs) * accel
+        new = q + (was + v) / 2 * physics.VEL_TO_DISP
+        q, v = _slide(world, solid, q, new, v, p.r)
+        path[:, t] = q
+    left = np.logical_or.accumulate(exits[_tiles(world, path)], -1)
+    return path.reshape(S.N_MOVE, k, n, 2), left.reshape(S.N_MOVE, k, n)
+
+
+def _paths(world: World, door_idx: int | None,
+           through_prickly: bool = False) -> tuple[np.ndarray, np.ndarray]:
+    """Where he'd be over HORIZON updates with move a for COMMIT updates, then move b:
+    (9, 9, H, 2), and whether he has left through the door `door_idx` by then.
+    `through_prickly`: as if those tiles didn't stop him, to see what would touch one."""
+    p = world.player
+    solid, exits, accel = _body(world, door_idx, through_prickly)
 
     def roll(q, v, dirs, n):
         path = np.empty((len(q), n, 2))
         stuck = solid[_tiles(world, q)]                      # inside an obstacle: let him out
         for t in range(n):
-            v = v * physics.FRICTION + dirs * accel
-            new = q + v * physics.VEL_TO_DISP
+            was, v = v, v * physics.FRICTION + dirs * accel
+            new = q + (was + v) / 2 * physics.VEL_TO_DISP    # as `physics.glide`
             pushed, slid = _slide(world, solid, q, new, v, p.r)
             q, v = np.where(stuck[:, None], new, pushed), np.where(stuck[:, None], v, slid)
             path[:, t] = q

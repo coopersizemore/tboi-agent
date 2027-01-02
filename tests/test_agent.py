@@ -28,6 +28,7 @@ from agent.room_controller import (
     new_room_state,
 )
 from agent.strategy.scripted import RETRY_WAIT, TRAPDOOR_WAIT, ScriptedStrategy
+from agent.use_items import ItemUser
 from agent.world import ROOM_BOSS, ROOM_TREASURE, Pickup, World
 from bridge import schema as S
 from bridge.server import Bridge
@@ -608,6 +609,24 @@ def test_crosses_spikes_only_for_what_is_worth_the_heart(item, hearts, soul, sta
                               room={"clear": True, "grid": grid, "stage": stage}))
     mode = RoomController().act(w, Goal(), step=1).mode
     assert mode == ("cleanup" if crosses else "idle")
+
+
+@pytest.mark.parametrize("item, price, hearts, stage, crosses", [
+    (4, -1, 12, 2, True),       # Cricket's Head is worth a container and the spikes ...
+    (4, -1, 4, 6, False),       # ... but not late in the run with two hearts
+    (10, -1, 6, 2, True),       # Halo of Flies for one container ...
+    (10, -2, 6, 2, False),      # ... not for two
+    (10, 0, 6, 2, True),
+])
+def test_a_deal_behind_spikes_must_be_worth_both(item, price, hearts, stage, crosses):
+    """25 hits in cleared rooms were on the way to a deal judged as if it were free (C49)."""
+    cx, cy = tile_center(10, 4)
+    grid = grid_1x1(_cells(spikes=_spike_ring((10, 4))))
+    pk = {"x": cx, "y": cy, "var": 100, "sub": item, "price": price}
+    w = world_of(**clear_room(player={**at(5, 4), "hearts": hearts, "max_hearts": hearts},
+                              pickups=[pk], room={"clear": True, "grid": grid, "stage": stage}))
+    rc = RoomController(use=ItemUser())
+    assert rc._worth_spikes(w, w.pickups[0], "leave") is crosses
 
 
 def test_does_not_turn_back_once_the_spikes_have_hurt_him():

@@ -933,3 +933,29 @@ His knowledge of the floor rebuilt at all 1,406 first entries to a boss room in 
 - **Red hearts full** at 144 of the 338: only soul hearts or containers would have helped. Having sold containers to the devil before is no more common there (51%) than at entries with 6 or more (52%).
 - **Exploring on doesn't heal:** normal rooms entered with 5 or fewer change his health by 0 to -0.2 on average, hearts picked up included, and with 1-3 he dies in 4 to 5% of them on stages 1 to 6, 16% from stage 7 on. Items from those rooms are not counted.
 - **Where it went on those floors:** he arrived with about 6, lost 3.2 in normal fights and 0.74 to hits in rooms already cleared (crossings of spikes for something included, curse doors and sacrifices not).
+
+## Hits in cleared rooms, and how what stays there moves (2026-12-30 to 2027-01-02)
+
+From the logs of 22 sessions since 12-30: 1,066 hits outside the fighter's hands, 1,360 half hearts (paid plays at machines and beggars included). Spikes 155 hits (301 half hearts), Slides 149 (156), Wall Huggers 73 (77), shots 65 (77), spiked rocks 60 (81), super troll bombs 29 (57); the rest are many small causes.
+
+**How things move**
+
+- **Him:** the old step (`physics.predict`) moves by the new velocity only. By the mean of the old and the new one (`physics.glide`) the place he stops at is off by 0.5 units instead of 1.7 at speed 1; turning round, 1.6 instead of 5.0 at speed 1.5 and 3.1 instead of 7.2 at 2.0. `predict` stays as it is for the scripted fighter.
+- **Wall Huggers (218) always keep their wall on their right-hand side** (about 1,750 logged turns, hardly an exception). Speed: v -> 0.64 v + 2.7 per update, so 7.5 on the straight; in a corner they coast for an update or two. Predicted that way, half the tracks are within 2.1 units 48 updates ahead (89% within 16 units). The old guess of the side: 54% within 16 units at 24 updates.
+- **Slides (44, variant 1):** State 4 waiting or going back (7 per update), State 8 dashing along their row or column, v -> 0.8 v + 2.72 (800 dashes). They go for where he will be about 6 updates on, if that is within about 30 units of their line and up to about 170 away, at about 10% per decision. Never when he moves away from the line (0 of about 2,900). 131 of the 149 hits were dashes, most begun 4 or more updates before.
+- **Super troll bombs (4):** 3.2 units per update until age 22, then 5.0 (not 4.5 throughout), and they stop against him at about 25 units.
+- **Spiked rocks hurt him while he flies**, too (16 of 60 hits). On/off spikes don't.
+
+**Why he was hit, and what it is now** (offline: he is moved by the fitted physics, the rest replays or follows the rules above; nothing of it has been seen in the game)
+
+| Cause | Test | Before | After |
+|---|---|---|---|
+| Spiked rocks: slid into them | logged hits x 3 | 94 | 2 |
+| On/off spikes: nothing kept him off while they were up | logged hits x 3 | 20 | 11 |
+| Super troll bombs: ran into a corner | 400 chases, fuse 45 to 70 | 23 | 2 |
+| Slides: dash taken for slow | 1,494 walks in 83 logged rooms | 272 | 102 |
+| Wall Huggers: wrong side, and no way out of a lane | 2,017 walks in 77 logged rooms | 507 | 76 |
+
+- **Plain spikes:** most crossings are for something worth it, so the count hardly changes (324 to 306). Two causes are gone: a fire or other threat near the spikes held him back until his immunity was used up (11 hits on the way back), and deals behind spikes were judged as if they were free (25 hits; of the logged crossings 3 are refused now).
+- **Price:** with Wall Huggers about, a walk takes 36 steps instead of 29 (half a second more), and 24 instead of 17 of 2,017 took longer than 30 s. With Slides the same time. The dodger takes 6 ms in the median there, 22 at most.
+- The tracks used to judge the Wall Hugger walks are the same rule he plans with, so 76 is the best case.
