@@ -894,3 +894,13 @@ All 75 runs of r1's release check and the first 37 of r2's, both with v28: 2,902
 - **Slots:** a blast moves the wreck to another tile, and its `coll` stays 4, so the raw data so far can't tell a wreck from a working machine.
 - **3 Dollar Bill** changes the held list every few seconds: it lends him other items' effects, blocklisted ones too.
 - **How sure:** one fighter on two releases, r2's runs incomplete. Sources come from the logged entity; "likeliest secret wall was right" was matched approximately.
+
+## Telling a wrecked machine from a working one, and the L rooms' missing corner (r1 and r2, 2027-01-01)
+
+From all machines and L-shaped rooms in the logs of r1's release check and the first part of r2's.
+
+- **Slot (1), blood donation (2) and fortune (3) machines slide when a blast reaches them**, about 17 units in the first step and mostly 47 to 60 or more in all. 110 of the 111 with a bomb going off within 80 units moved 12 or more; the other one didn't move at all. From 120 units on none of these did.
+- **Bumping into a working one** moves it 9.3 units at most, and it goes back.
+- **Check:** plays on machines that had slid never took a coin or heart (53 of 53).
+- **Beggars** (4, 13, 18) are gone after a blast. Restock machines (10) mostly stay where they are. Neither is covered by the rule.
+- **L shapes** (9 to 12): the grid is 28 x 16 as for a 2x2 room. The missing corner is 13 x 7 tiles of type 0 without collision, behind walls, in all 665 rooms; `VOID` in `agent/world.py`. The narrow shapes have such tiles outside their walls too, but no door leads to them from inside.
