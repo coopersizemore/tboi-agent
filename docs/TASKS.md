@@ -73,7 +73,7 @@ From the weaknesses scan (12-31), the strategy analysis and v29's evals (01-01);
 1. Health lost in cleared rooms (C49, C45, C22, C15, C34): built 01-02, see below.
 2. C46 exploding enemies: built 01-02 as an opt-in script, `--standoff`. To do once the release is cut: the default fighter with it against itself without, in the eval queue.
 3. C47 Bishops, S37 errands at once, S39 lower the four items: built 01-02, see below.
-4. Cut the release, with v29 as the default fighter (user, 01-02). It also brings in C42, C43, S41, V28 and C50.
+4. Cut the release (the user chose its default fighter on 01-02: `eval/fighters.toml`). It also brings in C42, C43, S41, V28 and C50.
 
 **The next training batch (v30), can be built alongside:** T23, T24, T21 and T25 in one schema change. Look at T26 first. It needs a recipe the user approves.
 
@@ -120,8 +120,6 @@ Done as work; the endless runs on today's code will show whether they hold. The 
 ## Needs the user
 
 ### Decide
-
-Decided 01-02: v29 is the default fighter from the next release on. It was not clearly better (0.326 against 0.345 half hearts per fight, p = 0.295), but not worse either, and Eyes' aimed beams hit it less.
 
 Decided 01-02: S42, healing before bosses, is dropped; health lost in cleared rooms goes first.
 

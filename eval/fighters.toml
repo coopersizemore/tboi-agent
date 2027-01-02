@@ -30,4 +30,4 @@ endless = ["eval/baselines/endless-ppo-v22/20261223-044117*"]
 [[fighter]]
 id = "v29"
 policy = "runs/ppo-v29-600m/best.npz"
-since = "2027-01-02: chosen by the user"
+since = "2027-01-02: the user's decision; not clearly better (0.326 against v28's 0.345 half hearts per fight, p = 0.295), not worse, and hit less by Eyes' aimed beams"
