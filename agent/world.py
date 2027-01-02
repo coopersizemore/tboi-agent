@@ -17,6 +17,7 @@ import numpy as np
 
 from agent.spikes import SpikeClock
 from bridge import schema as S
+from bridge import tracks
 from bridge.encode import CH, ENTITY_FIREPLACE, GRID_SPIKES_ONOFF, classify_grid
 
 # GridEntityType / RoomType / PickupVariant values from enums.lua.
@@ -614,14 +615,16 @@ class World:
     def enemies(self) -> list[Enemy]:
         """Every NPC but fires and those on his side for good (My Shadow's chargers, Friendly
         Ball). A charm that wears off leaves an enemy that still has to die, so it stays in."""
-        out = []
-        for n in self.raw.get("npcs", []):
+        out, npcs = [], self.raw.get("npcs", [])
+        shield = tracks.shielding(npcs)              # a Bishop: the game calls the rest hurtable
+        for n in npcs:
             if (n.get("type") == ENTITY_FIREPLACE
                     or int(n.get("eflags", 0)) & S.ENTITY_FLAG_FRIENDLY):
                 continue
             out.append(Enemy(n["x"], n["y"], n["vx"], n["vy"], n["size"], type=n["type"],
                              var=n.get("var", 0), hp=n.get("hp", 0), max_hp=n.get("max_hp", 0),
-                             active=bool(n.get("active")), vulnerable=bool(n.get("vuln", True)),
+                             active=bool(n.get("active")), vulnerable=(bool(n.get("vuln", True))
+                                         and not (shield and n["type"] not in S.SHIELDING_ENEMIES)),
                              boss=bool(n.get("boss")), flying=bool(n.get("flying")),
                              tangible=n.get("coll", 1) != 0))
         return out

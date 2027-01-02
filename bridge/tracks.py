@@ -52,11 +52,24 @@ def aim_line(dx: float, dy: float) -> tuple[float, float]:
     return (dx / d, dy / d) if d > 1e-3 else (0.0, 0.0)
 
 
-def state_code(n: dict) -> tuple[bool, bool, bool, bool]:
+def shielding(npcs: list[dict]) -> bool:
+    """Does one of these keep the others from being hurt?"""
+    return any(n.get("type") in S.SHIELDING_ENEMIES and n.get("active") and n.get("hp", 0) > 0
+               and not int(n.get("eflags", 0)) & (S.ENTITY_FLAG_CHARM | S.ENTITY_FLAG_FRIENDLY)
+               for n in npcs)
+
+
+def invulnerable(n: dict, shield: bool) -> bool:
+    """Can't be hurt right now. `shield`: `shielding` of the room's NPCs."""
+    return (bool(n.get("invinc")) or not n.get("vuln", True)
+            or shield and n.get("type") not in S.SHIELDING_ENEMIES)
+
+
+def state_code(n: dict, shield: bool = False) -> tuple[bool, bool, bool, bool]:
     """The enemy flags of `encode._enemies` whose change starts a new state."""
     state = n.get("state")
     return (state in S.NPC_STATES_ATTACKING, state == S.NPC_STATE_JUMP, n.get("coll", 1) == 0,
-            bool(n.get("invinc")) or not n.get("vuln", True))
+            invulnerable(n, shield))
 
 
 def beam_rows(dx: float, dy: float, axis, beams: int) -> tuple[float, float, float, float]:
@@ -88,6 +101,7 @@ class EnemyTracks:
         self._frame, self._seen = frame, {}
         starts = [(z["x"], z["y"]) for z in raw.get("lasers", []) if not z.get("circle")]
         out: list[Track | None] = []
+        shield = shielding(raw.get("npcs", []))
         for n in raw.get("npcs", []):
             if "age" not in n:
                 out.append(None)
@@ -97,14 +111,15 @@ class EnemyTracks:
             was = min(old, key=lambda t: (t.x - n["x"]) ** 2 + (t.y - n["y"]) ** 2, default=None)
             if was is not None:
                 old.remove(was)
-            t = self._step(n, was, frame, p, raw.get("room", {}), starts)
+            t = self._step(n, was, frame, p, raw.get("room", {}), starts, shield)
             self._seen.setdefault((*who, n["age"]), []).append(t)
             out.append(t)
         return out
 
     @staticmethod
-    def _step(n: dict, was: Track | None, frame: int, p: dict, room: dict, starts) -> Track:
-        code = state_code(n)
+    def _step(n: dict, was: Track | None, frame: int, p: dict, room: dict, starts,
+              shield: bool = False) -> Track:
+        code = state_code(n, shield)
         t = Track(n["x"], n["y"], code,
                   was.since if was is not None and was.code == code else frame)
         who = (n.get("type"), n.get("var", 0))

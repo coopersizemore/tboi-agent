@@ -23,6 +23,7 @@ import numpy as np
 from agent import dodge as D
 from agent.world import World
 from bridge import schema as S
+from bridge.tracks import shielding
 
 REACH = 88.0                # world units between centers: hit in 6 of 10 deaths within 75, 3 of
                             # 10 at 75 to 90, 1 of 30 from there on (727 logged)
@@ -60,7 +61,7 @@ class Standoff:
         damage = float(world.stats.get("damage", 0.0))
         near = [n for n in raw.get("npcs", []) if explodes(n)
                 and math.dist((n["x"], n["y"]), (p.x, p.y)) < REACH + 120]
-        if not near or damage <= 0 or self.held >= HOLD:
+        if not near or damage <= 0 or self.held >= HOLD or shielding(raw["npcs"]):
             return move, shoot
         tracks = [np.array([n["x"], n["y"]]) + D._T[:, None] * np.array([n["vx"], n["vy"]])
                   for n in near]

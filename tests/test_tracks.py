@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+from agent.world import World
 from bridge import schema as S
 from bridge.encode import CH, Encoder
 from bridge.tracks import EnemyTracks, beam_rows, nearest_axis
@@ -217,3 +218,34 @@ def test_the_other_channels_dont_change_with_the_spikes():
     b, _ = Encoder().encode(spike_obs(10, up=False))
     n = CH["spikes_down"]
     np.testing.assert_array_equal(a["tiles"][..., :n], b["tiles"][..., :n])
+
+
+def test_a_living_bishop_shields_the_others():
+    """The game calls them hurtable (C47): 72% of the lined-up shots went at them."""
+    def seen(*npcs):
+        raw = raw_obs(npcs=list(npcs))
+        enc, world = Encoder(), World()
+        o, _ = enc.encode(raw)
+        world.update(raw)
+        by_x = {round(float(r[EF["dx"]])): r[EF["is_invulnerable"]] for r in o["enemies"]}
+        return by_x[-4], by_x[4], [e.type for e in world.targets]
+
+    other, bishop = npc(3, 4, type=836, age=9), npc(11, 4, type=805, age=9)
+    assert seen(other, bishop) == (1, 0, [805])
+    assert seen({**other, "type": 805}, bishop) == (0, 0, [805, 805])     # not each other
+    for over in ({"hp": 0}, {"active": False}, {"eflags": S.ENTITY_FLAG_FRIENDLY}):
+        raw = raw_obs(npcs=[other, {**bishop, **over}])
+        o, _ = Encoder().encode(raw)
+        world = World()
+        world.update(raw)
+        assert o["enemies"][0, EF["is_invulnerable"]] == 0
+        assert 836 in [e.type for e in world.targets]
+
+
+def test_the_shield_ends_with_the_bishop():
+    enc = Encoder()
+    other, bishop = npc(3, 4, type=836, age=9), npc(11, 4, type=805, age=9)
+    enc.encode(obs_at(100, [other, bishop]))
+    o, _ = enc.encode(obs_at(102, [{**other, "age": 11}]))
+    assert o["enemies"][0, EF["is_invulnerable"]] == 0
+    assert o["enemies"][0, EF["state_time"]] == 0                  # it has just changed

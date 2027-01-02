@@ -13,6 +13,8 @@ the shop have been found, then treasure, boss, trapdoor. Errands come before tha
              those in this room at once, others before the boss; if worth the bombs or keys
     room, bedroom, wall, play, wreck   special rooms, ways into them, machines and beggars
              (agent/rooms.py, agent/machines.py): before the boss or leaving the floor
+Two of them don't wait for that, where waiting brings nothing (`_at_once`, S37): a vault or
+library next door with keys to spare, and the wall of the one likely secret room.
 Pedestal: take whatever isn't on the blocklist.
 Offer: buy nothing.
 Use: whatever agent/config/use.toml says is due.
@@ -26,7 +28,15 @@ from __future__ import annotations
 from agent.item_values import ItemValues, gain
 from agent.shopping import best_buys, load_config
 from agent.strategy.options import Decision, Option
-from agent.world import ROOM_BOSS, ROOM_PLANETARIUM, ROOM_TREASURE, SECRET_TYPES, UNLIMITED
+from agent.world import (
+    ROOM_BOSS,
+    ROOM_LIBRARY,
+    ROOM_PLANETARIUM,
+    ROOM_TREASURE,
+    ROOM_VAULT,
+    SECRET_TYPES,
+    UNLIMITED,
+)
 
 URGENT_HEALTH = 3       # half hearts: fetch a known heart before anything else
 SECRET_TOUCHING = 3     # known rooms next to a cell worth a bomb: the first guess was right 62%
@@ -37,6 +47,8 @@ SUPER_BOSS = 4          # map cells from the boss room to a cell worth a bomb fo
 SUPER_TRIES = 2
 KEEPER_BOMBS = 10       # a shopkeeper gives a few coins: only with plenty (a golden one is)
 SECRET_RESERVE = 1      # bombs kept back for blocked ways and tinted rocks
+KEYS_LEFT = 2           # keys that must be left over to open a vault or library while exploring:
+                        # one for the treasure room, one for the shop
 LAST_BOMB = 3.0         # points a pickup must gain him to spend that one on it (a good item)
 
 
@@ -102,7 +114,30 @@ class RulesChooser:
                       first("room", lambda a: a["wanted"]),
                       first("bedroom"), first("play"),
                       first("wreck") if to_spare else None]
+        else:
+            picks += RulesChooser._at_once(s, errands, rocks)
         return next((i for i in picks if i is not None), None)
+
+    @staticmethod
+    def _at_once(s: dict, errands: list[tuple[int, Option]], rocks: int) -> list[int]:
+        """Errands that the rest of the floor can tell him nothing about (S37).
+
+        Vaults with this many keys waited a median 170 s, and 21 of 218 were never reached. A
+        secret room's wall is another matter: guesses made while exploring were right 43% of the
+        time, at the end 57%. But with the boss room known (the secret room never touches it) and
+        a single cell that touches three rooms, 217 of 274 were.
+        """
+        out = [i for i, o in errands
+               if o.args["errand"] == "room" and o.args["wanted"] and o.args["dist"] == 1
+               and o.args["type"] in (ROOM_VAULT, ROOM_LIBRARY)
+               and s["keys"] - o.cost.get("keys", 0) >= KEYS_LEFT]
+        likely = [(i, o) for i, o in errands
+                  if o.args["errand"] == "secret" and o.args["touching"] >= SECRET_TOUCHING]
+        if (s["found_boss"] and len(likely) == 1 and s["secret_tries"] < SECRET_TRIES
+                and s["bombs"] > SECRET_RESERVE + rocks
+                and likely[0][1].args["room"] == s["room"]):
+            out.append(likely[0][0])
+        return out
 
     # ------------------------------------------------------------------ items
 

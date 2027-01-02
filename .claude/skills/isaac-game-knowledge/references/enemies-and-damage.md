@@ -20,6 +20,7 @@ Behavior notes are what the logs show or are well established; anything uncertai
 | 85 | Spider | Fast skittering chaser | contact |
 | 94 | Big Spider | Fast skittering chaser | contact |
 | 96 | Eternal Fly | Orbits another enemy, invulnerable | hit during pickup cleanup |
+| 805 | Bishop | **While one lives, nothing else can be hurt** (other Bishops can); the raw flags do not show it, the encoder and `World` add it | C47 |
 | 208 | Fatty | **Slow** chaser, large body (blocks movement) | 3 hits in a row while the old bot was pinned against a pot |
 | 214 | Fly L2 | Flier | contact |
 | 215 | Spider L2 | Fast skittering chaser [VERIFY whether it leaps] | hit while the bot was in WAIT mode |

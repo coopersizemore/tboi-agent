@@ -264,6 +264,11 @@ EXPLODING_ENEMIES = (
     (277, 0),              # Black Bony: 175/185 (227.1 is another enemy)
 )
 
+# While one of these lives, tears do nothing to the other enemies, and the game doesn't say so:
+# `vuln` stays true. Bishop: 19 of about 3,360 tears that hit others took health, 460 of 670 that
+# hit a Bishop, also with two of them in the room (132 sessions, C47; docs/spikes.md).
+SHIELDING_ENEMIES = frozenset({805})
+
 # Enemies that charge a beam along the axis (row or column) nearest the player when the charge
 # starts, and fire along it: (type, variant) -> (beams, NpcStates that charge; None = any
 # attacking state). 1 beam goes forward, 2 also backward, 4 all ways. Logged (docs/spikes.md

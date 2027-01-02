@@ -42,6 +42,13 @@ def test_every_item_in_the_game_has_an_entry():
     assert all(0 <= v <= MAX_VALUE and why for v, _, why in VALUES.items.values())
 
 
+def test_items_whose_own_blasts_hurt_him_are_taken_only_for_want_of_better():
+    """3 Dollar Bill, Fruit Cake, 7 Seals, Playdough Cookie (S39)."""
+    for item in (191, 418, 526, 570):
+        assert item not in POLICY.blocklist
+        assert VALUES.limits["take_from"] <= VALUES.base(item) < VALUES.limits["reroll_below"]
+
+
 def test_the_table_agrees_with_the_blocklist_and_the_use_rules():
     assert all(VALUES.base(i) == 0 for i in POLICY.blocklist)
     used = set().union(*UseRules.load().actives.values())

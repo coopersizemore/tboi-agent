@@ -246,7 +246,7 @@ def _indexed_enemies(npcs):
 
 
 def _enemies(npcs, px, py, pvx, pvy, obs, info, frame, seen):
-    rows = []
+    rows, shield = [], tracks.shielding(npcs)
     for i, n in _indexed_enemies(npcs):
         t = seen[i]
         beam = aim = (0.0,) * 5
@@ -262,7 +262,7 @@ def _enemies(npcs, px, py, pvx, pvy, obs, info, frame, seen):
             n["size"] / S.TILE,
             (n.get("hp", 0) / max_hp) if max_hp > 0 else 0.0,
             float(bool(n.get("boss"))), float(bool(n.get("flying"))),
-            float(bool(n.get("invinc")) or not n.get("vuln", True)),
+            float(tracks.invulnerable(n, shield)),
             float(n.get("coll", 1) == 0),
             float(state in S.NPC_STATES_ATTACKING),
             float(state == S.NPC_STATE_JUMP),

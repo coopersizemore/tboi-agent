@@ -11,6 +11,8 @@ from agent.machines import Machines
 from agent.room_controller import ItemPolicy
 from agent.rooms import Rooms, walls_to
 from agent.shopping import Shopping
+from agent.strategy.options import Decision, Option
+from agent.strategy.rules import ValueChooser
 from agent.strategy.scripted import TRAPDOOR_WAIT, ScriptedStrategy
 from agent.world import World
 from tests.fixtures import G0, npc, tile_center
@@ -19,7 +21,7 @@ from tests.test_abilities import Sim, agent_act, door, obs, pickup, play
 HEARTS = {"hearts": 6, "max_hearts": 6}
 POLICY = ItemPolicy.load()
 SPIKES = {(7, 4): (8, 0, 0)}
-CURSE, CHALLENGE, LIBRARY, SACRIFICE, SECRET = 10, 11, 12, 13, 7
+CURSE, CHALLENGE, LIBRARY, SACRIFICE, SECRET, VAULT = 10, 11, 12, 13, 7, 20
 CELL = 84                       # map cell of the room he is in; +1 is the one to the right
 
 
@@ -719,3 +721,45 @@ def test_in_the_boss_room_it_does_not_go_back_the_other_way():
                  doors=[door(1, 1, cell=CELL)], room_={"type": 5}))
     w.floor.rooms[6].visited = w.floor.rooms[7].visited = True
     assert s.goal(w, 20).target_room != 4
+
+
+# ------------------------------------------------------------------ errands at once (S37)
+
+def _route(keys=4, bombs=3, boss=True, errands=(), phase="save"):
+    """Which errand today's rules pick while a room is left to explore (None: they explore)."""
+    state = {"stage": 3, "room": 1, "type": 1, "clear": True, "health": 6, "bombs": bombs,
+             "keys": keys, "found_boss": boss, "found_treasure": True, "explore": True,
+             "waited": False, "secret_tries": 0, "super_tries": 0, "explore_all": True,
+             "phase": phase}
+    options = [*errands, Option("goto", {"room": 2, "type": 1, "dist": 1, "slot": 0}),
+               Option("wait")]
+    i, _ = ValueChooser().choose(Decision("route", state, options))
+    return options[i].args.get("errand")
+
+
+def _room(kind=VAULT, dist=1, wanted=True, keys=2):
+    return Option("goto", {"errand": "room", "room": 7, "type": kind, "dist": dist, "slot": 2,
+                           "wanted": wanted}, {"keys": keys})
+
+
+def _wall(room=1, touching=3, cell=(5, 5)):
+    return Option("bomb", {"errand": "secret", "room": room, "dist": 0, "cell": list(cell),
+                           "touching": touching}, {"bombs": 1})
+
+
+def test_a_vault_next_door_is_opened_at_once_with_keys_to_spare():
+    assert _route(errands=[_room()]) == "room"
+    assert _route(keys=3, errands=[_room()]) is None              # treasure room and shop first
+    assert _route(keys=3, errands=[_room(LIBRARY, keys=1)]) == "room"
+    assert _route(errands=[_room(dist=2)]) is None                # no detour
+    assert _route(errands=[_room(wanted=False)]) is None
+    assert _route(keys=9, errands=[_room(CURSE, keys=0)]) is None      # may cost less later
+
+
+def test_the_wall_of_the_one_likely_secret_room_is_bombed_at_once():
+    assert _route(errands=[_wall(), _wall(touching=2, cell=(3, 3))]) == "secret"
+    assert _route(errands=[_wall(), _wall(cell=(3, 3))]) is None       # which one? see more first
+    assert _route(boss=False, errands=[_wall()]) is None               # it may touch the boss room
+    assert _route(bombs=1, errands=[_wall()]) is None
+    assert _route(errands=[_wall(room=4)]) is None                     # on his way past it
+    assert _route(bombs=1, errands=[_wall()], phase="boss") is None

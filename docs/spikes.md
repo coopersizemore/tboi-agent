@@ -890,10 +890,16 @@ All 75 runs of r1's release check and the first 37 of r2's, both with v28: 2,902
 
 - **Per room seen**, the dearest are Eyes (1.93 half hearts), Wall Huggers (1.5) and Chubbers (1.43).
 - **Explosions** (295 hits, 401 half hearts): about half of the hits are enemies that explode on death, killed by him from inside the blast. The rest: troll bombs, his own bombs, exploding shots, TNT and his own items.
-- **Bishop (805):** the enemies it shields are reported with `vuln` true and `invinc` false. The white champion (color 6) is reported correctly.
+- **Bishop (805):** the enemies it shields are reported with `vuln` true and `invinc` false. The white champion (color 6) is reported correctly. While one lives, 19 of about 3,360 tears that landed on other enemies took health (132 sessions, 2027-01-02; the few were Holy Leeches, Fat Sacks, Wizoobs, Candlers and a Maw). A Bishop itself is always hurtable, also beside a second one. The bot marks the others as invulnerable (C47).
 - **Slots:** a blast moves the wreck to another tile, and its `coll` stays 4, so the raw data so far can't tell a wreck from a working machine.
 - **3 Dollar Bill** changes the held list every few seconds: it lends him other items' effects, blocklisted ones too.
 - **How sure:** one fighter on two releases, r2's runs incomplete. Sources come from the logged entity; "likeliest secret wall was right" was matched approximately.
+
+## Which errands are worth doing at once (34 endless sessions, 3,295 floors, 2027-01-02)
+
+- **Secret room guesses** (a cell touching 3 or more rooms, seen from a room next to it, 2 bombs or more): right 57% at the end of a floor (2,050 of 3,571), 43% while exploring (1,698 of 3,926).
+- **What makes an early one good:** the boss room known and no second such cell: 79% (217 of 274). Only one of the two: 54% and 42%. Neither: 31%. The number of rooms seen says little.
+- **Vaults** with 2 keys left after paying, one room away: 21 of 218 never entered. Libraries: 3 of 107.
 
 ## Telling a wrecked machine from a working one, and the L rooms' missing corner (r1 and r2, 2027-01-01)
 
