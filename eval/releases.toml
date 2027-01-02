@@ -16,3 +16,10 @@ commit = "66c9451"
 date = 2026-12-31
 mod = "0.4.3"
 changes = 4       # commits to the bot since then
+
+[[release]]
+id = "r3"
+commit = "21a8790"
+date = 2027-01-02
+mod = "0.4.3"
+changes = 8       # commits to the bot since then
