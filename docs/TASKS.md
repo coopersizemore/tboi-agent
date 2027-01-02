@@ -69,11 +69,7 @@ By hand, for what the queue can't know (what plays now: `python -m eval.evalq`):
 
 From the weaknesses scan (12-31), the strategy analysis and v29's evals (01-01); order agreed with the user on 01-01. Where both analyses point: he gets into fights with too little health.
 
-**The next release, no training.** Judge it by stuck runs, health on entering boss rooms and deaths there: 75 runs only show about 1.1 stages.
-1. Health lost in cleared rooms (C49, C45, C22, C15, C34): built 01-02, see below.
-2. C46 exploding enemies: built 01-02 as an opt-in script, `--standoff`. To do once the release is cut: the default fighter with it against itself without, in the eval queue.
-3. C47 Bishops, S37 errands at once, S39 lower the four items: built 01-02, see below.
-4. Cut the release (the user chose its default fighter on 01-02: `eval/fighters.toml`). It also brings in C42, C43, S41, V28 and C50.
+**Release r3 is cut (01-02, `21a8790`)**, with C42, C43, C45-C47, C49, C15, C22, C34, S37, S39, S41, V28 and C50; what to look at is listed below. Queued: its check, and the default fighter with `--standoff` against itself without (C46). Judge r3 by stuck runs, health on entering boss rooms and deaths there: 75 runs only show about 1.1 stages. Judge `--standoff` by explosion hits from enemies that explode and steps per fight: the whole eval shows about 13% in health lost per fight, more than C46 can bring.
 
 **The next training batch (v30), can be built alongside:** T23, T24, T21 and T25 in one schema change. Look at T26 first. It needs a recipe the user approves.
 
