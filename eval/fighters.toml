@@ -2,8 +2,8 @@
 # docs and commands point here. The eval queue changes it by itself after a clear win (the rule is
 # in protocols.toml, [adopt]); by hand: `python -m eval.evalq default <id or runs/<run>>`, which
 # also takes a change back.
-default = "v28"
-references = ["v25", "v22"]      # besides the default. A new default keeps v22 and the one before it
+default = "v29"
+references = ["v28", "v22"]      # besides the default. A new default keeps v22 and the one before it
 
 # `options` (beams, release, shield, standoff): what the fighter plays with. `results`: baselines from
 # before the queue kept them; what the queue has played it finds by itself.
@@ -26,3 +26,8 @@ policy = "runs/ppo-v22-200m/best.npz"
 [fighter.results]
 smoke = ["eval/baselines/rooms-wide-ppo-v22/2*"]
 endless = ["eval/baselines/endless-ppo-v22/20261223-044117*"]
+
+[[fighter]]
+id = "v29"
+policy = "runs/ppo-v29-600m/best.npz"
+since = "2027-01-02: chosen by the user"
