@@ -405,6 +405,7 @@ class ScriptedStrategy:
                len(self.killers),
                sum(self.plays.values()), sum(self.taps.values()), s.get("pill_effect"),
                tuple((m.get("var"), m.get("coll")) for m in world.raw.get("slots", [])),
+               world.wrecked,
                tuple((p.get("var"), p.get("sub")) for p in world.raw.get("pickups", [])))
         if self._cache is None or self._cache[0] != key:
             first_hop, dist = self._bfs(world)

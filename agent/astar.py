@@ -28,6 +28,7 @@ def cost_map(grid: Grid, can_fly: bool = False, through_shootable: bool = True) 
     c = grid.classes
     cost = np.full((grid.h, grid.w), COST_FLOOR, np.float64)
     blocked = (c[..., CH["wall"]] > 0) | (c[..., CH["rock"]] > 0) | (c[..., CH["door_closed"]] > 0)
+    blocked |= grid.void
     if not can_fly:
         blocked |= c[..., CH["pit"]] > 0
     cost[grid.spikes] = COST_SPIKES

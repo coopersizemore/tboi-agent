@@ -71,6 +71,18 @@ SHAPE_CELLS = {
     11: ((0, 0), (1, 0), (1, 1)), 12: ((0, 0), (1, 0), (0, 1)),
 }
 
+# The L shapes' grid is that of a 2x2 room (28 x 16). The corner that isn't there is plain floor
+# in it, behind the walls: (rows, columns), the same in all 665 logged L rooms.
+VOID = {9: (slice(0, 7), slice(0, 13)), 10: (slice(0, 7), slice(15, 28)),
+        11: (slice(9, 16), slice(0, 13)), 12: (slice(9, 16), slice(15, 28))}
+
+# Slot, blood donation and fortune telling machines: a blast wrecks them and sends them sliding,
+# and the mod reports the wreck like a working one. Bumping into one moves it 9.3 units at most
+# and it goes back; 110 of 111 that were blown up slid 12 or more (r1 and r2's logs).
+WRECKABLE = frozenset({1, 2, 3})
+WRECK_SLIDE = 10.5
+MACHINE_STEP = 120.0          # farther than this between two looks: another machine
+
 
 CURSE_BLIND = 64              # LevelCurse: pedestals show "?" instead of the item
 COLLECTIBLE_NULL = 0          # `Pickup.sub` of an empty pedestal
@@ -169,8 +181,12 @@ class Grid:
     spikes: np.ndarray = None
     # (h, w) int: GridPoopVariant of the poop on a tile (mod 0.4.2+); -1 where unknown.
     poop: np.ndarray = None
+    # (h, w) bool: outside the room, the missing corner of an L shape.
+    void: np.ndarray = None
 
     def __post_init__(self) -> None:
+        if self.void is None:
+            self.void = np.zeros(self.types.shape, bool)
         if self.poop is None:
             self.poop = np.full(self.types.shape, -1, np.int32)
         if self.spikes is None:
@@ -206,7 +222,7 @@ class Grid:
 
     def walkable(self, col: int, row: int, can_fly: bool = False) -> bool:
         """Can the player stand on this tile? (Open doors count; obstacles don't.)"""
-        if not self.inside(col, row):
+        if not self.inside(col, row) or self.void[row, col]:
             return False
         c = self.classes[row, col]
         if c[CH["wall"]] or c[CH["rock"]] or c[CH["shootable"]] or c[CH["door_closed"]]:
@@ -235,8 +251,20 @@ def parse_grid(room: dict) -> Grid | None:
     for entry in filter(None, g.get("poop", "").split(",")):
         tile, variant = entry.split(":")
         poop[int(tile)] = int(variant)
+    void = np.zeros((h, w), bool)
+    if int(room.get("shape", 1)) in VOID and (w, h) == (28, 16):
+        void[VOID[int(room["shape"])]] = True
     return Grid(w=w, h=h, g0_x=float(room["g0_x"]), g0_y=float(room["g0_y"]),
-                types=types, states=states, classes=classes, poop=poop.reshape(h, w))
+                types=types, states=states, classes=classes, poop=poop.reshape(h, w),
+                void=void)
+
+
+@dataclass(frozen=True)
+class Machine:
+    var: int
+    home: tuple[float, float]     # where he first saw it
+    at: tuple[float, float]
+    wrecked: bool = False
 
 
 @dataclass
@@ -254,6 +282,7 @@ class RoomMemory:
     shape: int = 1
     origin: tuple[int, int] | None = None    # map cell of its bounding box's top left
     entries: set[tuple[int, int]] = field(default_factory=set)   # map cells doors lead to
+    machines: tuple[Machine, ...] = ()       # machines and beggars, in the order last reported
 
     @property
     def cells(self) -> list[tuple[int, int]]:
@@ -374,6 +403,7 @@ class World:
         # trinket ids, swallowed ones included. None: not reported.
         self.items: dict[int, int] | None = None
         self.trinkets: frozenset[int] | None = None
+        self.wrecked: frozenset[int] = frozenset()      # which of raw["slots"] are wrecks
         self.kills = 0                # enemies that died here since he came in
         self._alive: tuple[int, int] | None = None      # room, active enemies last step
         # (room, the floor map before he came in): this room's, and the one he was in before
@@ -399,6 +429,7 @@ class World:
 
     def _note(self) -> None:
         self.floor.note_room(self.room_id, self.room_type, self.room_clear, self.doors)
+        self._note_machines()
         if self.grid_ok:
             self.floor.note_view(self)
 
@@ -420,6 +451,27 @@ class World:
             self._left, self._entry = self._entry, (self.room_id, self.floor.copy())
         self._note()
         self._count_kills()
+
+    def _note_machines(self) -> None:
+        """Follow each machine from where it stood at first: one that has slid is a wreck."""
+        mem, slots = self.floor.rooms[self.room_id], self.raw.get("slots") or []
+        pairs = sorted((math.dist(m.at, (s["x"], s["y"])), i, j)
+                       for i, m in enumerate(mem.machines) for j, s in enumerate(slots)
+                       if m.var == s.get("var"))
+        was: dict[int, Machine] = {}
+        taken: set[int] = set()
+        for d, i, j in pairs:
+            if d <= MACHINE_STEP and i not in taken and j not in was:
+                was[j] = mem.machines[i]
+                taken.add(i)
+        now = []
+        for j, s in enumerate(slots):
+            var, at = s.get("var"), (s["x"], s["y"])
+            m = was.get(j) or Machine(var, at, at)
+            now.append(Machine(var, m.home, at, m.wrecked or (
+                var in WRECKABLE and math.dist(m.home, at) > WRECK_SLIDE)))
+        mem.machines = tuple(now)
+        self.wrecked = frozenset(j for j, m in enumerate(now) if m.wrecked)
 
     def _note_held(self, held: dict | None) -> None:
         if held is None:
@@ -602,6 +654,11 @@ class World:
         """Machines and beggars: solid, and some (blood donation) cost health on contact."""
         return [Body(sl["x"], sl["y"], 0, 0, sl.get("size", 13)) for sl in self.raw.get("slots", [])
                 if sl.get("coll", 1) != 0]
+
+    @property
+    def machines(self) -> list[dict]:
+        """The machines and beggars that still work, as the mod reports them."""
+        return [s for j, s in enumerate(self.raw.get("slots") or []) if j not in self.wrecked]
 
     @property
     def projectiles(self) -> list[Body]:

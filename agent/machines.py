@@ -52,7 +52,7 @@ class Machines:
         kept = 0 if world.stage >= self.conf["machines"]["deep"] else self.conf["machines"][
             "coins_kept"]
         coins, batch = int(s.get("coins", 0)), self.conf["machines"]["batch"]
-        for m in view.raw.get("slots", []):
+        for m in view.machines:
             var, tile = m.get("var"), view.grid.tile_of(m["x"], m["y"])
             if not view.grid.inside(*tile):
                 continue
@@ -149,8 +149,9 @@ class Machines:
             for pk in items))
 
     def wrecks(self, view: World) -> list[tuple[int, tuple[int, int]]]:
-        """[(variant, tile)] of the machines and beggars a spare bomb is well spent on."""
-        return [(m["var"], view.grid.tile_of(m["x"], m["y"])) for m in view.raw.get("slots", [])
+        """[(variant, tile)] of the machines and beggars a spare bomb is well spent on. Not
+        those wrecked already."""
+        return [(m["var"], view.grid.tile_of(m["x"], m["y"])) for m in view.machines
                 if m.get("var") in self.conf["machines"]["wreck"]]
 
 
