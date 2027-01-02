@@ -5,7 +5,7 @@
 default = "v28"
 references = ["v25", "v22"]      # besides the default. A new default keeps v22 and the one before it
 
-# `options` (beams, release, shield): what the fighter plays with. `results`: baselines from
+# `options` (beams, release, shield, standoff): what the fighter plays with. `results`: baselines from
 # before the queue kept them; what the queue has played it finds by itself.
 
 [[fighter]]

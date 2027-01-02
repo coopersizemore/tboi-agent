@@ -68,6 +68,8 @@ POLICY = [
           help="with a policy: sample actions instead of taking the most likely"),
     Param("beams", "--beams", "flag", False,
           help="with a policy: step off the line of a beam that is being charged"),
+    Param("standoff", "--standoff", "flag", False,
+          help="with a policy: step back before the last shot at an enemy that explodes"),
     Param("release", "--release", "flag", False,
           help="with a policy: charge Maw of the Void and the like, and let go when it pays"),
 ]

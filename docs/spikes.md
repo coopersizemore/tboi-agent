@@ -959,3 +959,19 @@ From the logs of 22 sessions since 12-30: 1,066 hits outside the fighter's hands
 - **Plain spikes:** most crossings are for something worth it, so the count hardly changes (324 to 306). Two causes are gone: a fire or other threat near the spikes held him back until his immunity was used up (11 hits on the way back), and deals behind spikes were judged as if they were free (25 hits; of the logged crossings 3 are refused now).
 - **Price:** with Wall Huggers about, a walk takes 36 steps instead of 29 (half a second more), and 24 instead of 17 of 2,017 took longer than 30 s. With Slides the same time. The dodger takes 6 ms in the median there, 22 at most.
 - The tracks used to judge the Wall Hugger walks are the same rule he plans with, so 76 is the best case.
+
+## Enemies that explode when they die (C46, 2026-12-30 to 2027-01-02)
+
+727 logged deaths of the types in `EXPLODING_ENEMIES` and black champions in fights, with v28 and v29 (1,378 in all there; half of the ones that don't overlap).
+
+| Distance at its death | Boom Fly (25.0): deaths | hit | Black champion: deaths | hit |
+|---|---|---|---|---|
+| under 60 | 21 | 57% | 44 | 80% |
+| 60-75 | 21 | 86% | 22 | 32% |
+| 75-90 | 38 | 32% | 13 | 0% |
+| 90-105 | 53 | 4% | 14 | 14% |
+| more | 169 | 1% | 47 | 0% |
+
+- So a blast reaches about 85 units between centers. He mostly stands 65 to 80 away and fires the last shot from there.
+- **`agent/standoff.py` (`--standoff`, opt-in):** when one more shot would kill it and he is within 88 units, he holds fire and takes the quickest way out; the same when a shot in the air is about to kill it. Not if there is no way out, and for 2 s at most.
+- **Test:** v28 itself plays 485 of these windows twice; he, his shots and the health of these enemies are simulated, the rest replays; they follow the log until they died there and go straight on afterwards. Without the script 24% of the kills blast him, close to the log. Blast hits **200 -> 53**, touches 32 -> 27, shots 14 -> 14. Price: 11% more steps in these windows and 788 instead of 849 killed by their end. Time: 5 ms at most. Chasers (Leeches) really come after him, which the test doesn't show.
