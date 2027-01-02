@@ -11,8 +11,8 @@ when it has to, so the walk goes on around the danger.
 
 Predicted, from the raw observation: shots (straight, stopped by rocks and walls), bodies
 (at the speed they were seen to move: some, like Eternal Flies, report velocity 0; Wall
-Huggers around the corners they follow, Slides along the line they dash), bomb blasts (from the shortest fuse seen on,
-with the TNT barrels they set off),
+Huggers around the corners they follow, Slides along the line they dash), bomb blasts (from
+the shortest fuse seen on, with the TNT barrels they set off),
 fires, lasers already firing, and the next shots of what can't be killed and keeps firing the
 same way (stone shooters), once it has been seen to (`watch`). Spikes and other
 rooms' doors are never dodged into. Without any threat it still keeps him from sliding or
