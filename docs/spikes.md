@@ -904,3 +904,32 @@ From all machines and L-shaped rooms in the logs of r1's release check and the f
 - **Check:** plays on machines that had slid never took a coin or heart (53 of 53).
 - **Beggars** (4, 13, 18) are gone after a blast. Restock machines (10) mostly stay where they are. Neither is covered by the rule.
 - **L shapes** (9 to 12): the grid is 28 x 16 as for a 2x2 room. The missing corner is 13 x 7 tiles of type 0 without collision, behind walls, in all 665 rooms; `VOID` in `agent/world.py`. The narrow shapes have such tiles outside their walls too, but no door leads to them from inside.
+
+## Is there healing left to get before a boss? (S42, 2027-01-01)
+
+His knowledge of the floor rebuilt at all 1,406 first entries to a boss room in the logs of r1, r2 and v29 (v28 and v29, trials included). Logs, not an experiment. Health in half hearts of every kind.
+
+| Entered with | Entries | Died there |
+|---|---|---|
+| 1-3 | 93 | 28 (30%) |
+| 4-5 | 245 | 21 (9%) |
+| 6 | 206 | 9 (4%) |
+| 7 or more | 862 | 11 (1%) |
+
+**What was left at the 338 entries with 5 or fewer**, only healing he knew of and could use:
+
+| Source | Entries | Half hearts |
+|---|---|---|
+| Red heart in reach | 19 | 20 (nearly all one half missing) |
+| Heart he could bomb his way to | 10 | 11 |
+| Heart for sale he could pay | 3 | 5 |
+| Healing card on the floor | 2 | 4 |
+| Soul heart in reach | 1 | 2 |
+| Shop not seen yet, with 3 coins or more | 12 | about 14 if he buys a heart where there is one (58% of shops) |
+
+- Together about 56, or 0.17 per entry. At most 6 of the 49 deaths had any of it. Chests are not in it: 27 could be bombed to and 27 were in reach, contents unknown.
+- Another 68 half hearts lay where his bombs open no way (`loot._bomb_way`).
+- **Coins at these entries:** median 4, a quarter had 17 or more. 70 of the 83 unseen shops in reach came with fewer than 3 coins.
+- **Red hearts full** at 144 of the 338: only soul hearts or containers would have helped. Having sold containers to the devil before is no more common there (51%) than at entries with 6 or more (52%).
+- **Exploring on doesn't heal:** normal rooms entered with 5 or fewer change his health by 0 to -0.2 on average, hearts picked up included, and with 1-3 he dies in 4 to 5% of them on stages 1 to 6, 16% from stage 7 on. Items from those rooms are not counted.
+- **Where it went on those floors:** he arrived with about 6, lost 3.2 in normal fights and 0.74 to hits in rooms already cleared (crossings of spikes for something included, curse doors and sacrifices not).
